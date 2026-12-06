@@ -18876,7 +18876,7 @@ def subjects_page(request: Request):
 <div class='subject-modal-backdrop' id='subjectModal' hidden onclick='if(event.target===this)closeSubjectModal()'>
 <section class='subject-modal' role='dialog' aria-modal='true' aria-labelledby='subjectModalTitle'>
 <header class='subject-modal-heading'><div><span class='subjects-eyebrow'>SUBJECT DETAILS</span><h2 id='subjectModalTitle'>Add Subject</h2><p id='subjectModalHint'>Enter the subject information below.</p></div><button type='button' class='subject-modal-close' aria-label='Close' onclick='closeSubjectModal()'>×</button></header>
-<form id='subjectModalForm' method='post' action='/app/subjects/add{current_ds_tab_q}' class='subject-modal-form'>
+<form id='subjectModalForm' method='post' data-native-post='1' action='/app/subjects/add{current_ds_tab_q}' class='subject-modal-form'>
 <label>Subject name<input id='subjectName' name='name' required maxlength='120' placeholder='e.g. Mathematics' class='field'></label>
 <label>Subject code<input id='subjectCode' name='code' maxlength='40' placeholder='Optional code' class='field'></label>
 <label>Subject initial<input id='subjectInitial' name='initial' maxlength='20' placeholder='e.g. MAT' class='field'></label>
@@ -18982,7 +18982,7 @@ def subjects_edit(request: Request, subject_id: int, name: str=Form(...), code: 
     cur.execute("UPDATE subjects SET name=?,code=?,initial=? WHERE id=? AND school_id=?",(name_v,code_v,initial_v,subject_id,sid))
     _audit(cur,sid,request,"SUBJECT_EDIT",name_v)
     con.commit();con.close()
-    return RedirectResponse("/app/subjects",303)
+    return RedirectResponse("/app/subjects" + (("?ds_tab=" + quote(request.query_params.get("ds_tab"),safe="")) if request.query_params.get("ds_tab") else ""),303)
 
 @router.post("/app/subjects/delete/{subject_id}")
 def subjects_delete(request: Request, subject_id: int):
