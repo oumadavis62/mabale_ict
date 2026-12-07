@@ -20785,10 +20785,10 @@ def _msa_workspace_page(request, section):
                 and (not teacher_filter or str(x.get("teacher_id") or "")==teacher_filter)
                 and (not subject_filter or str(x["subject_id"])==subject_filter)]
         nav="""<nav class="msa-workspace-nav" aria-label="Exam analysis workspaces">
-          <a href="/app/academics/analysis">Whole School Analysis</a>
-          <a class="%s" href="/app/academics/analysis/workspace/teacher">Teacher Analysis</a>
-          <a class="%s" href="/app/academics/analysis/workspace/stream">Stream Analysis</a>
-          <a class="%s" href="/app/academics/analysis/workspace/comparative">Comparative Analysis</a></nav>""" % (
+          <a href="/app/academics/analysis">Whole School</a>
+          <a class="%s" href="/app/academics/analysis/workspace/teacher">Teacher</a>
+          <a class="%s" href="/app/academics/analysis/workspace/stream">Stream</a>
+          <a class="%s" href="/app/academics/analysis/workspace/comparative">Compare</a></nav>""" % (
             "active" if section=="teacher" else "","active" if section=="stream" else "",
             "active" if section=="comparative" else "")
         exam_options="".join("<label class='msa-workspace-exam'><input type='checkbox' name='exam_ids' value='%s' %s><span>%s · %s · %s</span></label>" %
@@ -21003,14 +21003,13 @@ def _msa_workspace_page(request, section):
         chart_coverage_labels=[str(row[0]) for row in grade_rows]
         chart_coverage_values=[float(str(row[-1]).replace("%","") or 0) for row in grade_rows]
         workspace_charts_html=(
-            "<details class='msa-analysis-fold'><summary>Visual analytics <span>Charts and performance trends</span></summary>"
             "<div class='msa-chart-grid'>"
             +_msa_svg_chart("Performance by analysis group",chart_subject_labels,chart_subject_values,"bar","Mean percentage; highest-performing groups shown first")
             +_msa_svg_chart("Examination performance trend",chart_exam_labels,chart_exam_values,"line","Mean recorded mark for each selected examination")
             +_msa_svg_chart("Assessment coverage by subject",chart_coverage_labels,chart_coverage_values,"bar","Percentage of the historical cohort with recorded subject results")
             +workspace_subject_trend_chart
             +workspace_grade_chart
-            +"</div></details>"
+            +"</div>"
         )
         export_query="&".join("%s=%s"%(key,quote(str(value),safe="")) for key,value in [
             ("exam_ids",",".join(str(x) for x in exam_ids)),("class_id",class_filter),
@@ -21992,16 +21991,26 @@ def class_marksheet_analysis(
             "</span><span class='msa-external-tile-arrow' aria-hidden='true'>→</span></a></section>"
         ) if embedded_in_academic_analysis else ""
         workspace_nav = """<nav class='msa-workspace-nav' aria-label='Exam analysis workspaces'>
-          <a class='active' href='/app/academics/analysis'>Whole School Analysis</a>
-          <a href='/app/academics/analysis/workspace/teacher'>Teacher Analysis</a>
-          <a href='/app/academics/analysis/workspace/stream'>Stream Analysis</a>
-          <a href='/app/academics/analysis/workspace/comparative'>Comparative Analysis</a></nav><style>
-.msa-page{max-width:1520px!important;color:#1e293b!important}
-.msa-page-head{background:linear-gradient(115deg,#122d49,#24577f)!important;border:0!important;border-radius:16px!important;box-shadow:0 10px 26px rgba(15,38,61,.13)!important;padding:26px 28px!important}
-.msa-page-head h1{color:#fff!important}.msa-page-head .muted{color:#dbe7f2!important}.msa-eyebrow{color:#b9d3e8!important}
-.msa-workspace-nav{background:#fff!important;border:1px solid #e2e8f0!important;box-shadow:0 3px 12px rgba(15,23,42,.04)!important}
-.msa-workspace-nav a{background:#f8fafc!important;border:1px solid #e2e8f0!important;color:#334155!important}
-.msa-workspace-nav a.active{background:#173b63!important;border-color:#173b63!important;color:#fff!important}
+          <a class='active' href='/app/academics/analysis'>Whole School</a>
+          <a href='/app/academics/analysis/workspace/teacher'>Teacher</a>
+          <a href='/app/academics/analysis/workspace/stream'>Stream</a>
+          <a href='/app/academics/analysis/workspace/comparative'>Compare</a></nav><style>
+.msa-page{max-width:1520px!important;color:#214b32!important}
+.msa-page-head{background:linear-gradient(118deg,#e0f0e4 0%,#f4faf5 54%,#d9eddf 100%)!important;border:1px solid #cfe2d3!important;border-radius:16px!important;box-shadow:0 5px 18px rgba(35,83,49,.07)!important;padding:24px 26px!important}
+.msa-page-head h1{color:#214b32!important}.msa-page-head .muted{color:#587361!important}.msa-eyebrow{color:#397452!important}
+.msa-workspace-nav{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;overflow-x:auto;margin:0 0 14px;padding:5px;border:1px solid #dce8df!important;border-radius:10px;background:#f4faf5!important;box-shadow:none!important;scrollbar-width:thin}
+.msa-workspace-nav a{display:inline-flex;align-items:center;justify-content:center;min-height:39px;padding:8px 16px;border:1px solid transparent!important;border-radius:7px;background:transparent!important;color:#315342!important;text-decoration:none;font-size:12px;font-weight:800;white-space:nowrap}
+.msa-workspace-nav a:hover{background:#e5f2e8!important;color:#176b3d!important}
+.msa-workspace-nav a.active{background:linear-gradient(120deg,#176b3d,#287b49)!important;border-color:#176b3d!important;color:#fff!important;box-shadow:0 2px 7px rgba(23,107,61,.16)!important}
+.msa-page .msa-section-tabs{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;overflow-x:auto;margin:0 0 14px;padding:5px;border:1px solid #dce8df;border-radius:10px;background:#f4faf5;scrollbar-width:thin}
+.msa-page .msa-section-tabs a{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:8px 13px;border:1px solid transparent;border-radius:7px;background:transparent;color:#315342;text-decoration:none;font-size:11px;font-weight:800;white-space:nowrap}
+.msa-page .msa-section-tabs a:hover{background:#e5f2e8;color:#176b3d}
+.msa-page .msa-section-tabs a.active{background:linear-gradient(120deg,#176b3d,#287b49);border-color:#176b3d;color:#fff}
+.msa-page .msa-tab-panel{display:none;min-width:0}.msa-page .msa-tab-panel.is-default{display:block}
+.msa-page:has(.msa-tab-panel:target) .msa-tab-panel.is-default:not(:target){display:none}
+.msa-page .msa-tab-panel:target{display:block}
+@media(max-width:600px){.msa-page .msa-section-tabs a{min-height:34px;padding:7px 11px;font-size:10px}}
+@media print{.msa-page .msa-workspace-nav,.msa-page .msa-section-tabs{display:none!important}.msa-page .msa-tab-panel,.msa-page:has(.msa-tab-panel:target) .msa-tab-panel.is-default:not(:target){display:block!important}}
 .msa-toolbar{background:#fff!important;border:1px solid #e2e8f0!important;box-shadow:0 3px 12px rgba(15,23,42,.04)!important}
 .msa-toolbar h2,.msa-results>h2,.msa-export-panel h2{color:#172b45!important}
 .msa-results,.msa-export-panel{border-color:#e2e8f0!important;border-radius:14px!important;box-shadow:0 3px 12px rgba(15,23,42,.035)!important}
@@ -22015,9 +22024,9 @@ def class_marksheet_analysis(
 .msa-page .msa-export a:hover{background:#173b63!important;color:#fff!important}
 </style>""" if embedded_in_academic_analysis else ""
         body = (
-            "<div class='page msa-page'><header class='msa-page-head'><div class='msa-eyebrow'>ACADEMIC PERFORMANCE</div><h1>" + escape(page_heading) + "</h1>"
+            "<div class='page msa-page'>" + workspace_nav
+            + "<header class='msa-page-head'><div class='msa-eyebrow'>ACADEMIC PERFORMANCE</div><h1>" + escape(page_heading) + "</h1>"
             "<p class='muted'>Explore class results, subject strengths, student performance and actionable improvement priorities.</p></header>"
-            + workspace_nav
             + "<div class='msa-toolbar'><div><h2>Analysis filters</h2><p>Choose the examination, year, term, class and stream to update this report.</p></div><button type='button' class='msa-open-filter' onclick=\"document.getElementById('msa-filter-dialog').showModal()\">Open Filters</button></div>"
             + "<dialog id='msa-filter-dialog' class='msa-filter-dialog' aria-labelledby='msa-filter-title'><div class='msa-dialog-head'><div><h2 id='msa-filter-title'>Report Filters</h2><p>Adjust the selection, then apply to refresh the analysis.</p></div><button type='button' class='msa-dialog-close' aria-label='Close filters' onclick=\"document.getElementById('msa-filter-dialog').close()\">×</button></div>"
             + form + "</dialog>"
