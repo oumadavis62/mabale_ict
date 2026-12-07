@@ -20654,11 +20654,11 @@ def _msa_workspace_page(request, section):
         </div>
         <style>
         .msa-workspace-page{max-width:1500px;margin:auto;padding-bottom:30px;color:#243447}
-        .msa-workspace-page .msa-page-head{background:#f5f8fc;border:1px solid #e0e7ef;border-radius:16px;box-shadow:none;color:#172b45}
-        .msa-workspace-page .msa-page-head h1{color:#172b45}.msa-workspace-page .msa-page-head p{color:#64748b}
-        .msa-workspace-nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0;padding:7px;border:1px solid #e1e7ef;border-radius:13px;background:#f8fafc}
-        .msa-workspace-nav a{padding:10px 14px;border-radius:9px;background:#fff;border:1px solid #e2e8f0;color:#334155;text-decoration:none;font-size:12px;font-weight:800}
-        .msa-workspace-nav a.active{background:#173b63;border-color:#173b63;color:#fff}
+        .msa-workspace-page .msa-page-head{background:#f5f8fc!important;border:1px solid #e0e7ef!important;border-radius:16px;box-shadow:none!important;color:#172b45!important}
+        .msa-workspace-page .msa-page-head h1{color:#172b45!important}.msa-workspace-page .msa-page-head p{color:#64748b!important}
+        .msa-workspace-page .msa-workspace-nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0;padding:7px;border:1px solid #e1e7ef!important;border-radius:13px;background:#f8fafc!important}
+        .msa-workspace-page .msa-workspace-nav a{padding:10px 14px;border-radius:9px;background:#fff!important;border:1px solid #e2e8f0!important;color:#334155!important;text-decoration:none;font-size:12px;font-weight:800}
+        .msa-workspace-page .msa-workspace-nav a.active{background:#173b63!important;border-color:#173b63!important;color:#fff!important}
         .msa-workspace-filter-panel{margin:14px 0;padding:18px;border:1px solid #e2e8f0;border-radius:14px;background:#fff}
         .msa-workspace-filter-heading h2{margin:0;color:#172b45;font-size:17px}.msa-workspace-filter-heading p{margin:5px 0 14px;color:#64748b;font-size:12px}
         .msa-workspace-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
@@ -20679,7 +20679,10 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-results{border:1px solid #e2e8f0;border-radius:14px;box-shadow:none}
         @media(max-width:800px){.msa-workspace-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.msa-override-panel form{grid-template-columns:repeat(2,minmax(0,1fr))}.msa-workspace-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
         @media(max-width:520px){.msa-workspace-filters,.msa-override-panel form{grid-template-columns:1fr}.msa-workspace-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.msa-workspace-nav{overflow-x:auto;flex-wrap:nowrap}.msa-workspace-nav a{white-space:nowrap}}
-        </style>"""%(escape(title),escape(intro),nav,escape(exam_label or "No examination selected"),filters,kpis,workspace_exports,escape(title+" results"),results_table,override_form)
+        </style>"""
+        for replacement in (escape(title), escape(intro), nav, escape(exam_label or "No examination selected"),
+                            filters, kpis, workspace_exports, escape(title + " results"), results_table, override_form):
+            body = body.replace("%s", str(replacement), 1)
         return _school_page(request,title,body)
     finally:
         con.close()
