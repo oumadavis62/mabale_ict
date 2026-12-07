@@ -21772,7 +21772,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             grade_distribution_widths = ([doc.width*.10, doc.width*.08, doc.width*.13]
                 + [doc.width*.34/max(1, len(grade_columns)) for _ in grade_columns]
                 + [doc.width*.075, doc.width*.075, doc.width*.06, doc.width*.06])
-        add_table("Grade Distribution Analysis",
+        add_table("Grade Distribution Analysis per Assigned Class, Stream and Subject",
                   grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
         grade_totals = {
             grade: sum(int(row[3+index] or 0) for row in grade_distribution_rows)
