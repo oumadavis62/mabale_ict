@@ -21938,15 +21938,6 @@ def class_marksheet_analysis(
             "<div class='msa-chart-grid'>"+whole_subject_chart+whole_exam_chart+whole_coverage_chart
             +class_chart+stream_chart+gender_chart+distribution_chart+ranking_chart+subject_boxplot+whole_grade_chart+"</div>"
         )
-        def _msa_compact_section(title, html, opened=False):
-            html = re.sub(r"<h2>.*?</h2>", "", html, count=1, flags=re.S)
-            open_attr = " open" if opened else ""
-            return (
-                "<details class='msa-compact-section'%s>"
-                "<summary><span>%s</span><small>View details</small></summary>"
-                "<div class='msa-compact-content'>%s</div></details>"
-            ) % (open_attr, escape(title), html)
-
         whole_school_tab_items = [
             ("overview","Overview",summary_cards + insights_css + insights_html),
             ("charts","Charts",whole_school_charts),
