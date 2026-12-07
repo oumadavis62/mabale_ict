@@ -21486,7 +21486,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         story.append(Spacer(1, 2*mm))
 
         titles = {
-            "teacher": ("TEACHER PERFORMANCE ANALYSIS", "Teacher-level subject outcomes and school benchmarks"),
+            "teacher": ("TEACHER PERFORMANCE ANALYSIS", ("Teacher: " + teacher_names.get(int(teacher_filter), "Teacher") if teacher_filter.isdigit() else "Teacher")),
             "stream": ("STREAM PERFORMANCE ANALYSIS", "Stream-level subject outcomes and class benchmarks"),
             "comparative": ("COMPARATIVE PERFORMANCE ANALYSIS", "Teacher comparisons within subject, class and stream context"),
         }
@@ -22107,7 +22107,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             grade_distribution_widths = ([doc.width*.035, doc.width*.09, doc.width*.08, doc.width*.12]
                 + [doc.width*.34/max(1, len(grade_columns)) for _ in grade_columns]
                 + [doc.width*.075, doc.width*.075, doc.width*.06, doc.width*.06])
-        add_table("Grade Distribution Analysis per Assigned Class, Stream and Subject",
+        add_table("Assigned Class, Stream and Subject Outcomes",
                   grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
         grade_totals = {
             grade: sum(int(row[(3 if section == "teacher" else 4)+index] or 0) for row in grade_distribution_rows)
