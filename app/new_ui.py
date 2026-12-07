@@ -21224,6 +21224,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         ).fetchall()
         exam_ids = _msa_exam_ids(request, [int(item["id"]) for item in exams])
         rows, teacher_names, _overrides = _msa_workspace_rows(cur, sid, exam_ids)
+        all_attributed_rows = list(rows)
         class_filter = str(request.query_params.get("class_id") or "")
         stream_filter = str(request.query_params.get("stream") or "")
         teacher_filter = str(request.query_params.get("teacher_id") or "")
@@ -21294,9 +21295,10 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             postal_code = str(school["postal_code"] or "") if "postal_code" in school.keys() else ""
             if postal:
                 contact_parts.append("P.O. Box " + postal + (" " + postal_code if postal_code else ""))
-            for field in ("email", "phone", "location"):
+            for field in ("email", "phone", "location", "principal"):
                 if field in school.keys() and school[field]:
-                    contact_parts.append(str(school[field]))
+                    label = "Principal: " if field == "principal" else ""
+                    contact_parts.append(label + str(school[field]))
         story.append(Paragraph(escape(school_name), styles["MSAExportSchool"]))
         if contact_parts:
             story.append(Paragraph(escape(" · ".join(contact_parts)), styles["MSAExportSub"]))
@@ -21360,7 +21362,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
 
         all_subject_scores = {}
         all_class_subject_scores = {}
-        for item in rows:
+        for item in all_attributed_rows:
             try:
                 score = float(item.get("percentage") or 0)
                 subject_id = int(item["subject_id"])
@@ -21552,6 +21554,32 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                   "bar", width=doc.width/2, height=135, maximum=max(10, max(grade_chart_values or [0])))
         ]], colWidths=[doc.width/2])
         story.append(grade_chart_row)
+
+        teacher_profiles = {}
+        for teacher in cur.execute(
+            "SELECT id,name,email,phone,role FROM teachers WHERE school_id=? ORDER BY name", (sid,)
+        ).fetchall():
+            teacher_profiles[int(teacher["id"])] = {
+                "name": str(teacher["name"] or "Unassigned"),
+                "email": str(teacher["email"] or "Not recorded"),
+                "phone": str(teacher["phone"] or "Not recorded"),
+                "role": str(teacher["role"] or "Teacher")
+            }
+        teachers_in_report = sorted(
+            {int(item.get("teacher_id") or 0) for item in rows if int(item.get("teacher_id") or 0)},
+            key=lambda teacher_id: teacher_names.get(teacher_id, "").casefold()
+        )
+        if section in ("teacher", "comparative"):
+            profile_rows = []
+            for teacher_id in teachers_in_report:
+                profile = teacher_profiles.get(teacher_id, {})
+                profile_rows.append([
+                    teacher_names.get(teacher_id, profile.get("name", "Unassigned")),
+                    profile.get("role", "Teacher"), profile.get("email", "Not recorded"),
+                    profile.get("phone", "Not recorded")
+                ])
+            add_table("Teacher identity and contact details in this report",
+                      ["Teacher", "Role", "Email", "Phone"], profile_rows)
 
         if section == "teacher":
             columns = ["Teacher", "Subject", "Class", "Stream", "Learners", "Mean %", "School mean %", "Gap (pp)", "Highest %", "Lowest %"]
