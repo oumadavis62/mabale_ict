@@ -20756,7 +20756,7 @@ def _msa_workspace_page(request, section):
         @media(max-width:520px){.msa-workspace-page .msa-workspace-nav{flex-wrap:nowrap;overflow-x:auto}.msa-workspace-page .msa-workspace-filter-grid,.msa-workspace-page .msa-override-panel form{grid-template-columns:1fr}.msa-workspace-page .msa-workspace-filter-top{align-items:flex-start;flex-direction:column}.msa-workspace-page .msa-workspace-apply{width:100%}.msa-workspace-page .msa-workspace-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.msa-workspace-page .msa-workspace-kpis>div{padding:12px}.msa-workspace-page .msa-workspace-kpis strong{font-size:20px}.msa-workspace-page .msa-workspace-results{padding:14px 12px}.msa-workspace-page .msa-workspace-filters{padding:15px 13px}}
         @media print{.msa-workspace-page .msa-workspace-nav,.msa-workspace-page .msa-workspace-filters,.msa-workspace-page .msa-hero-actions,.msa-workspace-page .msa-override-panel{display:none!important}.msa-workspace-page{max-width:none!important}.msa-workspace-page .msa-workspace-hero,.msa-workspace-page .msa-workspace-results,.msa-workspace-page .msa-workspace-kpis>div{box-shadow:none!important;break-inside:avoid}}        </style>"""
         for replacement in (escape(title), escape(intro), workspace_exports, nav, filters, kpis,
-                            escape(title + " results"), results_table, override_form, attribution_note):
+                            escape(title + " results"), results_table, grade_distribution_html, override_form, attribution_note):
 
             body = body.replace("%s", str(replacement), 1)
         return _school_page(request,title,body)
