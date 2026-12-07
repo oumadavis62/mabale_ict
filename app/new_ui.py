@@ -21603,7 +21603,7 @@ def class_marksheet_analysis(
         learner_exam_scores={}
         for mark_row in view_rows:
             learner_exam_scores.setdefault(int(mark_row["student_id"]),{}).setdefault(int(mark_row["exam_id"]),[]).append(float(mark_row["percentage"]))
-        learner_progress_rows=[]; progress_counts={"Improving":0,"Stable":0,"Declining":0}
+        learner_progress_rows=[]; progress_counts={"Improving":0,"Stable":0,"Declining":0,"Insufficient history":0}
         for learner_id,exam_map in learner_exam_scores.items():
             sequence=[]
             for exam in sorted([item for item in filtered_exams if int(item["id"]) in selected_exam_ids],
@@ -21612,17 +21612,17 @@ def class_marksheet_analysis(
                 if values: sequence.append((exam,sum(values)/len(values)))
             if not sequence: continue
             first_exam,first_mean=sequence[0]; last_exam,last_mean=sequence[-1]
-            change=last_mean-first_mean if len(sequence)>1 else 0.0
-            status="Improving" if change>1.0 else "Declining" if change< -1.0 else "Stable"
+            change=last_mean-first_mean if len(sequence)>1 else None
+            status=("Improving" if change>1.0 else "Declining" if change< -1.0 else "Stable") if change is not None else "Insufficient history"
             progress_counts[status]+=1
             info=view_data["students"].get(learner_id,{})
             learner_progress_rows.append([
                 info.get("name","Unknown learner"),info.get("admission_no",""),
                 info.get("class_name",""),info.get("stream",""),
                 len(sequence),"%.2f%%"%first_mean,"%.2f%%"%last_mean,
-                "%+.2f pp"%change,status
+                ("%+.2f pp"%change) if change is not None else "—",status
             ])
-        learner_progress_rows.sort(key=lambda row:(row[-1]!="Declining",-float(str(row[-2]).replace(" pp","").replace("+",""))))
+        learner_progress_rows.sort(key=lambda row:({"Declining":0,"Improving":1,"Stable":2,"Insufficient history":3}.get(row[-1],4),str(row[0]).casefold()))
         learner_progress_html=(
             "<div class='msa-progress-summary'>"
             +"".join("<div><small>%s</small><strong>%d</strong></div>"%(escape(label),count) for label,count in progress_counts.items())
