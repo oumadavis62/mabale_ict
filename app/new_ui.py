@@ -20683,6 +20683,49 @@ def exam_analysis_workspace(request: Request, section: str):
     return _msa_workspace_page(request,section)
 
 
+
+
+@router.get("/app/academics/analysis/workspace/{section}/csv")
+def exam_analysis_workspace_csv(request: Request, section: str):
+    sid=_school_session(request)
+    if not sid: return RedirectResponse("/",status_code=303)
+    if not _msa_require_school_admin(request,sid):
+        return HTMLResponse("Exam Analysis workspaces are available to the School Admin only.",403)
+    if section not in ("teacher","stream","comparative"):
+        return HTMLResponse("Analysis workspace not found.",404)
+    con=_db(); cur=con.cursor()
+    try:
+        exams=cur.execute("SELECT id,name,year,term FROM exams WHERE school_id=? ORDER BY id DESC",(sid,)).fetchall()
+        exam_ids=_msa_exam_ids(request,[int(x["id"]) for x in exams])
+        rows,names,_=_msa_workspace_rows(cur,sid,exam_ids)
+        class_filter=str(request.query_params.get("class_id") or "")
+        stream_filter=str(request.query_params.get("stream") or "")
+        teacher_filter=str(request.query_params.get("teacher_id") or "")
+        subject_filter=str(request.query_params.get("subject_id") or "")
+        rows=[x for x in rows if (not class_filter or str(x["class_id"])==class_filter)
+              and (not stream_filter or str(x["stream"] or "")==stream_filter)
+              and (not teacher_filter or str(x["teacher_id"])==teacher_filter)
+              and (not subject_filter or str(x["subject_id"])==subject_filter)]
+        subjects={int(x["id"]):str(x["name"] or "") for x in cur.execute("SELECT id,name FROM subjects WHERE school_id=?",(sid,)).fetchall()}
+        classes={int(x["id"]):str(x["name"] or "") for x in cur.execute("SELECT id,name FROM classes WHERE school_id=?",(sid,)).fetchall()}
+        exams_by_id={int(x["id"]):x for x in exams}
+        output=io.StringIO()
+        writer=csv.writer(output)
+        writer.writerow(["Teacher","Subject","Class","Stream","Learner","Admission No.","Examination","Year","Term","Mark","Percentage","Attribution"])
+        for x in rows:
+            exam=exams_by_id.get(int(x["exam_id"]))
+            writer.writerow([names.get(int(x["teacher_id"]),"Unassigned"),subjects.get(int(x["subject_id"]),"Unknown subject"),
+                classes.get(int(x["class_id"]),"Unknown class"),x.get("stream",""),x.get("student_name",""),x.get("admission_no",""),
+                exam["name"] if exam else x.get("exam_name",""),exam["year"] if exam else x.get("exam_year",""),
+                exam["term"] if exam else x.get("exam_term",""),x.get("mark",""),"%.2f%%"%float(x.get("percentage") or 0),
+                x.get("attribution_source","")])
+        filename="Mabale_ICT_%s_Analysis.csv"%section.title()
+        return Response(content="\ufeff"+output.getvalue(),media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition":"attachment; filename=%s"%filename})
+    finally:
+        con.close()
+
+
 @router.post("/app/academics/analysis/workspace/teacher-override")
 def exam_analysis_teacher_override(request: Request, exam_id: int = Form(...), class_id: int = Form(...),
                                    subject_id: int = Form(...), teacher_id: int = Form(...)):
@@ -21118,7 +21161,25 @@ def class_marksheet_analysis(
           <a class='active' href='/app/academics/analysis'>Whole School Analysis</a>
           <a href='/app/academics/analysis/workspace/teacher'>Teacher Analysis</a>
           <a href='/app/academics/analysis/workspace/stream'>Stream Analysis</a>
-          <a href='/app/academics/analysis/workspace/comparative'>Comparative Analysis</a></nav>""" if embedded_in_academic_analysis else ""
+          <a href='/app/academics/analysis/workspace/comparative'>Comparative Analysis</a></nav><style>
+.msa-page{max-width:1520px!important;color:#1e293b!important}
+.msa-page-head{background:linear-gradient(115deg,#122d49,#24577f)!important;border:0!important;border-radius:16px!important;box-shadow:0 10px 26px rgba(15,38,61,.13)!important;padding:26px 28px!important}
+.msa-page-head h1{color:#fff!important}.msa-page-head .muted{color:#dbe7f2!important}.msa-eyebrow{color:#b9d3e8!important}
+.msa-workspace-nav{background:#fff!important;border:1px solid #e2e8f0!important;box-shadow:0 3px 12px rgba(15,23,42,.04)!important}
+.msa-workspace-nav a{background:#f8fafc!important;border:1px solid #e2e8f0!important;color:#334155!important}
+.msa-workspace-nav a.active{background:#173b63!important;border-color:#173b63!important;color:#fff!important}
+.msa-toolbar{background:#fff!important;border:1px solid #e2e8f0!important;box-shadow:0 3px 12px rgba(15,23,42,.04)!important}
+.msa-toolbar h2,.msa-results>h2,.msa-export-panel h2{color:#172b45!important}
+.msa-results,.msa-export-panel{border-color:#e2e8f0!important;border-radius:14px!important;box-shadow:0 3px 12px rgba(15,23,42,.035)!important}
+.msa-kpis>div{background:#fff!important;border-color:#e2e8f0!important;box-shadow:0 2px 8px rgba(15,23,42,.035)!important}
+.msa-kpis>div:before{background:#315f87!important}.msa-kpis strong{color:#173b63!important}
+.msa-table th{background:#fff!important;color:#26384c!important;border-bottom:2px solid #cbd5e1!important}
+.msa-table td{color:#334155!important;border-bottom:1px solid #e8edf2!important}
+.msa-table tbody tr:nth-child(even){background:#fafbfd!important}.msa-table tbody tr:hover{background:#f1f5f9!important}
+.msa-open-filter{background:#173b63!important;border-color:#173b63!important}
+.msa-page .msa-export a{background:#f8fafc!important;border-color:#dbe3ec!important;color:#173b63!important}
+.msa-page .msa-export a:hover{background:#173b63!important;color:#fff!important}
+</style>""" if embedded_in_academic_analysis else ""
         body = (
             "<div class='page msa-page'><header class='msa-page-head'><div class='msa-eyebrow'>ACADEMIC PERFORMANCE</div><h1>" + escape(page_heading) + "</h1>"
             "<p class='muted'>Explore class results, subject strengths, student performance and actionable improvement priorities.</p></header>"
