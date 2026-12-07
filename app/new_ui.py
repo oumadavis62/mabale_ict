@@ -20852,11 +20852,11 @@ def _msa_workspace_page(request, section):
             "<strong>%d subject results</strong></div>%s"
             "<p class='msa-grade-footnote'>Counts are based on saved learner-subject results. Each subject uses its own configured grading bands; subjects without custom bands use the standard grade scale. “—” represents a result that did not match a configured grade band.</p></section>"
         )%(grade_total,_msa_workspace_table(
-            ["Subject"]+grade_columns+["Total"],grade_rows,
+            grade_headers,grade_rows,
             "No graded subject results match these filters."
         ))
         grade_distribution_html += "<h4>Grade share within each subject</h4>" + _msa_workspace_table(
-            ["Subject"]+grade_columns+["Total"],grade_percent_rows,"No grade percentages are available."
+            grade_percent_headers,grade_percent_rows,"No grade percentages are available."
         )
         exam_profile_html="<h3>Examination-by-examination performance</h3>"+_msa_workspace_table(
             ["Examination","Learners","Subject results","Mean recorded mark","Highest","Lowest"],
