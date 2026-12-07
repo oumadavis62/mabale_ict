@@ -21483,12 +21483,19 @@ def class_marksheet_analysis(
         heatmap_subject_ids=sorted(view_data["subjects"],key=lambda value:str(view_data["subjects"][value]).casefold())
         heatmap_groups={}
         group_learner_subjects={}
+        group_exam_ids={}
         for mark_row in view_rows:
             group_key=(str(mark_row.get("class_name") or "Unassigned"),str(mark_row.get("stream") or "No stream"))
             subject_id=int(mark_row["subject_id"]);learner_id=int(mark_row["student_id"])
             score=float(mark_row.get("percentage") or 0)
-            heatmap_groups.setdefault(group_key,{}).setdefault(subject_id,[]).append(score)
+            group_exam_ids.setdefault(group_key,set()).add(int(mark_row["exam_id"]))
             group_learner_subjects.setdefault(group_key,{}).setdefault(learner_id,{}).setdefault(subject_id,[]).append(score)
+        for group_key,learners in group_learner_subjects.items():
+            denominator=max(1,len(group_exam_ids.get(group_key,set())))
+            heatmap_groups[group_key]={}
+            for subject_scores in learners.values():
+                for subject_id,scores in subject_scores.items():
+                    heatmap_groups[group_key].setdefault(subject_id,[]).append(sum(scores)/denominator)
         heatmap_head="<tr><th>Class / stream</th>"+ "".join("<th>%s</th>"%escape(str(view_data["subjects"].get(subject_id,"Subject"))) for subject_id in heatmap_subject_ids)+"</tr>"
         heatmap_body=[]
         for group_key,subject_values in sorted(heatmap_groups.items(),key=lambda item:(item[0][0].casefold(),item[0][1].casefold())):
@@ -21545,7 +21552,8 @@ def class_marksheet_analysis(
         for group_key,learners in sorted(group_learner_subjects.items(),key=lambda item:(item[0][0].casefold(),item[0][1].casefold())):
             learner_means=[]
             for subject_scores in learners.values():
-                subject_means_for_learner=[sum(values)/len(values) for values in subject_scores.values() if values]
+                denominator=max(1,len(group_exam_ids.get(group_key,set())))
+                subject_means_for_learner=[sum(values)/denominator for values in subject_scores.values() if values]
                 if subject_means_for_learner:
                     learner_means.append(sum(subject_means_for_learner)/len(subject_means_for_learner))
             subject_means={subject_id:sum(values)/len(values) for subject_id,values in heatmap_groups.get(group_key,{}).items() if values}
@@ -21566,7 +21574,8 @@ def class_marksheet_analysis(
         for group_key,learners in sorted(group_learner_subjects.items(),key=lambda item:(item[0][0].casefold(),item[0][1].casefold())):
             learner_means=[]
             for subject_scores in learners.values():
-                subject_means_for_learner=[sum(values)/len(values) for values in subject_scores.values() if values]
+                denominator=max(1,len(group_exam_ids.get(group_key,set())))
+                subject_means_for_learner=[sum(values)/denominator for values in subject_scores.values() if values]
                 if subject_means_for_learner:
                     learner_means.append(sum(subject_means_for_learner)/len(subject_means_for_learner))
             group_label=group_key[0]+(" · "+group_key[1] if group_key[1]!="No stream" else "")
@@ -21574,8 +21583,10 @@ def class_marksheet_analysis(
         class_table=_msa_html_table(["Class / stream","Mean learner average","Learners assessed"],class_summary)
         # Rebuild class rankings from the historical class/stream recorded on each mark row.
         all_group_learner_subjects={}
+        all_group_exam_ids={}
         for mark_row in all_rows:
             group_key=(str(mark_row.get("class_name") or "Unassigned"),str(mark_row.get("stream") or "No stream"))
+            all_group_exam_ids.setdefault(group_key,set()).add(int(mark_row["exam_id"]))
             all_group_learner_subjects.setdefault(group_key,{}).setdefault(int(mark_row["student_id"]),{}).setdefault(int(mark_row["subject_id"]),[]).append(float(mark_row.get("percentage") or 0))
         group_subject_sets=[set(subjects_for_group.keys()) for subjects_for_group in all_group_learner_subjects.values()]
         historical_common_subjects=set.intersection(*group_subject_sets) if group_subject_sets else set()
@@ -21591,7 +21602,7 @@ def class_marksheet_analysis(
                     for subject_id in historical_common_subjects:
                         values=learner_subjects.get(subject_id,[])
                         if not values: continue
-                        score=sum(values)/len(values)
+                        score=sum(values)/max(1,len(all_group_exam_ids.get(group_key,set())))
                         learner_scores.append(score);subject_values[subject_id].append(score)
                         _,points,_=_subject_grade_details(cur,sid,subject_id,score,ranking_data["grading_rules"],100)
                         try: point_values.append(float(points or 0))
