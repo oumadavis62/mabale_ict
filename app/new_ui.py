@@ -21428,11 +21428,6 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         subject_ids = {int(item["subject_id"]) for item in rows if item.get("subject_id") is not None}
         overall_values = [item["mean"] for item in report_rows]
         overall_mean = sum(overall_values)/len(overall_values) if overall_values else 0.0
-        attribution_counts = {}
-        for item in rows:
-            source = str(item.get("attribution_source") or "Unassigned")
-            attribution_counts[source] = attribution_counts.get(source, 0) + 1
-
         kpi_labels = ["Learners assessed", "Subjects analysed", "Analysis groups", "Mean group performance", "Recorded results"]
         kpi_values = [
             str(len(learner_ids)), str(len(subject_ids)), str(group_count),
@@ -21476,8 +21471,13 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
 
         # Promote the detailed grade distribution (formerly buried later in the
         # report) so the most informative second-page content leads the report.
+        grade_distribution_widths = (
+            [doc.width*.11, doc.width*.09, doc.width*.15]
+            + [doc.width*.48/max(1, len(grade_columns)) for _ in grade_columns]
+            + [doc.width*.06, doc.width*.06, doc.width*.05]
+        )
         add_table("Grade Distribution by Class, Stream and Subject",
-                  grade_distribution_headers, grade_distribution_rows)
+                  grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
 
         def chart(title, labels, values, kind="bar", width=doc.width/2-4, height=145, maximum=100):
             drawing = Drawing(width, height)
