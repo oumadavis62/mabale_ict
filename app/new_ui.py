@@ -21407,6 +21407,13 @@ def class_marksheet_analysis(
             class_summary.append([name, "%.2f%%" % (sum(vals) / len(vals) if vals else 0), len(vals)])
         subject_table = _msa_html_table(["Subject", "Students sat", "Mean %", "Highest %", "Lowest %"], subject_rows)
         grade_headers,grade_coverage_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,view_rows,view_data["grading_rules"],len(selected_exam_ids))
+        grade_share_columns=grade_percent_headers[1:-4]
+        whole_grade_chart=_msa_svg_stacked_bar_chart(
+            "Grade distribution by subject",[str(row[0]) for row in grade_percent_rows],
+            [(grade,[float(str(row[index+1]).replace("%","") or 0) for row in grade_percent_rows])
+             for index,grade in enumerate(grade_share_columns)],
+            "Grade shares use each subject's configured grading bands and are calculated among assessed learners"
+        )
         grade_table=(
             "<h3>Grade distribution and assessment coverage by subject</h3>"
             +_msa_html_table(grade_headers,grade_coverage_rows,"No subject cohorts or recorded results are available.")
@@ -21611,7 +21618,7 @@ def class_marksheet_analysis(
             ranking_rows.append([
                 item["rank"],item["class_name"],"%.2f%%"%item["mean"],
                 "%.2f"%item["average_points"],item["students"],
-                "; ".join("%s %.1f%%"%(view_data["subjects"].get(subject_id,str(subject_id)),item["subject_means"].get(subject_id,0)) for subject_id in item["subject_ids"])
+                "; ".join("%s %.1f%%"%(subjects.get(subject_id,str(subject_id)),item["subject_means"].get(subject_id,0)) for subject_id in item["subject_ids"])
             ])
         ranking_table=_msa_html_table(
             ["Rank","Class","Overall mean","Average grade points","Students assessed","Subject means (open detail)"],
@@ -21873,7 +21880,7 @@ def class_marksheet_analysis(
         )
         whole_school_charts=(
             "<div class='msa-chart-grid'>"+whole_subject_chart+whole_exam_chart+whole_coverage_chart
-            +class_chart+stream_chart+gender_chart+distribution_chart+ranking_chart+subject_boxplot+"</div>"
+            +class_chart+stream_chart+gender_chart+distribution_chart+ranking_chart+subject_boxplot+whole_grade_chart+"</div>"
         )
         def _msa_compact_section(title, html, opened=False):
             html = re.sub(r"<h2>.*?</h2>", "", html, count=1, flags=re.S)
