@@ -21041,10 +21041,31 @@ def _msa_workspace_page(request, section):
             "<p class='msa-workspace-note'>Teacher results use saved historical allocations where available. Any correction here affects analysis attribution only.</p>"
             if section in ("teacher","comparative") else ""
         )
-        grade_distribution_html="<details class='msa-analysis-fold'><summary>Grade distribution by subject <span>Grade counts and subject grade shares</span></summary>"+grade_distribution_html+"</details>"
-        exam_profile_html="<details class='msa-analysis-fold'><summary>Examination and subject comparisons <span>Exam summaries and subject-by-exam matrix</span></summary>"+exam_profile_html+subject_exam_matrix_html+"</details>"
+        grade_distribution_html=grade_distribution_html
+        exam_profile_html=exam_profile_html+subject_exam_matrix_html
         subject_exam_matrix_html=""
+        workspace_section_tabs = [
+            ("results","Results",results_table),
+            ("charts","Charts",workspace_charts_html),
+            ("grades","Grades",grade_distribution_html),
+            ("compare","Compare",exam_profile_html),
+        ]
+        if override_form:
+            workspace_section_tabs.append(("attribution","Attribution",override_form+attribution_note))
+            override_form=""
+            attribution_note=""
+        workspace_tab_nav = "<nav class='msa-section-tabs' aria-label='%s sections'>" % escape(title) + "".join(
+            "<a href='#msa-%s-%s' class='%s'>%s</a>"%(
+                section,key,"active" if index==0 else "",escape(label)
+            ) for index,(key,label,_html) in enumerate(workspace_section_tabs)
+        ) + "</nav>"
+        workspace_tab_panels = "".join(
+            "<section id='msa-%s-%s' class='msa-tab-panel%s'>%s</section>"%(
+                section,key," is-default" if index==0 else "",html
+            ) for index,(key,_label,html) in enumerate(workspace_section_tabs)
+        )
         body="""<div class="page msa-page msa-workspace-page">
+          %s
           <header class="msa-workspace-hero">
             <div class="msa-hero-copy"><span class="msa-eyebrow">ACADEMIC PERFORMANCE / EXAM ANALYSIS</span><h1>%s</h1><p>%s</p></div>
             <div class="msa-hero-actions">%s</div>
@@ -21054,10 +21075,7 @@ def _msa_workspace_page(request, section):
           <section class="msa-workspace-results">
             <div class="msa-results-heading"><div><span class="msa-section-kicker">ANALYSIS OUTPUT</span><h2>%s</h2><p>Performance measures are calculated from recorded marks in the selected scope.</p></div></div>
             %s
-            %s
-            %s
           </section>
-          %s
           %s
         </div>
         <style>
@@ -21158,8 +21176,8 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-table-wrap{border-color:#dce8df!important}
         .msa-workspace-page .msa-table thead th{background:#f7fbf7!important;border-bottom-color:#dce8df!important;color:#315342!important}
 </style>"""
-        for replacement in (escape(title), escape(intro), workspace_exports, nav, filters, kpis,
-                            escape(title + " results"), results_table, workspace_charts_html, grade_distribution_html + exam_profile_html + subject_exam_matrix_html, override_form, attribution_note):
+        for replacement in (nav, escape(title), escape(intro), workspace_exports, filters, kpis,
+                            escape(title + " results"), workspace_tab_nav + workspace_tab_panels):
 
             body = body.replace("%s", str(replacement), 1)
         return _school_page(request,title,body)
@@ -21920,21 +21938,28 @@ def class_marksheet_analysis(
                 "<div class='msa-compact-content'>%s</div></details>"
             ) % (open_attr, escape(title), html)
 
-        analysis_sections = (
-            summary_cards
-            + whole_school_charts
-            + _msa_compact_section("Subject Performance", subject_table + subject_diagnostic_table, True)
-            + _msa_compact_section("Class Performance Overview", class_table + class_diagnostic_table)
-            + _msa_compact_section("Class and Stream Subject Heatmap", heatmap_html, True)
-            + _msa_compact_section("Gender Performance Analysis", "<h2>Gender Performance Analysis</h2>"+gender_table)
-            + _msa_compact_section("Learner Performance Distribution", performance_distribution_html)
-            + _msa_compact_section("Learner Progress Monitoring", learner_progress_html)
-            + _msa_compact_section("Individual Student Performance", content_by_view["students"])
-            + _msa_compact_section("Stream Comparison", content_by_view["streams"])
-            + _msa_compact_section("School-wide Class Rankings", content_by_view["rankings"])
-            + _msa_compact_section("Performance Insights", content_by_view["insights"])
-            + _msa_compact_section("Grade Distributions", content_by_view["grades"])
-            + _msa_compact_section("Top Five Students per Subject", content_by_view["top"])
+        whole_school_tab_items = [
+            ("overview","Overview",summary_cards + insights_css + insights_html),
+            ("charts","Charts",whole_school_charts),
+            ("subjects","Subjects",subject_table + subject_diagnostic_table),
+            ("classes","Classes",class_table + class_diagnostic_table + ranking_table),
+            ("heatmap","Heatmap",heatmap_html),
+            ("grades","Grades",content_by_view["grades"]),
+            ("gender","Gender",gender_table),
+            ("distribution","Distribution",performance_distribution_html + distribution_chart),
+            ("progress","Progress",learner_progress_html),
+            ("learners","Learners",content_by_view["students"]),
+            ("streams","Streams",content_by_view["streams"]),
+            ("top-five","Top 5",content_by_view["top"]),
+        ]
+        whole_school_tab_nav = "<nav class='msa-section-tabs' aria-label='Whole school analysis sections'>" + "".join(
+            "<a href='#msa-whole-%s' class='%s'>%s</a>"%(key,"active" if index==0 else "",escape(label))
+            for index,(key,label,_html) in enumerate(whole_school_tab_items)
+        ) + "</nav>"
+        analysis_sections = whole_school_tab_nav + "".join(
+            "<section id='msa-whole-%s' class='msa-tab-panel%s'>%s</section>"%(
+                key," is-default" if index==0 else "",html
+            ) for index,(key,_label,html) in enumerate(whole_school_tab_items)
         )
         # Preserve the active browser-tab identity on export requests.
         # Without it, the per-tab session guard can redirect downloads to /login,
