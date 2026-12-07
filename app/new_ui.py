@@ -21931,13 +21931,14 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             set.intersection(*subjects_by_rank_group.values())
             if subjects_by_rank_group else set()
         )
+        overall_group_student_values = {}
+        for (group_key, subject_id, student_id), mean_value in rank_student_subject_means.items():
+            if subject_id in common_rank_subjects:
+                overall_group_student_values.setdefault(group_key, {}).setdefault(
+                    student_id, []
+                ).append(mean_value)
         overall_group_means = {}
-        for group_key in subjects_by_rank_group:
-            learner_subject_values = {}
-            for subject_id in common_rank_subjects:
-                for (candidate_group, candidate_subject, student_id), mean_value in rank_student_subject_means.items():
-                    if candidate_group == group_key and candidate_subject == subject_id:
-                        learner_subject_values.setdefault(student_id, []).append(mean_value)
+        for group_key, learner_subject_values in overall_group_student_values.items():
             learner_means = [
                 sum(values) / len(values)
                 for values in learner_subject_values.values() if values
