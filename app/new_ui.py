@@ -21809,8 +21809,9 @@ def class_marksheet_analysis(
         export_links = (
             "<div class='msa-export'><a href='/app/academics/marksheet-analysis/csv?%s'>Download CSV</a>"
             "<a href='/app/academics/marksheet-analysis/pdf?%s' download='Mabale_ICT_MarkSheet_Analysis.pdf'>Download PDF</a>"
+            "<a href='/app/academics/marksheet-analysis/executive-pdf?%s' download='Mabale_ICT_Academic_Intelligence.pdf'>Download Visual BI Report</a>"
             "<a href='/app/academics/marksheet-analysis/pdf?%s' target='_blank' rel='noopener'>Print report</a></div>"
-        ) % (export_query, export_query, export_query)
+        ) % (export_query, export_query, export_query, export_query)
         external_analysis_tile = (
             "<section class='msa-external-tile'><a class='msa-external-tile-link' href='/app/academics/external-analysis'>"
             "<span class='msa-external-tile-icon' aria-hidden='true'>↗</span><span class='msa-external-tile-copy'>"
@@ -22789,6 +22790,216 @@ def class_marksheet_analysis_csv(
 
 
 @router.get("/app/academics/marksheet-analysis/pdf")
+@router.get("/app/academics/marksheet-analysis/executive-pdf")
+def class_marksheet_analysis_executive_pdf(
+    request: Request, exam_ids: str = "", year: str = "", term: str = "",
+    class_name: str = "", stream: str = ""
+):
+    """Download a visual academic intelligence report for the current analysis filters."""
+    sid=_school_session(request)
+    if not sid: return RedirectResponse("/",status_code=303)
+    if not _msa_require_school_admin(request,sid):
+        return HTMLResponse("Academic intelligence exports are available to the School Admin only.",403)
+    con=_db()
+    try:
+        cur=con.cursor()
+        exams=cur.execute("SELECT id,name,year,term FROM exams WHERE school_id=? ORDER BY id DESC",(sid,)).fetchall()
+        allowed=[int(item["id"]) for item in exams
+                 if (not year or str(item["year"] or "")==year)
+                 and (not term or str(item["term"] or "")==term)]
+        ids=[]
+        for part in str(exam_ids or "").split(","):
+            try:
+                value=int(part.strip())
+                if value in allowed and value not in ids: ids.append(value)
+            except (TypeError,ValueError): continue
+        if not ids and allowed: ids=[allowed[0]]
+        rows=_msa_load_rows(cur,sid,ids)
+        rows=[row for row in rows if (not class_name or row["class_name"]==class_name)
+              and (not stream or row["stream"]==stream)]
+        data=_msa_report_data(cur,sid,rows,len(ids))
+        school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
+        from io import BytesIO
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4,landscape
+        from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
+        from reportlab.lib.units import mm
+        from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle,PageBreak,KeepTogether
+        from reportlab.graphics.shapes import Drawing,Line,Rect,String,Circle
+        buffer=BytesIO()
+        doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=12*mm,leftMargin=12*mm,
+                              topMargin=12*mm,bottomMargin=15*mm)
+        styles=getSampleStyleSheet()
+        styles.add(ParagraphStyle(name="BIHeader",parent=styles["Title"],alignment=1,
+                                  fontSize=17,leading=20,textColor=colors.HexColor("#205a36"),spaceAfter=3))
+        styles.add(ParagraphStyle(name="BISub",parent=styles["Normal"],alignment=1,
+                                  fontSize=8,leading=10,textColor=colors.HexColor("#617468")))
+        styles.add(ParagraphStyle(name="BISection",parent=styles["Heading2"],fontSize=11,leading=13,
+                                  textColor=colors.HexColor("#205a36"),spaceBefore=7,spaceAfter=5))
+        styles.add(ParagraphStyle(name="BICell",parent=styles["BodyText"],fontSize=6.5,leading=8))
+        styles.add(ParagraphStyle(name="BIHeadCell",parent=styles["BodyText"],fontName="Helvetica-Bold",
+                                  fontSize=6.5,leading=8,textColor=colors.HexColor("#244631")))
+        story=[]
+        school_name=str(school["name"] or "Mabale_ICT") if school else "Mabale_ICT"
+        contacts=[]
+        if school:
+            postal=str(school["postal_address"] or "") if "postal_address" in school.keys() else ""
+            postal_code=str(school["postal_code"] or "") if "postal_code" in school.keys() else ""
+            if postal: contacts.append("P.O. Box "+postal+(" "+postal_code if postal_code else ""))
+            if "email" in school.keys() and school["email"]: contacts.append(str(school["email"]))
+            if "phone" in school.keys() and school["phone"]: contacts.append(str(school["phone"]))
+        story.append(Paragraph(escape(school_name),styles["BIHeader"]))
+        if contacts: story.append(Paragraph(escape(" · ".join(contacts)),styles["BISub"]))
+        story.append(Spacer(1,3*mm))
+        story.append(Paragraph("ACADEMIC INTELLIGENCE REPORT",styles["BIHeader"]))
+        selected=[item for item in exams if int(item["id"]) in set(ids)]
+        exam_label="; ".join("%s %s %s"%(str(item["name"] or ""),str(item["year"] or ""),str(item["term"] or "")) for item in selected) or "No examination selected"
+        scope_label=" · ".join(value for value in [class_name or "All classes",stream or "All streams"] if value)
+        story.append(Paragraph(escape("Examinations: "+exam_label+" | Scope: "+scope_label),styles["BISub"]))
+        story.append(Spacer(1,4*mm))
+        learner_scores=[float(item.get("average") or 0) for item in data["summaries"].values()]
+        learner_count=len(learner_scores)
+        mean_score=sum(learner_scores)/learner_count if learner_count else 0.0
+        roster=_msa_historical_roster(cur,sid,rows)
+        assessed_ids={int(row["student_id"]) for row in rows}
+        enrolled_ids=set(roster.get("student_ids",set()))|assessed_ids
+        not_assessed=max(0,len(enrolled_ids)-len(assessed_ids))
+        kpi_data=[
+            [Paragraph("<b>Enrolled cohort</b>",styles["BICell"]),Paragraph("<b>Learners assessed</b>",styles["BICell"]),
+             Paragraph("<b>Not assessed</b>",styles["BICell"]),Paragraph("<b>Mean learner average</b>",styles["BICell"]),
+             Paragraph("<b>Subjects analysed</b>",styles["BICell"])],
+            [str(len(enrolled_ids)),str(learner_count),str(not_assessed),"%.2f%%"%mean_score,str(len(data["subjects"]))]
+        ]
+        kpi=Table(kpi_data,colWidths=[doc.width/5]*5)
+        kpi.setStyle(TableStyle([
+            ("BACKGROUND",(0,0),(-1,-1),colors.HexColor("#f3f8f3")),
+            ("BOX",(0,0),(-1,-1),.5,colors.HexColor("#d4e5d8")),
+            ("INNERGRID",(0,0),(-1,-1),.4,colors.HexColor("#dce8df")),
+            ("ALIGN",(0,0),(-1,-1),"CENTER"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+            ("TOPPADDING",(0,0),(-1,-1),7),("BOTTOMPADDING",(0,0),(-1,-1),7)
+        ]))
+        story.append(kpi);story.append(Spacer(1,4*mm))
+        def draw_chart(title,labels,values,kind="bar",max_value=100,width=365,height=190):
+            drawing=Drawing(width,height)
+            ink=colors.HexColor("#315342"); grid=colors.HexColor("#e2ebe3")
+            green=colors.HexColor("#32834e")
+            drawing.add(String(8,height-14,str(title)[:75],fontName="Helvetica-Bold",fontSize=8,fillColor=ink))
+            x0=32;y0=30;plot_w=width-44;plot_h=height-58
+            maximum=max(1.0,float(max_value or 100))
+            for tick in range(5):
+                value=maximum*tick/4
+                y=y0+plot_h*tick/4
+                drawing.add(Line(x0,y,x0+plot_w,y,strokeColor=grid,strokeWidth=.5))
+                drawing.add(String(2,y-2,"%.0f"%value,fontSize=5.5,fillColor=ink))
+            clean=[]
+            for label,value in zip(labels or [],values or []):
+                try: clean.append((str(label),float(value)))
+                except (TypeError,ValueError): continue
+            clean=clean[:10]
+            if kind=="line":
+                coords=[]
+                for index,(label,value) in enumerate(clean):
+                    x=x0+(plot_w*index/(len(clean)-1 if len(clean)>1 else 1))
+                    y=y0+plot_h*max(0.0,min(maximum,value))/maximum
+                    coords.append((x,y))
+                    drawing.add(Circle(x,y,2.5,fillColor=green,strokeColor=green))
+                    drawing.add(String(x-12,12,label[:12],fontSize=5,fillColor=ink))
+                for index in range(1,len(coords)):
+                    drawing.add(Line(coords[index-1][0],coords[index-1][1],coords[index][0],coords[index][1],
+                                     strokeColor=green,strokeWidth=1.8))
+            else:
+                slot=plot_w/max(1,len(clean));bar_w=min(22,slot*.58)
+                for index,(label,value) in enumerate(clean):
+                    x=x0+slot*index+(slot-bar_w)/2
+                    bar_h=plot_h*max(0.0,min(maximum,value))/maximum
+                    drawing.add(Rect(x,y0,bar_w,bar_h,fillColor=green,strokeColor=green))
+                    drawing.add(String(x-7,12,label[:11],fontSize=5,fillColor=ink))
+            return drawing
+        subject_labels=[str(row[0]) for row in data["subject_rows"]]
+        subject_values=[float(str(row[2]).replace("%","") or 0) for row in data["subject_rows"]]
+        chronological=sorted(selected,key=lambda item:(str(item["year"] or ""),str(item["term"] or ""),int(item["id"])))
+        trend_labels=[];trend_values=[]
+        for exam in chronological:
+            exam_scores=[float(row["percentage"]) for row in rows if int(row["exam_id"])==int(exam["id"])]
+            if exam_scores:
+                trend_labels.append("%s %s"%(str(exam["name"] or ""),str(exam["year"] or "")))
+                trend_values.append(sum(exam_scores)/len(exam_scores))
+        bands=[("0-39",0,40),("40-49",40,50),("50-59",50,60),("60-69",60,70),("70-79",70,80),("80-100",80,101)]
+        band_labels=[];band_values=[]
+        for label,lower,upper in bands:
+            count=sum(1 for value in learner_scores if lower<=value<upper)
+            band_labels.append(label);band_values.append(count*100/learner_count if learner_count else 0)
+        charts=Table([[draw_chart("Subject mean comparison",subject_labels,subject_values,"bar",100),
+                       draw_chart("Examination performance trend",trend_labels,trend_values,"line",100)],
+                      [draw_chart("Learner performance distribution",band_labels,band_values,"bar",100),
+                       draw_chart("Assessment coverage by subject",
+                                  [str(row[0]) for row in _msa_subject_grade_coverage(cur,sid,rows,data["grading_rules"],len(ids))[1]],
+                                  [float(str(row[-1]).replace("%","") or 0) for row in _msa_subject_grade_coverage(cur,sid,rows,data["grading_rules"],len(ids))[1]],
+                                  "bar",100)]],
+                     colWidths=[doc.width/2,doc.width/2])
+        charts.setStyle(TableStyle([
+            ("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LEFTPADDING",(0,0),(-1,-1),3),
+            ("RIGHTPADDING",(0,0),(-1,-1),3),("TOPPADDING",(0,0),(-1,-1),4),
+            ("BOTTOMPADDING",(0,0),(-1,-1),4),("BOX",(0,0),(-1,-1),.4,colors.HexColor("#dce8df")),
+            ("INNERGRID",(0,0),(-1,-1),.4,colors.HexColor("#edf2ed"))
+        ]))
+        story.append(Paragraph("Visual performance dashboard",styles["BISection"]))
+        story.append(charts)
+        story.append(PageBreak())
+        story.append(Paragraph("Subject statistical profile",styles["BISection"]))
+        subject_values_by_id={}
+        for (learner_id,subject_id),item in data["aggregated"].items():
+            subject_values_by_id.setdefault(subject_id,[]).append(float(item.get("percentage") or 0))
+        def quantile(values,fraction):
+            ordered=sorted(values)
+            if not ordered:return 0.0
+            position=(len(ordered)-1)*fraction;lo=int(position);hi=min(len(ordered)-1,lo+1);part=position-lo
+            return ordered[lo]*(1-part)+ordered[hi]*part
+        diagnostic_rows=[]
+        for subject_id,values in sorted(subject_values_by_id.items(),key=lambda item:str(data["subjects"].get(item[0],"")).casefold()):
+            mean=sum(values)/len(values) if values else 0.0
+            deviation=((sum((value-mean)**2 for value in values)/len(values))**.5) if values else 0.0
+            diagnostic_rows.append([data["subjects"].get(subject_id,"Unknown subject"),len(values),
+                "%.2f%%"%mean,"%.2f%%"%quantile(values,.5),"%.2f"%deviation,
+                "%.2f%%"%quantile(values,.25),"%.2f%%"%quantile(values,.75),
+                "%.2f%%"%min(values),"%.2f%%"%max(values)])
+        def pdf_table(title,headers,values):
+            story.append(Paragraph(escape(title),styles["BISection"]))
+            data_rows=[[Paragraph(escape(str(value)),styles["BIHeadCell"]) for value in headers]]
+            data_rows.extend([[Paragraph(escape(str(value)),styles["BICell"]) for value in row] for row in values])
+            table=Table(data_rows,repeatRows=1,hAlign="LEFT")
+            table.setStyle(TableStyle([
+                ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf5ee")),
+                ("TEXTCOLOR",(0,0),(-1,0),colors.HexColor("#244631")),
+                ("GRID",(0,0),(-1,-1),.35,colors.HexColor("#d7e3d9")),
+                ("VALIGN",(0,0),(-1,-1),"TOP"),("LEFTPADDING",(0,0),(-1,-1),4),
+                ("RIGHTPADDING",(0,0),(-1,-1),4),("TOPPADDING",(0,0),(-1,-1),4),
+                ("BOTTOMPADDING",(0,0),(-1,-1),4)
+            ]))
+            story.append(table);story.append(Spacer(1,2*mm))
+        pdf_table("Subject statistical profile",["Subject","Learners","Mean","Median","Std dev","Q1","Q3","Lowest","Highest"],diagnostic_rows)
+        grade_headers,grade_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,rows,data["grading_rules"],len(ids))
+        pdf_table("Grade distribution and assessment coverage by subject",grade_headers,grade_rows)
+        pdf_table("Grade share within each subject",grade_percent_headers,grade_percent_rows)
+        def footer(canvas,document):
+            canvas.saveState()
+            canvas.setStrokeColor(colors.HexColor("#dce8df"));canvas.setLineWidth(.5)
+            canvas.line(12*mm,10*mm,landscape(A4)[0]-12*mm,10*mm)
+            canvas.setFont("Helvetica",7);canvas.setFillColor(colors.HexColor("#64766a"))
+            canvas.drawString(12*mm,6*mm,"Mabale_ICT Software")
+            canvas.drawRightString(landscape(A4)[0]-12*mm,6*mm,datetime.now().strftime("%d %b %Y")+" · Page "+str(document.page))
+            canvas.restoreState()
+        doc.build(story,onFirstPage=footer,onLaterPages=footer)
+        filename="Mabale_ICT_Academic_Intelligence.pdf"
+        return Response(content=buffer.getvalue(),media_type="application/pdf",
+                        headers={"Content-Disposition":"attachment; filename=%s"%filename})
+    except Exception as exc:
+        print("MABALE_ICT EXECUTIVE ANALYSIS PDF FAILED:",repr(exc),flush=True)
+        return HTMLResponse("Academic intelligence report could not be generated: "+escape(str(exc))[:300],status_code=500)
+    finally:
+        con.close()
+
+
 def class_marksheet_analysis_pdf(
     request: Request, exam_ids: str = "", year: str = "", term: str = "",
     class_name: str = "", stream: str = ""
