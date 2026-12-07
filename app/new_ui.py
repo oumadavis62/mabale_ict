@@ -20526,16 +20526,114 @@ def _msa_workspace_rows(cur, school_id, exam_ids):
                 if assigned:
                     teacher_id=assigned[0]; teacher_names[teacher_id]=assigned[1]
                     source="Current allocation fallback"
-        if teacher_id:
-            item=dict(row); item["teacher_id"]=int(teacher_id)
-            item["teacher_name"]=teacher_names.get(int(teacher_id),"Unassigned")
-            item["attribution_source"]=source
-            attributed.append(item)
+        item=dict(row)
+        item["teacher_id"]=int(teacher_id) if teacher_id else 0
+        item["teacher_name"]=teacher_names.get(int(teacher_id),"Unassigned") if teacher_id else "Unassigned"
+        item["attribution_source"]=source or "Unassigned"
+        attributed.append(item)
     return attributed, teacher_names, override_map
 
 
 def _msa_workspace_table(headers, rows, empty="No recorded results match these selections."):
     return _msa_html_table(headers, rows, empty)
+
+
+def _msa_svg_chart(title, labels, values, chart_type="bar", subtitle=""):
+    """Render a responsive, accessible SVG chart without a client-side chart dependency."""
+    points=[]
+    for label,value in zip(labels or [],values or []):
+        try: points.append((str(label),float(value)))
+        except (TypeError,ValueError): continue
+    if not points:
+        return "<section class='msa-chart-card'><h3>%s</h3><p class='msa-chart-empty'>No recorded data is available for this selection.</p></section>" % escape(str(title))
+    points=points[:12]
+    width,height=760,286
+    left,right,top,bottom=54,18,24,64
+    plot_w=width-left-right; plot_h=height-top-bottom
+    maximum=max(100.0,max(v for _,v in points))
+    if maximum>100: maximum=float(int(maximum/10+0.999)*10)
+    maximum=max(10.0,maximum)
+    def y_pos(value): return top+plot_h-(max(0.0,value)/maximum)*plot_h
+    grid=[]
+    for tick in range(5):
+        val=maximum*tick/4
+        y=y_pos(val)
+        grid.append("<line x1='%s' y1='%.1f' x2='%s' y2='%.1f' class='msa-chart-gridline'/>" % (left,y,width-right,y))
+        grid.append("<text x='%s' y='%.1f' text-anchor='end' class='msa-chart-axis'>%.0f</text>" % (left-9,y+4,val))
+    marks=[]
+    if chart_type=="line":
+        coords=[]
+        for index,(label,value) in enumerate(points):
+            x=left+(plot_w*index/(len(points)-1 if len(points)>1 else 1))
+            y=y_pos(value); coords.append((x,y))
+            marks.append("<circle cx='%.1f' cy='%.1f' r='4.5' class='msa-chart-point'><title>%s: %.2f</title></circle>"%(x,y,escape(label),value))
+            marks.append("<text x='%.1f' y='%s' text-anchor='middle' class='msa-chart-label'>%s</text>"%(x,height-34,escape(label[:16])))
+        path=" ".join(("M" if i==0 else "L")+" %.1f %.1f"%xy for i,xy in enumerate(coords))
+        marks.insert(0,"<path d='%s' class='msa-chart-line'/>"%path)
+    else:
+        slot=plot_w/len(points); bar_w=min(46,slot*.58)
+        for index,(label,value) in enumerate(points):
+            x=left+slot*index+(slot-bar_w)/2; y=y_pos(value); h=top+plot_h-y
+            marks.append("<rect x='%.1f' y='%.1f' width='%.1f' height='%.1f' rx='4' class='msa-chart-bar'><title>%s: %.2f</title></rect>"%(x,y,bar_w,h,escape(label),value))
+            marks.append("<text x='%.1f' y='%.1f' text-anchor='middle' class='msa-chart-value'>%.1f</text>"%(x+bar_w/2,max(top+10,y-7),value))
+            marks.append("<text x='%.1f' y='%s' text-anchor='middle' class='msa-chart-label'>%s</text>"%(x+bar_w/2,height-34,escape(label[:14])))
+    subtitle_html=("<p>%s</p>"%escape(str(subtitle))) if subtitle else ""
+    svg="<svg class='msa-chart-svg' viewBox='0 0 %s %s' role='img' aria-label='%s'>%s%s%s</svg>"%(width,height,escape(str(title)), "".join(grid), "".join(marks),"")
+    return "<section class='msa-chart-card'><div class='msa-chart-heading'><h3>%s</h3>%s</div>%s</section>"%(escape(str(title)),subtitle_html,svg)
+
+
+def _msa_subject_grade_coverage(cur, school_id, rows, grading_rules, selected_exam_count=None):
+    """Grade each learner's mean selected-exam subject result and include the historical cohort."""
+    grouped={}
+    exam_count=max(1,int(selected_exam_count or len({int(row["exam_id"]) for row in rows or []}) or 1))
+    for row in rows or []:
+        try:
+            subject_id=int(row["subject_id"]); student_id=int(row["student_id"])
+            percentage=float(row.get("percentage") or 0)
+        except (KeyError,TypeError,ValueError): continue
+        grouped.setdefault(subject_id,{}).setdefault(student_id,[]).append(percentage)
+    default_order=["A","A-","B+","B","B-","C+","C","C-","D+","D","E"]
+    grade_order=list(default_order)
+    for rules in (grading_rules or {}).values():
+        for rule in rules:
+            label=str(rule["grade"] or "").strip()
+            if label and label not in grade_order and label not in ("—","-"):
+                grade_order.append(label)
+    records=[]
+    for subject_id,student_scores in grouped.items():
+        subject_rows=[row for row in rows if int(row.get("subject_id") or 0)==subject_id]
+        roster=_msa_historical_roster(cur,school_id,subject_rows)
+        cohort=set(roster.get("student_ids",set())) | set(student_scores)
+        counts={}
+        for student_id,scores in student_scores.items():
+            mean=sum(scores)/exam_count if scores else 0.0
+            grade,_,_=_subject_grade_details(cur,school_id,subject_id,mean,grading_rules,100)
+            label=str(grade or "").strip()
+            if not label or label in ("—","-"):
+                label="Unclassified"
+            counts[label]=counts.get(label,0)+1
+        assessed=len(student_scores)
+        not_assessed=max(0,len(cohort)-assessed)
+        total=len(cohort)
+        records.append((subject_id,counts,assessed,not_assessed,total))
+    columns=[grade for grade in grade_order if any(item[1].get(grade,0) for item in records)]
+    if any(item[1].get("Unclassified",0) for item in records):
+        columns.append("Unclassified")
+    headers=["Subject"]+columns+["Assessed","Not assessed","Total enrolled","Coverage"]
+    names={}
+    for row in rows or []:
+        try: names[int(row["subject_id"])]=str(row.get("subject_name") or "Unknown subject")
+        except (TypeError,ValueError,KeyError): pass
+    output=[]; percent_output=[]
+    percent_headers=["Subject"]+[grade+" share" for grade in columns]+["Assessed","Not assessed","Total enrolled","Coverage"]
+    for subject_id,counts,assessed,not_assessed,total in sorted(records,key=lambda item:names.get(item[0],"").casefold()):
+        output.append([names.get(subject_id,"Unknown subject")]+[counts.get(grade,0) for grade in columns]+[
+            assessed,not_assessed,total,("%.1f%%"%(assessed*100/total)) if total else "—"
+        ])
+        percent_output.append([names.get(subject_id,"Unknown subject")]+[
+            ("%.1f%%"%(counts.get(grade,0)*100/assessed)) if assessed else "—" for grade in columns
+        ]+[assessed,not_assessed,total,("%.1f%%"%(assessed*100/total)) if total else "—"])
+    return headers,output,percent_headers,percent_output
 
 
 def _msa_workspace_page(request, section):
@@ -20553,7 +20651,8 @@ def _msa_workspace_page(request, section):
         placeholders=",".join("?" for _ in exam_ids)
         exam_label=", ".join(str(x["name"] or "")+" "+str(x["year"] or "")+" "+str(x["term"] or "") for x in exams if int(x["id"]) in exam_ids)
         attributed,teacher_names,overrides=_msa_workspace_rows(cur,sid,exam_ids)
-        raw_mark_rows=_msa_load_rows(cur,sid,exam_ids) if section=="stream" else attributed
+        # All analysis views use the same attributed row set, including unassigned marks.
+        raw_mark_rows=attributed
         class_filter=str(request.query_params.get("class_id") or "")
         stream_filter=str(request.query_params.get("stream") or "")
         teacher_filter=str(request.query_params.get("teacher_id") or "")
@@ -20639,43 +20738,19 @@ def _msa_workspace_page(request, section):
                 label=str(rule["grade"] or "—").strip() or "—"
                 if label not in workspace_grade_order and label!="—":
                     workspace_grade_order.append(label)
-        workspace_subject_grade_counts={}
-        workspace_grade_totals={}
-        for mark_row in scoped:
-            subject_id=int(mark_row["subject_id"])
-            grade,_,_=_subject_grade_details(
-                cur,sid,subject_id,float(mark_row["percentage"]),
-                workspace_grading_rules,100
-            )
-            grade_label=str(grade or "—").strip() or "—"
-            if grade_label not in workspace_grade_order and grade_label!="—":
-                workspace_grade_order.append(grade_label)
-            subject_counts=workspace_subject_grade_counts.setdefault(subject_id,{})
-            subject_counts[grade_label]=subject_counts.get(grade_label,0)+1
-            workspace_grade_totals[subject_id]=workspace_grade_totals.get(subject_id,0)+1
-        grade_columns=[grade for grade in workspace_grade_order
-                       if any(counts.get(grade,0) for counts in workspace_subject_grade_counts.values())]
-        if any(counts.get("—",0) for counts in workspace_subject_grade_counts.values()):
-            grade_columns.append("—")
-        grade_rows=[]
-        for subject_id in sorted(workspace_subject_grade_counts,key=lambda value:subject_names.get(value,"").casefold()):
-            counts=workspace_subject_grade_counts[subject_id]
-            total=workspace_grade_totals.get(subject_id,0)
-            grade_rows.append(
-                [subject_names.get(subject_id,"Unknown subject")]
-                +[counts.get(grade,0) for grade in grade_columns]
-                +[total]
-            )
-        grade_total=sum(workspace_grade_totals.values())
-        grade_percent_rows=[]
-        for row in grade_rows:
-            total=int(row[-1] or 0)
-            grade_percent_rows.append(row[:-1]+[
-                ("%.1f%%"%(int(row[i+1] or 0)*100/total)) if total else "0.0%"
-                for i in range(len(grade_columns))
-            ]+[total])
+        grade_headers,grade_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,scoped,workspace_grading_rules,len(exam_ids))
+        grade_total=sum(int(row[-4] or 0) for row in grade_rows)
+        grade_distribution_html=(
+            "<section class='msa-grade-distribution'><div class='msa-grade-heading'>"
+            "<div><span class='msa-section-kicker'>GRADE PROFILE</span>"
+            "<h3>Grade Distribution by Subject</h3><p>Each learner is counted once per subject using their mean across the selected examinations. Historical cohort members without a recorded mark remain visible as not assessed.</p></div>"
+            "<strong>%d learner-subject assessments</strong></div>%s"
+            "<p class='msa-grade-footnote'>Configured subject grading bands are applied independently. Unclassified results are different from learners who were not assessed.</p></section>"
+        )%(grade_total,_msa_workspace_table(grade_headers,grade_rows,"No subject cohorts or recorded results match these filters.")
+            + "<h4>Grade share within each subject</h4>"
+            + _msa_workspace_table(grade_percent_headers,grade_percent_rows,"No grade percentages are available."))
         exam_profile_rows=[]
-        for exam in exams:
+        for exam in sorted(exams,key=lambda item:(str(item["year"] or ""),str(item["term"] or ""),int(item["id"]))):
             exam_id=int(exam["id"])
             if exam_id not in exam_ids: continue
             exam_items=[x for x in scoped if int(x["exam_id"])==exam_id]
@@ -20702,6 +20777,20 @@ def _msa_workspace_page(request, section):
         exam_profile_html="<h3>Examination-by-examination performance</h3>"+_msa_workspace_table(
             ["Examination","Learners","Subject results","Mean recorded mark","Highest","Lowest"],
             exam_profile_rows,"No examination results match the selected filters."
+        )
+        chart_subject_rows=sorted(table_rows,key=lambda row:float(str(row[-3]).replace("%","") or 0),reverse=True)[:10]
+        chart_subject_labels=[" · ".join(str(v) for v in row[:3]) for row in chart_subject_rows]
+        chart_subject_values=[float(str(row[-3]).replace("%","") or 0) for row in chart_subject_rows]
+        chart_exam_labels=[str(row[0]) for row in exam_profile_rows]
+        chart_exam_values=[float(str(row[3]).replace("%","") or 0) for row in exam_profile_rows]
+        chart_coverage_labels=[str(row[0]) for row in grade_rows]
+        chart_coverage_values=[float(str(row[-1]).replace("%","") or 0) for row in grade_rows]
+        workspace_charts_html=(
+            "<div class='msa-chart-grid'>"
+            +_msa_svg_chart("Performance by analysis group",chart_subject_labels,chart_subject_values,"bar","Mean percentage; highest-performing groups shown first")
+            +_msa_svg_chart("Examination performance trend",chart_exam_labels,chart_exam_values,"line","Mean recorded mark for each selected examination")
+            +_msa_svg_chart("Assessment coverage by subject",chart_coverage_labels,chart_coverage_values,"bar","Percentage of the historical cohort with recorded subject results")
+            +"</div>"
         )
         export_query="&".join("%s=%s"%(key,quote(str(value),safe="")) for key,value in [
             ("exam_ids",",".join(str(x) for x in exam_ids)),("class_id",class_filter),
@@ -20746,6 +20835,7 @@ def _msa_workspace_page(request, section):
           %s
           <section class="msa-workspace-results">
             <div class="msa-results-heading"><div><span class="msa-section-kicker">ANALYSIS OUTPUT</span><h2>%s</h2><p>Performance measures are calculated from recorded marks in the selected scope.</p></div></div>
+            %s
             %s
             %s
           </section>
@@ -20836,7 +20926,7 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-table thead th{background:#f7fbf7!important;border-bottom-color:#dce8df!important;color:#315342!important}
 </style>"""
         for replacement in (escape(title), escape(intro), workspace_exports, nav, filters, kpis,
-                            escape(title + " results"), results_table, grade_distribution_html + exam_profile_html, override_form, attribution_note):
+                            escape(title + " results"), results_table, workspace_charts_html, grade_distribution_html + exam_profile_html, override_form, attribution_note):
 
             body = body.replace("%s", str(replacement), 1)
         return _school_page(request,title,body)
@@ -21101,7 +21191,15 @@ def class_marksheet_analysis(
             vals = [x["average"] for sid2, x in view_data["summaries"].items() if view_data["students"].get(sid2, {}).get("class_name") == name]
             class_summary.append([name, "%.2f%%" % (sum(vals) / len(vals) if vals else 0), len(vals)])
         subject_table = _msa_html_table(["Subject", "Students sat", "Mean %", "Highest %", "Lowest %"], subject_rows)
-        grade_table = _msa_html_table(["Subject / overall", "Grade", "Students"], view_data["grade_distribution"])
+        grade_headers,grade_coverage_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,view_rows,view_data["grading_rules"],len(selected_exam_ids))
+        grade_table=(
+            "<h3>Grade distribution and assessment coverage by subject</h3>"
+            +_msa_html_table(grade_headers,grade_coverage_rows,"No subject cohorts or recorded results are available.")
+            +"<h3>Grade share within each subject</h3>"
+            +_msa_html_table(grade_percent_headers,grade_percent_rows,"No grade percentages are available.")
+            +"<h3>Overall learner grade distribution</h3>"
+            +_msa_html_table(["Group","Grade","Learners"],[row for row in view_data["grade_distribution"] if row[0]=="Overall grade"],"No overall grades are available.")
+        )
         top_table = _msa_html_table(
             ["Subject", "Group", "Rank", "Student", "Admission", "Stream", "Mean mark", "Percentage", "Grade"],
             top_data["top_combined"] + top_data["top_stream"]
@@ -21291,6 +21389,36 @@ def class_marksheet_analysis(
         # Keep the key metrics visible, then place every detailed analysis in a
         # compact accordion. This preserves all report data while avoiding a
         # very long page on mobile and desktop.
+        subject_chart_rows=sorted(subject_rows,key=lambda row:float(str(row[2]).replace("%","") or 0),reverse=True)
+        whole_subject_chart=_msa_svg_chart(
+            "Subject mean comparison",[str(row[0]) for row in subject_chart_rows],
+            [float(str(row[2]).replace("%","") or 0) for row in subject_chart_rows],"bar",
+            "Average learner-subject percentage across the selected examinations"
+        )
+        trend_exams=sorted(
+            [exam for exam in filtered_exams if int(exam["id"]) in set(selected_exam_ids)],
+            key=lambda exam:(str(exam["year"] or ""),str(exam["term"] or ""),int(exam["id"]))
+        )
+        trend_labels=[]; trend_values=[]
+        for exam in trend_exams:
+            exam_rows=[row for row in view_rows if int(row["exam_id"])==int(exam["id"])]
+            exam_scores=[float(row["percentage"]) for row in exam_rows]
+            if exam_scores:
+                trend_labels.append("%s %s %s"%(str(exam["name"] or ""),str(exam["year"] or ""),str(exam["term"] or "")))
+                trend_values.append(sum(exam_scores)/len(exam_scores))
+        whole_exam_chart=_msa_svg_chart(
+            "Examination performance trend",trend_labels,trend_values,"line",
+            "Mean recorded percentage by examination, ordered chronologically"
+        )
+        coverage_labels=[str(row[0]) for row in grade_coverage_rows]
+        coverage_values=[float(str(row[-1]).replace("%","") or 0) for row in grade_coverage_rows]
+        whole_coverage_chart=_msa_svg_chart(
+            "Assessment coverage by subject",coverage_labels,coverage_values,"bar",
+            "Assessed learners as a share of the historical cohort"
+        )
+        whole_school_charts=(
+            "<div class='msa-chart-grid'>"+whole_subject_chart+whole_exam_chart+whole_coverage_chart+"</div>"
+        )
         def _msa_compact_section(title, html, opened=False):
             html = re.sub(r"<h2>.*?</h2>", "", html, count=1, flags=re.S)
             open_attr = " open" if opened else ""
@@ -21302,6 +21430,7 @@ def class_marksheet_analysis(
 
         analysis_sections = (
             summary_cards
+            + whole_school_charts
             + _msa_compact_section("Subject Performance", subject_table, True)
             + _msa_compact_section("Individual Student Performance", content_by_view["students"])
             + _msa_compact_section("Stream Comparison", content_by_view["streams"])
@@ -21623,6 +21752,34 @@ def class_marksheet_analysis(
  .msa-workspace-nav,.msa-toolbar,.msa-export-panel{display:none!important}
  .msa-compact-section{break-inside:avoid!important}
 }
+/* Final Mabale_ICT sage-gradient theme: intentionally placed after legacy overrides. */
+.msa-page .msa-page-head{background:linear-gradient(118deg,#e0f0e4 0%,#f4faf5 54%,#d9eddf 100%)!important;border:1px solid #cfe2d3!important;color:#214b32!important;box-shadow:0 5px 18px rgba(35,83,49,.07)!important}
+.msa-page .msa-page-head h1{color:#214b32!important}
+.msa-page .msa-page-head .muted,.msa-page .msa-page-head p{color:#587361!important}
+.msa-page .msa-eyebrow,.msa-page .msa-section-kicker{color:#397452!important}
+.msa-page .msa-workspace-nav{background:linear-gradient(135deg,#f0f6ef,#e5efe4)!important;border-color:#dce8df!important}
+.msa-page .msa-workspace-nav a{color:#315342!important}
+.msa-page .msa-workspace-nav a.active{background:linear-gradient(120deg,#176b3d,#32834e)!important;border-color:#176b3d!important;color:#fff!important}
+.msa-page .msa-toolbar{background:linear-gradient(135deg,#f0f6ef,#e3eee2)!important;border-color:#dce8df!important}
+.msa-page .msa-toolbar h2,.msa-page .msa-results>h2,.msa-page .msa-compact-content h2{color:#214b32!important}
+.msa-page .msa-open-filter,.msa-page .msa-button,.msa-page .msa-export a:first-child{background:linear-gradient(120deg,#176b3d,#32834e)!important;border-color:#176b3d!important;color:#fff!important}
+.msa-page .msa-kpis strong,.msa-page .msa-insight-summary strong,.msa-page .msa-insight-value{color:#24643b!important}
+.msa-page .msa-compact-section>summary{background:linear-gradient(120deg,#f2f7f1,#e8f1e7)!important;color:#214b32!important}
+.msa-page .msa-compact-section>summary:after{background:#dcebdc!important;color:#176b3d!important}
+.msa-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
+.msa-chart-card{min-width:0;padding:15px 16px;border:1px solid #dce8df;border-radius:12px;background:#fff;box-shadow:0 3px 12px rgba(28,70,42,.045)}
+.msa-chart-heading h3,.msa-chart-card h3{margin:0;color:#214b32;font-size:14px;font-weight:800}
+.msa-chart-heading p{margin:5px 0 0;color:#718176;font-size:11px;line-height:1.45}
+.msa-chart-svg{display:block;width:100%;height:auto;overflow:visible;margin-top:8px}
+.msa-chart-gridline{stroke:#e8efe9;stroke-width:1}
+.msa-chart-axis{fill:#829186;font-size:10px}
+.msa-chart-label{fill:#637468;font-size:10px}
+.msa-chart-value{fill:#315c40;font-size:10px;font-weight:700}
+.msa-chart-bar{fill:#3b8b59}
+.msa-chart-line{fill:none;stroke:#247447;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.msa-chart-point{fill:#fff;stroke:#247447;stroke-width:3}
+.msa-chart-empty{color:#718176;font-size:12px}
+@media(max-width:760px){.msa-chart-grid{grid-template-columns:1fr}.msa-chart-card{padding:12px}}
 </style>"""
         )
         return _school_page(request, page_heading, body)
