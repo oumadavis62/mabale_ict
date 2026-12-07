@@ -5100,11 +5100,24 @@ def _ensure_teacher_assignment_history_tables(cur):
         ),
     }
     for table, columns in migrations.items():
+        # Inspect the live schema first. PostgreSQL takes an ACCESS EXCLUSIVE
+        # lock for ALTER TABLE even when ADD COLUMN IF NOT EXISTS discovers that
+        # the column is already present. This helper is also called by read-only
+        # analysis/export requests, so issuing every ALTER on every PDF request
+        # can block behind normal school activity and hit statement_timeout.
+        cur.execute("PRAGMA table_info(%s)" % table)
+        existing_columns = {
+            str(row["name"] if hasattr(row, "keys") else row[1]).lower()
+            for row in cur.fetchall()
+        }
         for column, definition in columns:
+            if column.lower() in existing_columns:
+                continue
             cur.execute(
-                "ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s %s"
+                "ALTER TABLE %s ADD COLUMN %s %s"
                 % (table, column, definition)
             )
+            existing_columns.add(column.lower())
 
 def _archive_class_staff_assignments(cur, school_id, class_id, cycle_year, now, reason):
     """Archive and deactivate a class's current allocations and class teacher without losing names."""
