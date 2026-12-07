@@ -21554,8 +21554,9 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 label = normalize_marksheet_grade(rule["grade"])
                 if label not in marksheet_grade_order and label not in extra_grade_order and label != "Unclassified":
                     extra_grade_order.append(label)
-        if any(normalize_marksheet_grade(rule["grade"]) == "Unclassified"
-               for subject_rules in grade_rules.values() for rule in subject_rules):
+        # Keep an explicit unclassified bucket for marks outside configured
+        # subject bands; X is reserved strictly for learners with no mark entry.
+        if "Unclassified" not in extra_grade_order:
             extra_grade_order.append("Unclassified")
         grade_columns = marksheet_grade_order[:-1] + extra_grade_order + ["X"]
 
