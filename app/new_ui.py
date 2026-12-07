@@ -20456,6 +20456,271 @@ def _msa_report_data(cur, school_id, rows, selected_exam_count=None):
     }
 
 
+
+
+def _msa_workspace_rows(cur, school_id, exam_ids):
+    """Load isolated teacher attribution for new analysis workspaces."""
+    _ensure_teacher_allocations_table(cur)
+    _ensure_teacher_assignment_history_tables(cur)
+    cur.execute("""CREATE TABLE IF NOT EXISTS exam_analysis_teacher_overrides(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        school_id INTEGER NOT NULL,
+        exam_id INTEGER NOT NULL,
+        class_id INTEGER NOT NULL,
+        subject_id INTEGER NOT NULL,
+        teacher_id INTEGER NOT NULL,
+        updated_by TEXT,
+        updated_at TEXT NOT NULL,
+        UNIQUE(school_id,exam_id,class_id,subject_id)
+    )""")
+    rows = _msa_load_rows(cur, school_id, exam_ids)
+    current = cur.execute(
+        """SELECT a.teacher_id,t.name teacher_name,a.class_id,a.subject_id
+           FROM teacher_allocations a JOIN teachers t
+             ON t.id=a.teacher_id AND t.school_id=a.school_id
+           WHERE a.school_id=?""", (school_id,)
+    ).fetchall()
+    current_map = {(int(x["class_id"]),int(x["subject_id"])):
+                   (int(x["teacher_id"]),str(x["teacher_name"] or "Unassigned")) for x in current}
+    history = cur.execute(
+        """SELECT h.teacher_id,COALESCE(NULLIF(trim(h.teacher_name),''),t.name,'Unassigned') teacher_name,
+                  h.class_id,h.subject_id,h.cycle_year,h.reason,h.recorded_at
+           FROM teacher_allocation_history h LEFT JOIN teachers t
+             ON t.id=h.teacher_id AND t.school_id=h.school_id
+           WHERE h.school_id=? ORDER BY h.cycle_year,h.recorded_at""", (school_id,)
+    ).fetchall()
+    overrides = cur.execute(
+        """SELECT exam_id,class_id,subject_id,teacher_id FROM exam_analysis_teacher_overrides
+           WHERE school_id=?""", (school_id,)
+    ).fetchall()
+    override_map = {(int(x["exam_id"]),int(x["class_id"]),int(x["subject_id"])):int(x["teacher_id"]) for x in overrides}
+    teacher_names = {int(x["teacher_id"]):str(x["teacher_name"] or "Unassigned") for x in current}
+    for x in history:
+        try: teacher_names[int(x["teacher_id"])] = str(x["teacher_name"] or "Unassigned")
+        except (TypeError,ValueError): pass
+    try:
+        for x in cur.execute("SELECT id,name FROM teachers WHERE school_id=?",(school_id,)).fetchall():
+            teacher_names[int(x["id"])] = str(x["name"] or "Unassigned")
+    except Exception:
+        pass
+    attributed=[]
+    for row in rows:
+        key=(int(row["exam_id"]),int(row["class_id"]),int(row["subject_id"]))
+        teacher_id=override_map.get(key)
+        source="Manual override" if teacher_id else ""
+        if not teacher_id:
+            year_text=str(row.get("exam_year") or "")
+            year=int(year_text) if year_text.isdigit() else 0
+            candidates=[]
+            for h in history:
+                try:
+                    if int(h["class_id"])==int(row["class_id"]) and int(h["subject_id"])==int(row["subject_id"]) and year and int(h["cycle_year"])>=year:
+                        candidates.append(h)
+                except (TypeError,ValueError,KeyError): continue
+            if candidates:
+                selected=min(candidates,key=lambda h:(int(h["cycle_year"]),str(h["recorded_at"] or "")))
+                teacher_id=int(selected["teacher_id"]); teacher_names[teacher_id]=str(selected["teacher_name"] or "Unassigned")
+                source="Historical allocation"
+            else:
+                assigned=current_map.get((int(row["class_id"]),int(row["subject_id"])))
+                if assigned:
+                    teacher_id=assigned[0]; teacher_names[teacher_id]=assigned[1]
+                    source="Current allocation fallback"
+        if teacher_id:
+            item=dict(row); item["teacher_id"]=int(teacher_id)
+            item["teacher_name"]=teacher_names.get(int(teacher_id),"Unassigned")
+            item["attribution_source"]=source
+            attributed.append(item)
+    return attributed, teacher_names, override_map
+
+
+def _msa_workspace_table(headers, rows, empty="No recorded results match these selections."):
+    return _msa_html_table(headers, rows, empty)
+
+
+def _msa_workspace_page(request, section):
+    sid=_school_session(request)
+    if not sid: return RedirectResponse("/",status_code=303)
+    if not _msa_require_school_admin(request,sid):
+        return HTMLResponse("Exam Analysis workspaces are available to the School Admin only.",403)
+    allowed={"teacher":"Teacher Analysis","stream":"Stream Analysis","comparative":"Comparative Analysis"}
+    if section not in allowed: return HTMLResponse("Analysis workspace not found.",404)
+    con=_db(); cur=con.cursor()
+    try:
+        exams=cur.execute("SELECT id,name,year,term FROM exams WHERE school_id=? ORDER BY id DESC",(sid,)).fetchall()
+        available=[int(x["id"]) for x in exams]
+        exam_ids=_msa_exam_ids(request,available)
+        placeholders=",".join("?" for _ in exam_ids)
+        exam_label=", ".join(str(x["name"] or "")+" "+str(x["year"] or "")+" "+str(x["term"] or "") for x in exams if int(x["id"]) in exam_ids)
+        attributed,teacher_names,overrides=_msa_workspace_rows(cur,sid,exam_ids)
+        class_filter=str(request.query_params.get("class_id") or "")
+        stream_filter=str(request.query_params.get("stream") or "")
+        teacher_filter=str(request.query_params.get("teacher_id") or "")
+        subject_filter=str(request.query_params.get("subject_id") or "")
+        class_rows=cur.execute("SELECT id,name,stream FROM classes WHERE school_id=? ORDER BY name,stream",(sid,)).fetchall()
+        subject_rows=cur.execute("SELECT id,name FROM subjects WHERE school_id=? ORDER BY name",(sid,)).fetchall()
+        teachers=cur.execute("SELECT id,name FROM teachers WHERE school_id=? ORDER BY name",(sid,)).fetchall()
+        scoped=[x for x in attributed
+                if (not class_filter or str(x["class_id"])==class_filter)
+                and (not stream_filter or str(x["stream"] or "")==stream_filter)
+                and (not teacher_filter or str(x.get("teacher_id") or "")==teacher_filter)
+                and (not subject_filter or str(x["subject_id"])==subject_filter)]
+        nav="""<nav class="msa-workspace-nav" aria-label="Exam analysis workspaces">
+          <a href="/app/academics/analysis">Whole School Analysis</a>
+          <a class="%s" href="/app/academics/analysis/workspace/teacher">Teacher Analysis</a>
+          <a class="%s" href="/app/academics/analysis/workspace/stream">Stream Analysis</a>
+          <a class="%s" href="/app/academics/analysis/workspace/comparative">Comparative Analysis</a></nav>""" % (
+            "active" if section=="teacher" else "","active" if section=="stream" else "",
+            "active" if section=="comparative" else "")
+        exam_options="".join("<label class='msa-workspace-exam'><input type='checkbox' name='exam_ids' value='%s' %s><span>%s · %s · %s</span></label>" %
+            (int(e["id"]),"checked" if int(e["id"]) in exam_ids else "",escape(str(e["name"] or "")),escape(str(e["year"] or "")),escape(str(e["term"] or ""))) for e in exams)
+        class_options="<option value=''>All classes</option>"+"".join("<option value='%s' %s>%s</option>"%(int(c["id"]),"selected" if str(c["id"])==class_filter else "",escape(str(c["name"] or ""))) for c in class_rows)
+        stream_values=sorted({str(x["stream"] or "") for x in attributed if x["stream"]})
+        stream_options="<option value=''>All streams</option>"+"".join("<option %s>%s</option>"%("selected" if v==stream_filter else "",escape(v)) for v in stream_values)
+        teacher_options="<option value=''>All teachers</option>"+"".join("<option value='%s' %s>%s</option>"%(int(t["id"]),"selected" if str(t["id"])==teacher_filter else "",escape(str(t["name"] or ""))) for t in teachers)
+        subject_options="<option value=''>All subjects</option>"+"".join("<option value='%s' %s>%s</option>"%(int(s["id"]),"selected" if str(s["id"])==subject_filter else "",escape(str(s["name"] or ""))) for s in subject_rows)
+        filters="""<form class="msa-workspace-filters" method="get">
+          <fieldset><legend>Examinations</legend><div class="msa-workspace-exams">%s</div></fieldset>
+          <label>Class<select name="class_id">%s</select></label>
+          <label>Stream<select name="stream">%s</select></label>
+          <label>Teacher<select name="teacher_id">%s</select></label>
+          <label>Subject<select name="subject_id">%s</select></label>
+          <button class="msa-workspace-apply" type="submit">Apply analysis filters</button></form>"""%(exam_options,class_options,stream_options,teacher_options,subject_options)
+        subject_names={int(x["id"]):str(x["name"] or "") for x in subject_rows}
+        class_names={int(x["id"]):str(x["name"] or "") for x in class_rows}
+        grouped={}
+        for x in scoped:
+            if section=="teacher": key=(x["teacher_id"],x["subject_id"],x["class_id"],str(x["stream"] or "No stream"))
+            elif section=="stream": key=(x["class_id"],str(x["stream"] or "No stream"),x["subject_id"])
+            else: key=(x["subject_id"],x["teacher_id"],x["class_id"],str(x["stream"] or "No stream"))
+            grouped.setdefault(key,[]).append(x)
+        table_rows=[]
+        for key,items in grouped.items():
+            scores=[float(x["percentage"]) for x in items]
+            mean=sum(scores)/len(scores) if scores else 0.0
+            if section=="teacher":
+                teacher_id,subject_id,class_id,stream_name=key
+                labels=[teacher_names.get(teacher_id,"Unassigned"),subject_names.get(subject_id,"Unknown subject"),class_names.get(class_id,"Unknown class"),stream_name]
+            elif section=="stream":
+                class_id,stream_name,subject_id=key
+                labels=[class_names.get(class_id,"Unknown class"),stream_name,subject_names.get(subject_id,"Unknown subject")]
+            else:
+                subject_id,teacher_id,class_id,stream_name=key
+                labels=[subject_names.get(subject_id,"Unknown subject"),teacher_names.get(teacher_id,"Unassigned"),class_names.get(class_id,"Unknown class"),stream_name]
+            table_rows.append(labels+[len({int(x["student_id"]) for x in items}),"%.2f%%"%mean,"%.2f%%"%max(scores),"%.2f%%"%min(scores)])
+        table_rows.sort(key=lambda x:tuple(str(v).casefold() for v in x[:2])+(-float(str(x[-3]).replace("%","")),))
+        if section=="teacher":
+            headers=["Teacher","Subject","Class","Stream","Learners assessed","Mean","Highest","Lowest"]
+            intro="Review each teacher’s subject results, including class and stream breakdowns. Attribution prefers manual overrides, then historical allocations, and only then current allocations."
+        elif section=="stream":
+            headers=["Class","Stream","Subject","Learners assessed","Mean","Highest","Lowest"]
+            intro="See subject performance within each stream. Subjects appear only when saved marks exist in the selected examinations."
+        else:
+            headers=["Subject","Teacher","Class","Stream","Learners assessed","Mean","Highest","Lowest"]
+            intro="Compare teachers teaching the same subject and examine how results vary across classes and streams."
+        results_table=_msa_workspace_table(headers,table_rows)
+        assessed=len({int(x["student_id"]) for x in scoped})
+        overall_scores=[float(x["percentage"]) for x in scoped]
+        mean_score=sum(overall_scores)/len(overall_scores) if overall_scores else 0.0
+        kpis="<div class='msa-workspace-kpis'><div><small>Examinations selected</small><strong>%d</strong></div><div><small>Learners assessed</small><strong>%d</strong></div><div><small>Subject results</small><strong>%d</strong></div><div><small>Mean recorded mark</small><strong>%.2f%%</strong></div></div>"%(len(exam_ids),assessed,len(scoped),mean_score)
+        override_form=""
+        if section=="teacher":
+            exam_select="".join("<option value='%s'>%s · %s · %s</option>"%(int(e["id"]),escape(str(e["name"] or "")),escape(str(e["year"] or "")),escape(str(e["term"] or ""))) for e in exams)
+            class_select="".join("<option value='%s'>%s · %s</option>"%(int(c["id"]),escape(str(c["name"] or "")),escape(str(c["stream"] or "No stream"))) for c in class_rows)
+            subject_select="".join("<option value='%s'>%s</option>"%(int(s["id"]),escape(str(s["name"] or ""))) for s in subject_rows)
+            teacher_select="".join("<option value='%s'>%s</option>"%(int(t["id"]),escape(str(t["name"] or ""))) for t in teachers)
+            override_form="""<details class='msa-override-panel'><summary>Correct teacher attribution for an examination</summary>
+              <p>Use this only when the archived allocation is unavailable or incorrect. It changes this analysis attribution only; it does not edit teaching allocations or marks.</p>
+              <form method="post" action="/app/academics/analysis/workspace/teacher-override">
+                <label>Examination<select name="exam_id" required>%s</select></label>
+                <label>Class<select name="class_id" required>%s</select></label>
+                <label>Subject<select name="subject_id" required>%s</select></label>
+                <label>Teacher<select name="teacher_id" required>%s</select></label>
+                <button type="submit">Save analysis override</button></form></details>"""%(exam_select,class_select,subject_select,teacher_select)
+        title=allowed[section]
+        body="""<div class="page msa-page msa-workspace-page">
+          <header class="msa-page-head"><div class="msa-eyebrow">ACADEMIC PERFORMANCE</div><h1>%s</h1><p>%s</p></header>
+          %s
+          <section class="msa-workspace-filter-panel"><div class="msa-workspace-filter-heading"><div><h2>Analysis scope</h2><p>Selected examinations: %s</p></div></div>%s</section>
+          %s<section class="msa-results"><h2>%s</h2>%s</section>%s
+          <p class="msa-workspace-note">Historical attribution is preferred. Manual overrides are stored separately for analysis and do not change marks, teacher allocations or examination records.</p>
+        </div>
+        <style>
+        .msa-workspace-page{max-width:1500px;margin:auto;padding-bottom:30px;color:#243447}
+        .msa-workspace-page .msa-page-head{background:#f5f8fc;border:1px solid #e0e7ef;border-radius:16px;box-shadow:none;color:#172b45}
+        .msa-workspace-page .msa-page-head h1{color:#172b45}.msa-workspace-page .msa-page-head p{color:#64748b}
+        .msa-workspace-nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0;padding:7px;border:1px solid #e1e7ef;border-radius:13px;background:#f8fafc}
+        .msa-workspace-nav a{padding:10px 14px;border-radius:9px;background:#fff;border:1px solid #e2e8f0;color:#334155;text-decoration:none;font-size:12px;font-weight:800}
+        .msa-workspace-nav a.active{background:#173b63;border-color:#173b63;color:#fff}
+        .msa-workspace-filter-panel{margin:14px 0;padding:18px;border:1px solid #e2e8f0;border-radius:14px;background:#fff}
+        .msa-workspace-filter-heading h2{margin:0;color:#172b45;font-size:17px}.msa-workspace-filter-heading p{margin:5px 0 14px;color:#64748b;font-size:12px}
+        .msa-workspace-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+        .msa-workspace-filters label,.msa-override-panel label{display:flex;flex-direction:column;gap:6px;color:#475569;font-size:12px;font-weight:700}
+        .msa-workspace-filters select,.msa-override-panel select{width:100%;min-height:40px;border:1px solid #dbe3ec;border-radius:8px;padding:9px;background:#fff;color:#243447}
+        .msa-workspace-filters fieldset{grid-column:1/-1;border:1px solid #e2e8f0;border-radius:9px;padding:10px}
+        .msa-workspace-filters legend{font-size:12px;font-weight:800;color:#334155;padding:0 5px}
+        .msa-workspace-exams{display:flex;gap:8px 16px;flex-wrap:wrap;max-height:130px;overflow:auto}
+        .msa-workspace-exam{display:flex!important;flex-direction:row!important;align-items:center;gap:6px!important;font-weight:600!important}
+        .msa-workspace-exam input{accent-color:#176b3a}
+        .msa-workspace-apply,.msa-override-panel button{min-height:42px;align-self:end;border:0;border-radius:9px;background:#173b63;color:#fff;padding:10px 16px;font-weight:800;cursor:pointer}
+        .msa-workspace-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+        .msa-workspace-kpis>div{padding:15px;border:1px solid #e2e8f0;border-radius:12px;background:#fff}
+        .msa-workspace-kpis small{display:block;color:#64748b;font-size:11px}.msa-workspace-kpis strong{display:block;margin-top:7px;color:#173b63;font-size:22px}
+        .msa-override-panel{margin:14px 0;padding:14px;border:1px solid #dbe4ef;border-radius:12px;background:#f8fafc}
+        .msa-override-panel summary{font-weight:800;color:#173b63;cursor:pointer}.msa-override-panel p,.msa-workspace-note{font-size:12px;line-height:1.6;color:#64748b}
+        .msa-override-panel form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
+        .msa-workspace-page .msa-results{border:1px solid #e2e8f0;border-radius:14px;box-shadow:none}
+        @media(max-width:800px){.msa-workspace-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.msa-override-panel form{grid-template-columns:repeat(2,minmax(0,1fr))}.msa-workspace-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+        @media(max-width:520px){.msa-workspace-filters,.msa-override-panel form{grid-template-columns:1fr}.msa-workspace-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.msa-workspace-nav{overflow-x:auto;flex-wrap:nowrap}.msa-workspace-nav a{white-space:nowrap}}
+        </style>"""%(escape(title),escape(intro),nav,escape(exam_label or "No examination selected"),filters,kpis,escape(title+" results"),results_table,override_form)
+        return _school_page(request,title,body)
+    finally:
+        con.close()
+
+
+@router.get("/app/academics/analysis/workspace/{section}", response_class=HTMLResponse)
+def exam_analysis_workspace(request: Request, section: str):
+    return _msa_workspace_page(request,section)
+
+
+@router.post("/app/academics/analysis/workspace/teacher-override")
+def exam_analysis_teacher_override(request: Request, exam_id: int = Form(...), class_id: int = Form(...),
+                                   subject_id: int = Form(...), teacher_id: int = Form(...)):
+    sid=_school_session(request)
+    if not sid: return RedirectResponse("/",status_code=303)
+    if not _msa_require_school_admin(request,sid):
+        return HTMLResponse("Exam Analysis workspaces are available to the School Admin only.",403)
+    con=_db(); cur=con.cursor()
+    try:
+        _ensure_teacher_allocations_table(cur)
+        _ensure_teacher_assignment_history_tables(cur)
+        cur.execute("""CREATE TABLE IF NOT EXISTS exam_analysis_teacher_overrides(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,school_id INTEGER NOT NULL,exam_id INTEGER NOT NULL,
+            class_id INTEGER NOT NULL,subject_id INTEGER NOT NULL,teacher_id INTEGER NOT NULL,
+            updated_by TEXT,updated_at TEXT NOT NULL,
+            UNIQUE(school_id,exam_id,class_id,subject_id))""")
+        valid=cur.execute("""SELECT 1 FROM exams WHERE id=? AND school_id=?""",(exam_id,sid)).fetchone()
+        teacher=cur.execute("""SELECT 1 FROM teachers WHERE id=? AND school_id=?""",(teacher_id,sid)).fetchone()
+        class_ok=cur.execute("""SELECT 1 FROM classes WHERE id=? AND school_id=?""",(class_id,sid)).fetchone()
+        subject_ok=cur.execute("""SELECT 1 FROM subjects WHERE id=? AND school_id=?""",(subject_id,sid)).fetchone()
+        if not all((valid,teacher,class_ok,subject_ok)):
+            return HTMLResponse("The selected examination, class, subject or teacher is invalid.",400)
+        now=datetime.now().isoformat(timespec="seconds")
+        cur.execute("""INSERT INTO exam_analysis_teacher_overrides
+            (school_id,exam_id,class_id,subject_id,teacher_id,updated_by,updated_at)
+            VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(school_id,exam_id,class_id,subject_id) DO UPDATE SET
+            teacher_id=excluded.teacher_id,updated_by=excluded.updated_by,updated_at=excluded.updated_at""",
+            (sid,exam_id,class_id,subject_id,teacher_id,str(request.session.get("name") or ""),now))
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+    return RedirectResponse("/app/academics/analysis/workspace/teacher?exam_ids=%s"%(exam_id),status_code=303)
+
+
 @router.get("/app/academics/marksheet-analysis", response_class=HTMLResponse)
 def class_marksheet_analysis(
     request: Request, exam_ids: str = "", year: str = "", term: str = "",
@@ -20849,9 +21114,15 @@ def class_marksheet_analysis(
             "<strong>External Examination Analysis</strong><small>Analyse KCSE, KJSEA and KCBE results using manual entry or Excel/CSV import, candidate and subject insights, year comparisons and branded exports.</small>"
             "</span><span class='msa-external-tile-arrow' aria-hidden='true'>→</span></a></section>"
         ) if embedded_in_academic_analysis else ""
+        workspace_nav = """<nav class='msa-workspace-nav' aria-label='Exam analysis workspaces'>
+          <a class='active' href='/app/academics/analysis'>Whole School Analysis</a>
+          <a href='/app/academics/analysis/workspace/teacher'>Teacher Analysis</a>
+          <a href='/app/academics/analysis/workspace/stream'>Stream Analysis</a>
+          <a href='/app/academics/analysis/workspace/comparative'>Comparative Analysis</a></nav>""" if embedded_in_academic_analysis else ""
         body = (
             "<div class='page msa-page'><header class='msa-page-head'><div class='msa-eyebrow'>ACADEMIC PERFORMANCE</div><h1>" + escape(page_heading) + "</h1>"
             "<p class='muted'>Explore class results, subject strengths, student performance and actionable improvement priorities.</p></header>"
+            + workspace_nav
             + "<div class='msa-toolbar'><div><h2>Analysis filters</h2><p>Choose the examination, year, term, class and stream to update this report.</p></div><button type='button' class='msa-open-filter' onclick=\"document.getElementById('msa-filter-dialog').showModal()\">Open Filters</button></div>"
             + "<dialog id='msa-filter-dialog' class='msa-filter-dialog' aria-labelledby='msa-filter-title'><div class='msa-dialog-head'><div><h2 id='msa-filter-title'>Report Filters</h2><p>Adjust the selection, then apply to refresh the analysis.</p></div><button type='button' class='msa-dialog-close' aria-label='Close filters' onclick=\"document.getElementById('msa-filter-dialog').close()\">×</button></div>"
             + form + "</dialog>"
