@@ -20799,16 +20799,21 @@ def _msa_workspace_page(request, section):
         teacher_options="<option value=''>All teachers</option>"+"".join("<option value='%s' %s>%s</option>"%(int(t["id"]),"selected" if str(t["id"])==teacher_filter else "",escape(str(t["name"] or ""))) for t in teachers)
         subject_options="<option value=''>All subjects</option>"+"".join("<option value='%s' %s>%s</option>"%(int(s["id"]),"selected" if str(s["id"])==subject_filter else "",escape(str(s["name"] or ""))) for s in subject_rows)
         exam_picker_label="Examinations (%d selected)" % len(exam_ids)
-        filters="""<form class="msa-workspace-filters" method="get">
-          <div class="msa-workspace-filter-top"><div><span class="msa-section-kicker">REFINE RESULTS</span><h2>Analysis filters</h2><p>Choose the examinations and groups to include in this view.</p></div>
-          <button class="msa-workspace-apply" type="submit">Apply filters</button></div>
-          <div class="msa-workspace-filter-grid">
-            <div class="msa-filter-field"><label for="msa-exam-filter">Examinations</label><details class="msa-exam-picker" id="msa-exam-filter"><summary><span>Choose examinations</span><strong>%s</strong></summary><div class="msa-exam-picker-list">%s</div></details></div>
-            <label>Class<select name="class_id">%s</select></label>
-            <label>Stream<select name="stream">%s</select></label>
-            <label>Teacher<select name="teacher_id">%s</select></label>
-            <label>Subject<select name="subject_id">%s</select></label>
-          </div></form>"""%(exam_picker_label,exam_options,class_options,stream_options,teacher_options,subject_options)
+        active_filter_count=sum(bool(value) for value in (class_filter,stream_filter,teacher_filter,subject_filter))
+        filters="""<details class="msa-workspace-filter-popover">
+          <summary><span>Refine analysis</span><strong>%s examinations</strong></summary>
+          <form class="msa-workspace-filters" method="get">
+            <div class="msa-workspace-filter-top"><div><span class="msa-section-kicker">ANALYSIS SCOPE</span><h2>Choose what to analyse</h2><p>Filters apply to the tables, charts and exports on this page.</p></div>
+            <button class="msa-workspace-apply" type="submit">Apply filters</button></div>
+            <div class="msa-workspace-filter-grid">
+              <div class="msa-filter-field"><label for="msa-exam-filter">Examinations</label><details class="msa-exam-picker" id="msa-exam-filter"><summary><span>Choose examinations</span><strong>%s selected</strong></summary><div class="msa-exam-picker-list">%s</div></details></div>
+              <label>Class<select name="class_id">%s</select></label>
+              <label>Stream<select name="stream">%s</select></label>
+              <label>Teacher<select name="teacher_id">%s</select></label>
+              <label>Subject<select name="subject_id">%s</select></label>
+            </div>
+          </form>
+        </details>"""%(len(exam_ids),exam_picker_label.replace("Examinations (","").replace(" selected)",""),exam_options,class_options,stream_options,teacher_options,subject_options)
         subject_names={int(x["id"]):str(x["name"] or "") for x in subject_rows}
         class_names={int(x["id"]):str(x["name"] or "") for x in class_rows}
         grouped={}
@@ -20998,13 +21003,14 @@ def _msa_workspace_page(request, section):
         chart_coverage_labels=[str(row[0]) for row in grade_rows]
         chart_coverage_values=[float(str(row[-1]).replace("%","") or 0) for row in grade_rows]
         workspace_charts_html=(
+            "<details class='msa-analysis-fold'><summary>Visual analytics <span>Charts and performance trends</span></summary>"
             "<div class='msa-chart-grid'>"
             +_msa_svg_chart("Performance by analysis group",chart_subject_labels,chart_subject_values,"bar","Mean percentage; highest-performing groups shown first")
             +_msa_svg_chart("Examination performance trend",chart_exam_labels,chart_exam_values,"line","Mean recorded mark for each selected examination")
             +_msa_svg_chart("Assessment coverage by subject",chart_coverage_labels,chart_coverage_values,"bar","Percentage of the historical cohort with recorded subject results")
             +workspace_subject_trend_chart
             +workspace_grade_chart
-            +"</div>"
+            +"</div></details>"
         )
         export_query="&".join("%s=%s"%(key,quote(str(value),safe="")) for key,value in [
             ("exam_ids",",".join(str(x) for x in exam_ids)),("class_id",class_filter),
@@ -21013,15 +21019,9 @@ def _msa_workspace_page(request, section):
         export_url="/app/academics/analysis/workspace/%s/csv"%(section)
         if export_query: export_url += "?"+export_query
         workspace_exports="<div class='msa-export msa-workspace-exports'><a href='%s'>Download CSV</a><button type='button' onclick='window.print()'>Print analysis</button></div>"%escape(export_url,quote=True)
-        assessed=len({int(x["student_id"]) for x in scoped})
-        scoped_subject_scores=_msa_student_subject_means(scoped)
-        overall_scores=list(scoped_subject_scores.values())
-        mean_score=sum(overall_scores)/len(overall_scores) if overall_scores else 0.0
-        subject_count=len({int(x["subject_id"]) for x in scoped})
-        classes_count=len({int(x["class_id"]) for x in scoped})
-        top_score=max(overall_scores) if overall_scores else 0.0
-        low_score=min(overall_scores) if overall_scores else 0.0
-        kpis="<div class='msa-workspace-kpis'><div><small>Examinations selected</small><strong>%d</strong></div><div><small>Learners assessed</small><strong>%d</strong></div><div><small>Subjects represented</small><strong>%d</strong></div><div><small>Classes represented</small><strong>%d</strong></div><div><small>Mean recorded mark</small><strong>%.2f%%</strong></div><div><small>Highest / lowest mark</small><strong>%.1f%% / %.1f%%</strong></div></div>"%(len(exam_ids),assessed,subject_count,classes_count,mean_score,top_score,low_score)
+        # Summary tiles were removed: the same figures are already present in the
+        # detailed analysis tables and charts below.
+        kpis=""
         override_form=""
         if section=="teacher":
             exam_select="".join("<option value='%s'>%s · %s · %s</option>"%(int(e["id"]),escape(str(e["name"] or "")),escape(str(e["year"] or "")),escape(str(e["term"] or ""))) for e in exams)
@@ -21041,6 +21041,9 @@ def _msa_workspace_page(request, section):
             "<p class='msa-workspace-note'>Teacher results use saved historical allocations where available. Any correction here affects analysis attribution only.</p>"
             if section in ("teacher","comparative") else ""
         )
+        grade_distribution_html="<details class='msa-analysis-fold'><summary>Grade distribution by subject <span>Grade counts and subject grade shares</span></summary>"+grade_distribution_html+"</details>"
+        exam_profile_html="<details class='msa-analysis-fold'><summary>Examination and subject comparisons <span>Exam summaries and subject-by-exam matrix</span></summary>"+exam_profile_html+subject_exam_matrix_html+"</details>"
+        subject_exam_matrix_html=""
         body="""<div class="page msa-page msa-workspace-page">
           <header class="msa-workspace-hero">
             <div class="msa-hero-copy"><span class="msa-eyebrow">ACADEMIC PERFORMANCE / EXAM ANALYSIS</span><h1>%s</h1><p>%s</p></div>
@@ -21072,11 +21075,17 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-workspace-exports{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:0}
         .msa-workspace-page .msa-workspace-exports a,.msa-workspace-page .msa-workspace-exports button{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 13px;border:1px solid #cbd5e1!important;border-radius:7px;background:#fff!important;color:#334155!important;text-decoration:none!important;font-size:12px;font-weight:750;cursor:pointer}
         .msa-workspace-page .msa-workspace-exports a{background:var(--msa-accent)!important;border-color:var(--msa-accent)!important;color:#fff!important}
-        .msa-workspace-page .msa-workspace-filters{margin:0 0 15px;padding:18px 19px 19px;background:#fff!important;border:1px solid var(--msa-line)!important;border-radius:11px;box-shadow:0 2px 8px rgba(15,23,42,.025)!important}
+        .msa-workspace-page .msa-workspace-filter-popover{position:relative;display:flex;justify-content:flex-end;margin:0 0 12px;z-index:25}
+        .msa-workspace-page .msa-workspace-filter-popover>summary{display:inline-flex;align-items:center;gap:12px;min-height:38px;padding:8px 13px;border:1px solid #cfe0d2;border-radius:8px;background:#fff;color:#245b36;font-size:12px;font-weight:800;cursor:pointer;list-style:none}
+        .msa-workspace-page .msa-workspace-filter-popover>summary::-webkit-details-marker{display:none}
+        .msa-workspace-page .msa-workspace-filter-popover>summary:after{content:'▾';color:#176b3d}
+        .msa-workspace-page .msa-workspace-filter-popover[open]>summary{background:#edf6ef;border-color:#9fc7a8}
+        .msa-workspace-page .msa-workspace-filter-popover>summary strong{font-size:10px;color:#66806d;font-weight:700}
+        .msa-workspace-page .msa-workspace-filters{position:absolute;top:45px;right:0;width:min(760px,calc(100vw - 32px));max-height:min(76vh,620px);overflow:auto;margin:0;padding:16px;background:#fff!important;border:1px solid var(--msa-line)!important;border-radius:11px;box-shadow:0 16px 38px rgba(24,63,42,.18)!important}
         .msa-workspace-page .msa-workspace-filter-top{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:14px}
         .msa-workspace-page .msa-workspace-filter-top h2{margin:4px 0 3px;color:var(--msa-ink)!important;font-size:17px;font-weight:800}
         .msa-workspace-page .msa-workspace-filter-top p{margin:0;color:var(--msa-muted)!important;font-size:12px}
-        .msa-workspace-page .msa-workspace-filter-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:11px;align-items:end}
+        .msa-workspace-page .msa-workspace-filter-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end}
         .msa-workspace-page .msa-workspace-filter-grid>label,.msa-workspace-page .msa-filter-field{display:flex;min-width:0;flex-direction:column;gap:6px;color:#475569!important;font-size:11px;font-weight:750}
         .msa-workspace-page .msa-workspace-filter-grid select{width:100%;min-height:40px;padding:8px 10px;border:1px solid #d5dee8!important;border-radius:7px;background:#fff!important;color:#243447!important;font-size:12px}
         .msa-workspace-page .msa-exam-picker{position:relative;min-width:0}
@@ -21088,11 +21097,19 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-workspace-exam:last-child{border-bottom:0}
         .msa-workspace-page .msa-workspace-exam input{margin:2px 0 0;accent-color:var(--msa-accent)}
         .msa-workspace-page .msa-workspace-apply,.msa-workspace-page .msa-override-panel button{min-height:38px;align-self:end;padding:8px 15px;border:1px solid var(--msa-accent)!important;border-radius:7px;background:var(--msa-accent)!important;color:#fff!important;font-size:12px;font-weight:800;cursor:pointer}
-        .msa-workspace-page .msa-workspace-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 15px}
-        .msa-workspace-page .msa-workspace-kpis>div{min-width:0;padding:14px 16px;background:#fff!important;border:1px solid var(--msa-line)!important;border-radius:10px;box-shadow:none!important}
-        .msa-workspace-page .msa-workspace-kpis small{display:block;color:#718096!important;font-size:10px;font-weight:750;letter-spacing:.045em;text-transform:uppercase}
-        .msa-workspace-page .msa-workspace-kpis strong{display:block;margin-top:7px;color:var(--msa-accent)!important;font-size:23px;line-height:1.15;font-weight:800;font-variant-numeric:tabular-nums}
+        .msa-workspace-page .msa-workspace-kpis{display:none!important}
         .msa-workspace-page .msa-workspace-results{margin:0 0 14px;padding:18px 19px 19px;background:#fff!important;border:1px solid var(--msa-line)!important;border-radius:11px;box-shadow:0 2px 8px rgba(15,23,42,.025)!important}
+        .msa-workspace-page .msa-analysis-fold{margin:12px 0 0;border:1px solid var(--msa-line);border-radius:9px;background:#fff;overflow:visible}
+        .msa-workspace-page .msa-analysis-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;color:#245b36;font-size:13px;font-weight:800;cursor:pointer;list-style:none}
+        .msa-workspace-page .msa-analysis-fold>summary::-webkit-details-marker{display:none}
+        .msa-workspace-page .msa-analysis-fold>summary:after{content:'＋';margin-left:auto;color:#397452;font-size:16px}
+        .msa-workspace-page .msa-analysis-fold[open]>summary:after{content:'−'}
+        .msa-workspace-page .msa-analysis-fold>summary span{color:var(--msa-muted);font-size:10px;font-weight:600;text-align:right}
+        .msa-workspace-page .msa-analysis-fold>.msa-chart-grid,.msa-workspace-page .msa-analysis-fold>.msa-grade-distribution,.msa-workspace-page .msa-analysis-fold>.msa-table-wrap,.msa-workspace-page .msa-analysis-fold>h3,.msa-workspace-page .msa-analysis-fold>p{margin-left:13px;margin-right:13px}
+        .msa-workspace-page .msa-analysis-fold>.msa-chart-grid{margin-top:0;margin-bottom:14px}
+        .msa-workspace-page .msa-analysis-fold>.msa-grade-distribution{margin-top:0}
+        .msa-workspace-page .msa-analysis-fold>h3{margin-top:12px}
+
         .msa-workspace-page .msa-results-heading{margin:0 0 13px}
         .msa-workspace-page .msa-results-heading h2{margin:4px 0;color:var(--msa-ink)!important;font-size:18px;font-weight:800}
         .msa-workspace-page .msa-results-heading p{margin:0;color:var(--msa-muted)!important;font-size:12px;line-height:1.5}
@@ -21102,7 +21119,7 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-grade-heading p{margin:0;color:var(--msa-muted)!important;font-size:11px;line-height:1.5}
         .msa-workspace-page .msa-grade-heading>strong{color:var(--msa-accent)!important;font-size:12px;white-space:nowrap}
         .msa-workspace-page .msa-grade-footnote{margin:9px 0 0;color:var(--msa-muted)!important;font-size:10px;line-height:1.5}
-        .msa-workspace-page .msa-table-wrap{width:100%;overflow:auto;border:1px solid #e2e8f0;border-radius:8px}
+        .msa-workspace-page .msa-table-wrap{width:100%;max-height:440px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px}
         .msa-workspace-page .msa-table{width:100%;min-width:680px;border-collapse:collapse;background:#fff!important}
         .msa-workspace-page .msa-table thead th{padding:11px 12px;background:#fff!important;color:#475569!important;border-bottom:1px solid #cbd5e1!important;font-size:10px;font-weight:800;letter-spacing:.045em;text-align:left;text-transform:uppercase;white-space:nowrap}
         .msa-workspace-page .msa-table tbody td{padding:11px 12px;background:#fff!important;color:#334155!important;border-bottom:1px solid #edf1f5!important;font-size:12px;vertical-align:middle}
@@ -21117,8 +21134,8 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-workspace-note{padding:0 2px}
         @media(max-width:1100px){.msa-workspace-page .msa-workspace-filter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
         @media(max-width:760px){.msa-workspace-page .msa-workspace-hero{align-items:flex-start;flex-direction:column;padding:18px}.msa-workspace-page .msa-hero-actions{justify-content:flex-start}.msa-workspace-page .msa-workspace-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.msa-workspace-page .msa-override-panel form{grid-template-columns:repeat(2,minmax(0,1fr))}}
-        @media(max-width:520px){.msa-workspace-page .msa-workspace-nav{flex-wrap:nowrap;overflow-x:auto}.msa-workspace-page .msa-workspace-filter-grid,.msa-workspace-page .msa-override-panel form{grid-template-columns:1fr}.msa-workspace-page .msa-workspace-filter-top{align-items:flex-start;flex-direction:column}.msa-workspace-page .msa-workspace-apply{width:100%}.msa-workspace-page .msa-workspace-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.msa-workspace-page .msa-workspace-kpis>div{padding:12px}.msa-workspace-page .msa-workspace-kpis strong{font-size:20px}.msa-workspace-page .msa-workspace-results{padding:14px 12px}.msa-workspace-page .msa-workspace-filters{padding:15px 13px}}
-        @media print{.msa-workspace-page .msa-workspace-nav,.msa-workspace-page .msa-workspace-filters,.msa-workspace-page .msa-hero-actions,.msa-workspace-page .msa-override-panel{display:none!important}.msa-workspace-page{max-width:none!important}.msa-workspace-page .msa-workspace-hero,.msa-workspace-page .msa-workspace-results,.msa-workspace-page .msa-workspace-kpis>div{box-shadow:none!important;break-inside:avoid}}        
+        @media(max-width:520px){.msa-workspace-page .msa-workspace-nav{flex-wrap:nowrap;overflow-x:auto}.msa-workspace-page .msa-workspace-filter-grid,.msa-workspace-page .msa-override-panel form{grid-template-columns:1fr}.msa-workspace-page .msa-workspace-filter-top{align-items:flex-start;flex-direction:column}.msa-workspace-page .msa-workspace-apply{width:100%}.msa-workspace-page .msa-workspace-filter-popover{justify-content:stretch}.msa-workspace-page .msa-workspace-filter-popover>summary{width:100%;justify-content:space-between}.msa-workspace-page .msa-workspace-filters{position:fixed;top:50%;left:12px;right:12px;transform:translateY(-50%);width:auto;max-height:82vh;padding:14px}.msa-workspace-page .msa-workspace-results{padding:14px 12px}.msa-workspace-page .msa-analysis-fold>summary{align-items:flex-start;flex-wrap:wrap}.msa-workspace-page .msa-analysis-fold>summary span{width:100%;text-align:left}.msa-workspace-page .msa-table-wrap{max-height:360px}}
+        @media print{.msa-workspace-page .msa-workspace-nav,.msa-workspace-page .msa-workspace-filters,.msa-workspace-page .msa-hero-actions,.msa-workspace-page .msa-override-panel{display:none!important}.msa-workspace-page{max-width:none!important}.msa-workspace-page .msa-workspace-hero,.msa-workspace-page .msa-workspace-results,.msa-workspace-page .msa-analysis-fold{box-shadow:none!important;break-inside:avoid}.msa-workspace-page .msa-table-wrap{max-height:none;overflow:visible}.msa-workspace-page .msa-analysis-fold:not([open]){display:block}.msa-workspace-page .msa-analysis-fold>summary{display:none}}        
         /* Match the system's established soft green gradient page theme. */
         .msa-workspace-page{--msa-ink:#214b32;--msa-muted:#64796a;--msa-line:#dce8df;--msa-accent:#176b3d;color:var(--msa-ink)!important}
         .msa-workspace-page .msa-workspace-hero{background:linear-gradient(120deg,#e5f2e8,#f8fbf8 62%,#d9eddf)!important;border:1px solid #d4e5d8!important;box-shadow:0 5px 18px rgba(37,75,50,.06)!important;color:#214b32!important}
@@ -21134,8 +21151,9 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-workspace-filter-top h2,.msa-workspace-page .msa-results-heading h2,.msa-workspace-page .msa-grade-heading h3{color:#214b32!important}
         .msa-workspace-page .msa-workspace-apply,.msa-workspace-page .msa-override-panel button{background:linear-gradient(120deg,#176b3d,#287b49)!important;border-color:#176b3d!important}
         .msa-workspace-page .msa-exam-picker summary strong,.msa-workspace-page .msa-override-panel summary{color:#176b3d!important}
-        .msa-workspace-page .msa-workspace-kpis strong,.msa-workspace-page .msa-grade-heading>strong{color:#245b36!important}
-        .msa-workspace-page .msa-workspace-kpis>div{border-color:#dce8df!important}
+        .msa-workspace-page .msa-workspace-filter-popover>summary{border-color:#dce8df!important;color:#245b36!important}
+        .msa-workspace-page .msa-workspace-filter-popover>summary strong{color:#66806d!important}
+        .msa-workspace-page .msa-grade-heading>strong{color:#245b36!important}
         .msa-workspace-page .msa-workspace-filters,.msa-workspace-page .msa-workspace-results,.msa-workspace-page .msa-override-panel{border-color:#dce8df!important}
         .msa-workspace-page .msa-table-wrap{border-color:#dce8df!important}
         .msa-workspace-page .msa-table thead th{background:#f7fbf7!important;border-bottom-color:#dce8df!important;color:#315342!important}
