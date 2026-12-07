@@ -21076,7 +21076,6 @@ def _msa_workspace_page(request, section):
             <div class="msa-results-heading"><div><span class="msa-section-kicker">ANALYSIS OUTPUT</span><h2>%s</h2><p>Performance measures are calculated from recorded marks in the selected scope.</p></div></div>
             %s
           </section>
-          %s
         </div>
         <style>
         .msa-workspace-page{--msa-ink:#172b45;--msa-muted:#64748b;--msa-line:#e2e8f0;--msa-accent:#1e3a5f;max-width:1440px;margin:0 auto;padding:10px 0 36px;color:var(--msa-ink);font-family:inherit}
