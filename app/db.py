@@ -339,15 +339,14 @@ def _get_pool(database_url: str, connect_timeout: int = 10) -> ConnectionPool:
             # the host runs multiple workers or instances.
             min_size = _pool_size("DAVISCHOOL_DB_POOL_MIN", 1, 1, 1)
             # Supabase transaction poolers expose a shared client budget.
-            # The previous hard cap of three connections per process caused
-            # ordinary dashboard navigation to queue behind unrelated requests
-            # (observed with seven requests waiting and every slot occupied).
-            # Five connections let a single Render worker serve normal concurrent
-            # page loads while keeping two overlapping deploy instances at about
-            # ten clients, below the affected project's 15-client pooler limit.
+            # Five slots were insufficient during the analysis workspace's
+            # concurrent page/data requests (observed with all slots occupied,
+            # 18 queued requests and a 35-second cumulative wait). Allow seven
+            # per process; two overlapping deployment instances then use at
+            # most fourteen clients, within the known 15-client project budget.
             # Keep this configurable so deployments with a different DB quota
             # can lower it without another code change.
-            max_size = _pool_size("DAVISCHOOL_DB_POOL_MAX", 5, min_size, 5)
+            max_size = _pool_size("DAVISCHOOL_DB_POOL_MAX", 7, min_size, 7)
             pool_conninfo = _supabase_transaction_pooler_conninfo(key)
             pool = ConnectionPool(
                 conninfo=pool_conninfo,
@@ -385,7 +384,7 @@ class CompatConnection:
         # different time budgets. Keep new TCP/DB handshakes bounded at the
         # configured connect_timeout, but let an in-flight request finish and
         # return its slot before failing a concurrent request.
-        pool_acquire_timeout = int(kwargs.pop("pool_acquire_timeout", max(connect_timeout, 30)))
+        pool_acquire_timeout = int(kwargs.pop("pool_acquire_timeout", max(connect_timeout, 45)))
         pool = _get_pool(database_url, connect_timeout=connect_timeout)
         object.__setattr__(self, "_pool", pool)
 
