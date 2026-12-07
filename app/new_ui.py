@@ -21626,6 +21626,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             counts = {grade: 0 for grade in grade_columns}
             learner_means = []
             assessed_count = 0
+            pass_count = 0
+            fail_count = 0
             for student_id in cohort:
                 scores = student_scores.get(student_id)
                 if not scores:
@@ -21641,11 +21643,21 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 if normalized_grade not in counts:
                     normalized_grade = "Unclassified" if "Unclassified" in counts else "X"
                 counts[normalized_grade] += 1
+                grade_key = re.sub(r"[^A-Z0-9]+", "", str(grade or "").strip().upper())
+                if grade_key.startswith(("EE", "ME", "E", "M")):
+                    pass_count += 1
+                elif grade_key.startswith(("AE", "BE", "A", "B")):
+                    fail_count += 1
             mean_value = sum(learner_means) / len(learner_means) if learner_means else None
+            classified_count = pass_count + fail_count
+            pass_rate = (pass_count / classified_count * 100) if classified_count else None
+            fail_rate = (fail_count / classified_count * 100) if classified_count else None
             base_row = [
                 group_key[0], group_key[1], subjects.get(subject_id, "Unknown subject")
             ] + [counts.get(grade, 0) for grade in grade_columns] + [
-                assessed_count, len(cohort), ("%.2f%%" % mean_value) if mean_value is not None else "—"
+                ("%.1f%%" % pass_rate) if pass_rate is not None else "—",
+                ("%.1f%%" % fail_rate) if fail_rate is not None else "—",
+                len(cohort), ("%.2f%%" % mean_value) if mean_value is not None else "—"
             ]
             if section == "teacher":
                 subject_name = subjects.get(subject_id, "Unknown subject")
@@ -21678,19 +21690,19 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     ("%.2f%%" % lowest) if lowest is not None else "—"
                 ]
             grade_distribution_rows.append(base_row)
-        grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + ["Assessed", "Entries", "Mean %"]
+        grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + ["Pass Rate %", "Fail Rate %", "Entries", "Mean %"]
         if section == "teacher":
             grade_distribution_headers += ["Weighted mean", "School mean", "Gap", "Signal", "Highest %", "Lowest %"]
-            fixed = [doc.width*.07, doc.width*.055, doc.width*.09]
-            grade_w = doc.width*.32/max(1, len(grade_columns))
-            core = [doc.width*.04, doc.width*.04, doc.width*.04]
+            fixed = [doc.width*.065, doc.width*.05, doc.width*.085]
+            grade_w = doc.width*.25/max(1, len(grade_columns))
+            outcome_widths = [doc.width*.055, doc.width*.055, doc.width*.045, doc.width*.045]
             teacher_metrics = [doc.width*.055, doc.width*.055, doc.width*.05,
                                doc.width*.07, doc.width*.055, doc.width*.06]
-            grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + core + teacher_metrics
+            grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + teacher_metrics
         else:
-            grade_distribution_widths = ([doc.width*.11, doc.width*.09, doc.width*.15]
-                + [doc.width*.48/max(1, len(grade_columns)) for _ in grade_columns]
-                + [doc.width*.06, doc.width*.06, doc.width*.05])
+            grade_distribution_widths = ([doc.width*.10, doc.width*.08, doc.width*.13]
+                + [doc.width*.34/max(1, len(grade_columns)) for _ in grade_columns]
+                + [doc.width*.075, doc.width*.075, doc.width*.06, doc.width*.06])
         add_table("Grade Distribution by Class, Stream and Subject",
                   grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
         grade_totals = {
@@ -21700,8 +21712,10 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         grade_chart_labels = list(grade_totals.keys())
         grade_chart_values = [grade_totals[key] for key in grade_chart_labels]
         chart_row = Table([[
-            chart("Performance by analysis group", group_chart_labels, group_chart_values, "bar"),
-            chart("Examination performance trend", exam_labels, exam_values, "line")
+            chart("Performance by analysis group", group_chart_labels, group_chart_values, "bar",
+                  width=doc.width/2-4, height=92),
+            chart("Examination performance trend", exam_labels, exam_values, "line",
+                  width=doc.width/2-4, height=92)
         ]], colWidths=[doc.width/2, doc.width/2])
         chart_row.setStyle(TableStyle([
             ("VALIGN",(0,0),(-1,-1),"MIDDLE"), ("LEFTPADDING",(0,0),(-1,-1),2),
@@ -21713,8 +21727,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         story.append(Spacer(1, 2*mm))
         grade_chart_row = Table([[
             chart("Grade entries across assessed subjects", grade_chart_labels, grade_chart_values,
-                  "bar", width=doc.width/2, height=135, maximum=max(10, max(grade_chart_values or [0])))
-        ]], colWidths=[doc.width/2])
+                  "bar", width=doc.width/2-4, height=92, maximum=max(10, max(grade_chart_values or [0])))
+        ]], colWidths=[doc.width/2, doc.width/2])
         story.append(grade_chart_row)
 
         if section == "stream":
