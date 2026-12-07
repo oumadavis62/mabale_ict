@@ -21681,11 +21681,11 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + ["Assessed", "Entries", "Mean %"]
         if section == "teacher":
             grade_distribution_headers += ["Weighted mean", "School mean", "Gap", "Signal", "Highest %", "Lowest %"]
-            fixed = [doc.width*.11, doc.width*.09, doc.width*.15]
-            grade_w = doc.width*.30/max(1, len(grade_columns))
-            core = [doc.width*.045, doc.width*.045, doc.width*.035]
-            teacher_metrics = [doc.width*.055, doc.width*.055, doc.width*.045,
-                               doc.width*.075, doc.width*.045, doc.width*.045]
+            fixed = [doc.width*.07, doc.width*.055, doc.width*.09]
+            grade_w = doc.width*.32/max(1, len(grade_columns))
+            core = [doc.width*.04, doc.width*.04, doc.width*.04]
+            teacher_metrics = [doc.width*.055, doc.width*.055, doc.width*.05,
+                               doc.width*.07, doc.width*.055, doc.width*.06]
             grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + core + teacher_metrics
         else:
             grade_distribution_widths = ([doc.width*.11, doc.width*.09, doc.width*.15]
