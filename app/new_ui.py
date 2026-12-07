@@ -21727,8 +21727,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         story.append(Spacer(1, 2*mm))
         grade_chart_row = Table([[
             chart("Grade entries across assessed subjects", grade_chart_labels, grade_chart_values,
-                  "bar", width=doc.width/2-4, height=92, maximum=max(10, max(grade_chart_values or [0])))
-        ]], colWidths=[doc.width/2, doc.width/2])
+                  "bar", width=doc.width-4, height=92, maximum=max(10, max(grade_chart_values or [0])))
+        ]], colWidths=[doc.width])
         story.append(grade_chart_row)
 
         if section == "stream":
