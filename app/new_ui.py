@@ -21080,6 +21080,16 @@ def _msa_workspace_page(request, section):
         <style>
         .msa-workspace-page{--msa-ink:#172b45;--msa-muted:#64748b;--msa-line:#e2e8f0;--msa-accent:#1e3a5f;max-width:1440px;margin:0 auto;padding:10px 0 36px;color:var(--msa-ink);font-family:inherit}
         .msa-workspace-page *{box-sizing:border-box}
+        .msa-workspace-page .msa-section-tabs{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;margin:0 0 14px;padding:5px;border:1px solid #dce8df;border-radius:10px;background:#f4faf5;scrollbar-width:thin}
+        .msa-workspace-page .msa-section-tabs a{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:8px 13px;border:1px solid transparent;border-radius:7px;background:transparent;color:#315342;text-decoration:none;font-size:11px;font-weight:800;white-space:nowrap}
+        .msa-workspace-page .msa-section-tabs a:hover{background:#e5f2e8;color:#176b3d}
+        .msa-workspace-page .msa-section-tabs a.active{background:linear-gradient(120deg,#176b3d,#287b49);border-color:#176b3d;color:#fff;box-shadow:0 2px 7px rgba(23,107,61,.16)}
+        .msa-workspace-page .msa-tab-panel{display:none;min-width:0}
+        .msa-workspace-page .msa-tab-panel.is-default{display:block}
+        .msa-workspace-page:has(.msa-tab-panel:target) .msa-tab-panel.is-default:not(:target){display:none}
+        .msa-workspace-page .msa-tab-panel:target{display:block}
+        @media(max-width:600px){.msa-workspace-page .msa-section-tabs a{min-height:34px;padding:7px 11px;font-size:10px}}
+        @media print{.msa-workspace-page .msa-section-tabs{display:none!important}.msa-workspace-page .msa-tab-panel,.msa-workspace-page:has(.msa-tab-panel:target) .msa-tab-panel.is-default:not(:target){display:block!important}}
         .msa-workspace-page .msa-workspace-hero{display:flex;align-items:center;justify-content:space-between;gap:22px;margin:0 0 16px;padding:22px 24px;background:#fff!important;border:1px solid var(--msa-line)!important;border-radius:12px;box-shadow:0 2px 8px rgba(15,23,42,.035)!important;color:var(--msa-ink)!important}
         .msa-workspace-page .msa-eyebrow,.msa-workspace-page .msa-section-kicker{display:block;color:#718096!important;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
         .msa-workspace-page .msa-workspace-hero h1{margin:6px 0 5px;color:var(--msa-ink)!important;font-size:clamp(23px,2.7vw,30px);line-height:1.16;font-weight:800}
