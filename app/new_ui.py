@@ -21407,6 +21407,94 @@ def class_marksheet_analysis(
   .msa-export{width:100%}
   .msa-export a,.msa-export button{flex:1 1 125px}
 }
+
+/* Academic analysis: clean, restrained layout; overrides legacy green theme. */
+.msa-page,.msa-page *{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif!important;font-style:normal!important;letter-spacing:normal}
+.msa-page{max-width:1480px!important;padding:18px 18px 34px!important;margin:0 auto!important;color:#172b45!important;background:transparent!important}
+.msa-page-head{background:#173b63!important;border:0!important;border-radius:12px!important;box-shadow:none!important;padding:24px 26px!important;margin:0 0 14px!important}
+.msa-page-head:after{display:none!important}
+.msa-page-head h1{font-size:clamp(24px,3vw,32px)!important;font-weight:750!important;letter-spacing:-.035em!important;margin:6px 0!important}
+.msa-page-head .muted{color:#dbe7f2!important;font-size:14px!important;line-height:1.55!important}
+.msa-eyebrow{color:#b9cde0!important;font-size:10px!important;font-weight:750!important;letter-spacing:.14em!important}
+.msa-workspace-nav{display:flex!important;flex-wrap:nowrap!important;gap:4px!important;overflow-x:auto!important;overflow-y:hidden!important;padding:5px!important;margin:0 0 14px!important;border:1px solid #dce3eb!important;border-radius:10px!important;background:#fff!important;box-shadow:none!important}
+.msa-workspace-nav a{display:inline-flex!important;align-items:center!important;justify-content:center!important;white-space:nowrap!important;text-decoration:none!important;text-decoration-line:none!important;border:1px solid transparent!important;border-radius:7px!important;background:transparent!important;color:#475569!important;padding:10px 13px!important;min-height:38px!important;font-size:12px!important;font-weight:650!important}
+.msa-workspace-nav a.active{background:#173b63!important;color:#fff!important;border-color:#173b63!important}
+.msa-toolbar{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:16px!important;margin:0 0 14px!important;padding:16px 18px!important;border:1px solid #dce3eb!important;border-radius:11px!important;background:#fff!important;box-shadow:none!important}
+.msa-toolbar h2{margin:0 0 4px!important;color:#172b45!important;font-size:17px!important;font-weight:700!important}
+.msa-toolbar p{margin:0!important;color:#64748b!important;font-size:12px!important;line-height:1.5!important}
+.msa-open-filter{min-height:39px!important;padding:9px 15px!important;border:0!important;border-radius:7px!important;background:#173b63!important;color:#fff!important;font-size:12px!important;font-weight:700!important;box-shadow:none!important;white-space:nowrap!important}
+.msa-filter-dialog{max-width:min(920px,calc(100vw - 24px))!important;width:920px!important;border:0!important;border-radius:12px!important;padding:22px!important;box-shadow:0 22px 70px rgba(15,23,42,.25)!important}
+.msa-filter-dialog::backdrop{background:rgba(15,23,42,.48)!important}
+.msa-dialog-head h2{color:#172b45!important;font-size:20px!important;font-weight:700!important}
+.msa-dialog-head p{color:#64748b!important;font-size:12px!important}
+.msa-filters{display:grid!important;grid-template-columns:minmax(220px,1.6fr) repeat(2,minmax(150px,1fr)) auto!important;gap:12px!important}
+.msa-filters label,.msa-student-select label{color:#475569!important;font-size:11px!important;font-weight:650!important}
+.msa-filters select,.msa-student-select select,.msa-exam-picker>summary{min-height:41px!important;border:1px solid #cbd5e1!important;border-radius:7px!important;background:#fff!important;color:#243447!important;font-size:12px!important}
+.msa-exam-picker>summary:after{color:#475569!important}
+.msa-exam-options{border-color:#cbd5e1!important;box-shadow:0 10px 24px rgba(15,23,42,.12)!important}
+.msa-exam-tools button{background:#f1f5f9!important;color:#334155!important}
+.msa-exam-option:hover{background:#f1f5f9!important;color:#1e293b!important}
+.msa-exam-option input{accent-color:#173b63!important}
+.msa-button{background:#173b63!important;border-color:#173b63!important;border-radius:7px!important;box-shadow:none!important}
+.msa-results{margin:0 0 14px!important;padding:16px!important;border:1px solid #dce3eb!important;border-radius:11px!important;background:#fff!important;box-shadow:none!important}
+.msa-kpis{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:10px!important;margin:0 0 14px!important}
+.msa-kpis>div{padding:14px 15px!important;border:1px solid #dce3eb!important;border-radius:9px!important;background:#fff!important;box-shadow:none!important}
+.msa-kpis>div:before{display:none!important}
+.msa-kpis small{color:#64748b!important;font-size:10px!important;font-weight:650!important;text-transform:uppercase!important;letter-spacing:.04em!important}
+.msa-kpis strong{color:#173b63!important;font-size:23px!important;font-weight:750!important;margin-top:7px!important}
+.msa-compact-section{margin:10px 0!important;border:1px solid #dce3eb!important;border-radius:10px!important;background:#fff!important;overflow:hidden!important;box-shadow:none!important}
+.msa-compact-section>summary{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;min-height:54px!important;padding:14px 16px!important;background:#fff!important;color:#172b45!important;cursor:pointer!important;list-style:none!important;font-size:14px!important;font-weight:700!important}
+.msa-compact-section>summary::-webkit-details-marker{display:none!important}
+.msa-compact-section>summary:after{content:"+"!important;display:grid!important;place-items:center!important;width:26px!important;height:26px!important;border-radius:6px!important;background:#f1f5f9!important;color:#334155!important;font-size:18px!important;font-weight:500!important}
+.msa-compact-section[open]>summary:after{content:"−"!important}
+.msa-compact-section>summary small{margin-left:auto!important;color:#64748b!important;font-size:11px!important;font-weight:500!important}
+.msa-compact-content{padding:14px 15px 16px!important;border-top:1px solid #e8edf2!important;background:#fff!important}
+.msa-compact-content h2{margin:0 0 12px!important;color:#172b45!important;font-size:17px!important;font-weight:700!important}
+.msa-table{width:100%!important;min-width:620px!important;border-collapse:collapse!important;background:#fff!important}
+.msa-table th{padding:11px 12px!important;background:#f8fafc!important;color:#334155!important;border-bottom:1px solid #dce3eb!important;font-size:10px!important;font-weight:750!important;text-align:left!important;white-space:nowrap!important}
+.msa-table td{padding:11px 12px!important;background:#fff!important;color:#334155!important;border-bottom:1px solid #edf1f5!important;font-size:12px!important}
+.msa-table tbody tr:nth-child(even) td{background:#fbfcfd!important}
+.msa-table tbody tr:hover td{background:#f4f7fa!important}
+.msa-export-panel{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:14px!important;margin:14px 0!important;padding:15px 17px!important;border:1px solid #dce3eb!important;border-radius:10px!important;background:#fff!important;box-shadow:none!important}
+.msa-export-panel h2{margin:0 0 4px!important;color:#172b45!important;font-size:15px!important;font-weight:700!important}
+.msa-export-panel p{margin:0!important;color:#64748b!important;font-size:12px!important}
+.msa-page .msa-export a,.msa-page .msa-export button{min-height:37px!important;padding:9px 13px!important;border:1px solid #cbd5e1!important;border-radius:7px!important;background:#fff!important;color:#173b63!important;font-size:11px!important;font-weight:700!important;text-decoration:none!important;box-shadow:none!important}
+.msa-page .msa-export a:first-child{background:#173b63!important;border-color:#173b63!important;color:#fff!important}
+.msa-page .msa-export a:hover,.msa-page .msa-export button:hover{background:#eaf0f6!important;color:#173b63!important}
+.msa-insight-summary>div{background:#fff!important;border:1px solid #dce3eb!important;border-radius:9px!important;box-shadow:none!important}
+.msa-insight-summary strong,.msa-insight-panel h3,.msa-insight-value{color:#173b63!important}
+.msa-insight-panel{border:1px solid #dce3eb!important;border-radius:9px!important;box-shadow:none!important}
+.msa-insight-strong,.msa-insight-focus{border-top:2px solid #cbd5e1!important}
+.msa-insight-rank,.msa-insight-focus .msa-insight-rank{background:#f1f5f9!important;color:#334155!important;border-radius:6px!important}
+.msa-insight-focus .msa-insight-value{color:#475569!important}
+.msa-insight-note{background:#f8fafc!important;border:1px solid #e2e8f0!important}
+.msa-page .msa-external-tile{border:1px solid #dce3eb!important;border-radius:10px!important;background:#fff!important;box-shadow:none!important}
+@media(max-width:900px){.msa-filters{grid-template-columns:repeat(2,minmax(0,1fr))!important}.msa-filters label:first-child{grid-column:1/-1!important}}
+@media(max-width:600px){
+ .msa-page{padding:12px 10px 24px!important}
+ .msa-page-head{padding:19px 17px!important;border-radius:10px!important}
+ .msa-page-head h1{font-size:24px!important}
+ .msa-workspace-nav{margin-bottom:11px!important}
+ .msa-workspace-nav a{padding:9px 11px!important}
+ .msa-toolbar{align-items:flex-start!important;flex-direction:column!important;padding:14px!important}
+ .msa-open-filter{width:100%!important}
+ .msa-kpis{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important}
+ .msa-kpis>div{padding:12px!important}
+ .msa-kpis strong{font-size:20px!important}
+ .msa-results{padding:10px!important}
+ .msa-compact-section>summary{padding:13px!important}
+ .msa-compact-content{padding:10px!important}
+ .msa-filters{grid-template-columns:1fr!important}
+ .msa-filters label:first-child{grid-column:auto!important}
+ .msa-export-panel{align-items:flex-start!important;flex-direction:column!important}
+ .msa-export{width:100%!important}
+ .msa-export a,.msa-export button{flex:1 1 125px!important}
+}
+@media print{
+ .msa-page{max-width:none!important;padding:0!important}
+ .msa-workspace-nav,.msa-toolbar,.msa-export-panel{display:none!important}
+ .msa-compact-section{break-inside:avoid!important}
+}
 </style>"""
         )
         return _school_page(request, page_heading, body)
