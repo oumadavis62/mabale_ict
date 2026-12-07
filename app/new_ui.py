@@ -21290,7 +21290,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     teacher_query.append(("teacher_id", teacher_id))
                     teacher_scope = dict(request.scope)
                     teacher_scope["query_string"] = urlencode(teacher_query).encode()
-                    teacher_request = Request(teacher_scope, request.receive)
+                    teacher_request = Request(teacher_scope)
                     teacher_response = exam_analysis_workspace_pdf(teacher_request, "teacher")
                     if not isinstance(teacher_response, Response) or teacher_response.status_code != 200:
                         return teacher_response
