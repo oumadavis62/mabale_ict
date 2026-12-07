@@ -20798,7 +20798,17 @@ def _msa_workspace_page(request, section):
         subject_filter=str(request.query_params.get("subject_id") or "")
         class_rows=cur.execute("SELECT id,name,stream FROM classes WHERE school_id=? ORDER BY name,stream",(sid,)).fetchall()
         subject_rows=cur.execute("SELECT id,name FROM subjects WHERE school_id=? ORDER BY name",(sid,)).fetchall()
-        teachers=cur.execute("SELECT id,name FROM teachers WHERE school_id=? ORDER BY name",(sid,)).fetchall()
+        teachers=cur.execute(
+            """SELECT DISTINCT t.id,t.name FROM teachers t
+               WHERE t.school_id=?
+                 AND LOWER(TRIM(COALESCE(t.role,''))) IN
+                     ('teacher','class teacher','deputy teacher','head of department','head teacher','principal')
+                 AND EXISTS (
+                     SELECT 1 FROM teacher_allocations ta
+                     WHERE ta.teacher_id=t.id AND ta.school_id=t.school_id
+                 )
+               ORDER BY t.name""",(sid,)
+        ).fetchall()
         scoped=[x for x in raw_mark_rows
                 if (not class_filter or str(x["class_id"])==class_filter)
                 and (not stream_filter or str(x["stream"] or "")==stream_filter)
