@@ -21016,8 +21016,11 @@ def _msa_workspace_page(request, section):
             ("stream",stream_filter),("teacher_id",teacher_filter),("subject_id",subject_filter)
         ] if value)
         export_url="/app/academics/analysis/workspace/%s/csv"%(section)
-        if export_query: export_url += "?"+export_query
-        workspace_exports="<div class='msa-export msa-workspace-exports'><a href='%s'>Download CSV</a><button type='button' onclick='window.print()'>Print analysis</button></div>"%escape(export_url,quote=True)
+        pdf_export_url="/app/academics/analysis/workspace/%s/pdf"%(section)
+        if export_query:
+            export_url += "?"+export_query
+            pdf_export_url += "?"+export_query
+        workspace_exports="<div class='msa-export msa-workspace-exports'><a href='%s'>Download PDF report</a><a href='%s'>Download CSV</a><button type='button' onclick='window.print()'>Print analysis</button></div>"%(escape(pdf_export_url,quote=True),escape(export_url,quote=True))
         # Summary tiles were removed: the same figures are already present in the
         # detailed analysis tables and charts below.
         kpis=""
@@ -21199,6 +21202,460 @@ def exam_analysis_workspace(request: Request, section: str):
     return _msa_workspace_page(request,section)
 
 
+
+
+
+@router.get("/app/academics/analysis/workspace/{section}/pdf")
+def exam_analysis_workspace_pdf(request: Request, section: str):
+    """Create a section-specific academic intelligence PDF from the active workspace filters."""
+    sid = _school_session(request)
+    if not sid:
+        return RedirectResponse("/", status_code=303)
+    if not _msa_require_school_admin(request, sid):
+        return HTMLResponse("Exam Analysis exports are available to the School Admin only.", 403)
+    if section not in ("teacher", "stream", "comparative"):
+        return HTMLResponse("Analysis workspace not found.", 404)
+
+    con = _db()
+    try:
+        cur = con.cursor()
+        exams = cur.execute(
+            "SELECT id,name,year,term FROM exams WHERE school_id=? ORDER BY id DESC", (sid,)
+        ).fetchall()
+        exam_ids = _msa_exam_ids(request, [int(item["id"]) for item in exams])
+        rows, teacher_names, _overrides = _msa_workspace_rows(cur, sid, exam_ids)
+        class_filter = str(request.query_params.get("class_id") or "")
+        stream_filter = str(request.query_params.get("stream") or "")
+        teacher_filter = str(request.query_params.get("teacher_id") or "")
+        subject_filter = str(request.query_params.get("subject_id") or "")
+        rows = [
+            item for item in rows
+            if (not class_filter or str(item.get("class_id")) == class_filter)
+            and (not stream_filter or str(item.get("stream") or "") == stream_filter)
+            and (not teacher_filter or str(item.get("teacher_id") or "") == teacher_filter)
+            and (not subject_filter or str(item.get("subject_id")) == subject_filter)
+        ]
+        school = cur.execute("SELECT * FROM schools WHERE id=?", (sid,)).fetchone()
+        subjects = {
+            int(item["id"]): str(item["name"] or "Unknown subject")
+            for item in cur.execute("SELECT id,name FROM subjects WHERE school_id=?", (sid,)).fetchall()
+        }
+        classes = {
+            int(item["id"]): str(item["name"] or "Unknown class")
+            for item in cur.execute("SELECT id,name FROM classes WHERE school_id=?", (sid,)).fetchall()
+        }
+        selected_exams = sorted(
+            [item for item in exams if int(item["id"]) in set(exam_ids)],
+            key=lambda item: (str(item["year"] or ""), str(item["term"] or ""), int(item["id"]))
+        )
+
+        from io import BytesIO
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.units import mm
+        from reportlab.platypus import (
+            SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, KeepTogether
+        )
+        from reportlab.graphics.shapes import Drawing, Line, Rect, String, Circle
+
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(
+            buffer, pagesize=landscape(A4), rightMargin=11*mm, leftMargin=11*mm,
+            topMargin=12*mm, bottomMargin=16*mm
+        )
+        styles = getSampleStyleSheet()
+        styles.add(ParagraphStyle(
+            name="MSAExportSchool", parent=styles["Title"], alignment=1,
+            fontSize=17, leading=20, textColor=colors.HexColor("#205a36"), spaceAfter=2
+        ))
+        styles.add(ParagraphStyle(
+            name="MSAExportSub", parent=styles["Normal"], alignment=1,
+            fontSize=7.5, leading=9, textColor=colors.HexColor("#617468")
+        ))
+        styles.add(ParagraphStyle(
+            name="MSAExportSection", parent=styles["Heading2"],
+            fontSize=10.5, leading=13, textColor=colors.HexColor("#205a36"),
+            spaceBefore=7, spaceAfter=5
+        ))
+        styles.add(ParagraphStyle(
+            name="MSAExportCell", parent=styles["BodyText"], fontSize=6.3,
+            leading=7.6, textColor=colors.HexColor("#28372d"), wordWrap="CJK"
+        ))
+        styles.add(ParagraphStyle(
+            name="MSAExportHead", parent=styles["BodyText"], fontName="Helvetica-Bold",
+            fontSize=6.2, leading=7.4, textColor=colors.HexColor("#244631"), wordWrap="CJK"
+        ))
+        story = []
+        school_name = str(school["name"] or "Mabale_ICT") if school else "Mabale_ICT"
+        contact_parts = []
+        if school:
+            postal = str(school["postal_address"] or "") if "postal_address" in school.keys() else ""
+            postal_code = str(school["postal_code"] or "") if "postal_code" in school.keys() else ""
+            if postal:
+                contact_parts.append("P.O. Box " + postal + (" " + postal_code if postal_code else ""))
+            for field in ("email", "phone", "location"):
+                if field in school.keys() and school[field]:
+                    contact_parts.append(str(school[field]))
+        story.append(Paragraph(escape(school_name), styles["MSAExportSchool"]))
+        if contact_parts:
+            story.append(Paragraph(escape(" · ".join(contact_parts)), styles["MSAExportSub"]))
+        story.append(Spacer(1, 2*mm))
+
+        titles = {
+            "teacher": ("TEACHER PERFORMANCE ANALYSIS", "Teacher-level subject outcomes and school benchmarks"),
+            "stream": ("STREAM PERFORMANCE ANALYSIS", "Stream-level subject outcomes and class benchmarks"),
+            "comparative": ("COMPARATIVE PERFORMANCE ANALYSIS", "Teacher comparisons within subject, class and stream context"),
+        }
+        report_title, report_subtitle = titles[section]
+        story.append(Paragraph(report_title, styles["MSAExportSchool"]))
+        exam_label = "; ".join(
+            "%s · %s · %s" % (str(item["name"] or ""), str(item["year"] or ""), str(item["term"] or ""))
+            for item in selected_exams
+        ) or "No examination selected"
+        filter_parts = []
+        if class_filter:
+            filter_parts.append("Class: " + classes.get(int(class_filter), class_filter))
+        if stream_filter:
+            filter_parts.append("Stream: " + stream_filter)
+        if teacher_filter:
+            filter_parts.append("Teacher: " + teacher_names.get(int(teacher_filter), teacher_filter))
+        if subject_filter:
+            filter_parts.append("Subject: " + subjects.get(int(subject_filter), subject_filter))
+        scope_label = " · ".join(filter_parts) if filter_parts else "All available groups"
+        story.append(Paragraph(escape(report_subtitle), styles["MSAExportSub"]))
+        story.append(Spacer(1, 2*mm))
+        story.append(Paragraph(
+            escape("Selected examinations: " + exam_label + " | Scope: " + scope_label),
+            styles["MSAExportSub"]
+        ))
+        story.append(Spacer(1, 4*mm))
+
+        # Use the same learner-level grouping and selected-exam denominator as the on-screen workspaces.
+        grouped = {}
+        for item in rows:
+            try:
+                if section == "teacher":
+                    key = (int(item.get("teacher_id") or 0), int(item["subject_id"]),
+                           int(item["class_id"]), str(item.get("stream") or "No stream"))
+                elif section == "stream":
+                    key = (int(item["class_id"]), str(item.get("stream") or "No stream"),
+                           int(item["subject_id"]))
+                else:
+                    key = (int(item["subject_id"]), int(item.get("teacher_id") or 0),
+                           int(item["class_id"]), str(item.get("stream") or "No stream"))
+                grouped.setdefault(key, []).append(item)
+            except (KeyError, TypeError, ValueError):
+                continue
+
+        def learner_means(source):
+            by_student = {}
+            for item in source:
+                try:
+                    by_student.setdefault(int(item["student_id"]), []).append(float(item.get("percentage") or 0))
+                except (KeyError, TypeError, ValueError):
+                    continue
+            divisor = max(1, len(exam_ids))
+            return {student: sum(values)/divisor for student, values in by_student.items() if values}
+
+        all_subject_scores = {}
+        all_class_subject_scores = {}
+        for item in rows:
+            try:
+                score = float(item.get("percentage") or 0)
+                subject_id = int(item["subject_id"])
+                class_id = int(item["class_id"])
+                student_id = int(item["student_id"])
+                all_subject_scores.setdefault(subject_id, {}).setdefault(student_id, []).append(score)
+                all_class_subject_scores.setdefault((class_id, subject_id), {}).setdefault(student_id, []).append(score)
+            except (KeyError, TypeError, ValueError):
+                continue
+        school_benchmarks = {}
+        for subject_id, students in all_subject_scores.items():
+            values = [sum(scores)/max(1, len(exam_ids)) for scores in students.values() if scores]
+            school_benchmarks[subject_id] = sum(values)/len(values) if values else 0.0
+        class_benchmarks = {}
+        for key, students in all_class_subject_scores.items():
+            values = [sum(scores)/max(1, len(exam_ids)) for scores in students.values() if scores]
+            class_benchmarks[key] = sum(values)/len(values) if values else 0.0
+
+        report_rows = []
+        for key, items in grouped.items():
+            means = learner_means(items)
+            if not means:
+                continue
+            mean = sum(means.values())/len(means)
+            high, low = max(means.values()), min(means.values())
+            if section == "teacher":
+                teacher_id, subject_id, class_id, stream_name = key
+                teacher = teacher_names.get(teacher_id, "Unassigned")
+                subject = subjects.get(subject_id, "Unknown subject")
+                class_name = classes.get(class_id, "Unknown class")
+                benchmark = school_benchmarks.get(subject_id, 0.0)
+                report_rows.append({
+                    "label": teacher + " · " + subject, "teacher": teacher, "subject": subject,
+                    "class": class_name, "stream": stream_name, "learners": len(means),
+                    "mean": mean, "high": high, "low": low, "benchmark": benchmark,
+                    "gap": mean-benchmark
+                })
+            elif section == "stream":
+                class_id, stream_name, subject_id = key
+                subject = subjects.get(subject_id, "Unknown subject")
+                benchmark = class_benchmarks.get((class_id, subject_id), 0.0)
+                report_rows.append({
+                    "label": classes.get(class_id, "Unknown class") + " · " + stream_name + " · " + subject,
+                    "class": classes.get(class_id, "Unknown class"), "stream": stream_name,
+                    "subject": subject, "learners": len(means), "mean": mean,
+                    "high": high, "low": low, "benchmark": benchmark, "gap": mean-benchmark
+                })
+            else:
+                subject_id, teacher_id, class_id, stream_name = key
+                teacher = teacher_names.get(teacher_id, "Unassigned")
+                subject = subjects.get(subject_id, "Unknown subject")
+                benchmark = school_benchmarks.get(subject_id, 0.0)
+                report_rows.append({
+                    "label": subject + " · " + teacher, "teacher": teacher, "subject": subject,
+                    "class": classes.get(class_id, "Unknown class"), "stream": stream_name,
+                    "learners": len(means), "mean": mean, "high": high, "low": low,
+                    "benchmark": benchmark, "gap": mean-benchmark
+                })
+        report_rows.sort(key=lambda item: (-item["mean"], item["label"].casefold()))
+
+        learner_ids = {int(item["student_id"]) for item in rows if item.get("student_id") is not None}
+        group_count = len({(str(item.get("class_name") or ""), str(item.get("stream") or "")) for item in rows})
+        subject_ids = {int(item["subject_id"]) for item in rows if item.get("subject_id") is not None}
+        overall_values = [item["mean"] for item in report_rows]
+        overall_mean = sum(overall_values)/len(overall_values) if overall_values else 0.0
+        attribution_counts = {}
+        for item in rows:
+            source = str(item.get("attribution_source") or "Unassigned")
+            attribution_counts[source] = attribution_counts.get(source, 0) + 1
+
+        kpi_labels = ["Learners assessed", "Subjects analysed", "Analysis groups", "Mean group performance", "Recorded results"]
+        kpi_values = [
+            str(len(learner_ids)), str(len(subject_ids)), str(group_count),
+            "%.2f%%" % overall_mean, str(len(rows))
+        ]
+        kpi_data = [
+            [Paragraph("<b>%s</b>" % escape(label), styles["MSAExportCell"]) for label in kpi_labels],
+            [Paragraph("<b>%s</b>" % escape(value), styles["MSAExportCell"]) for value in kpi_values]
+        ]
+        kpi = Table(kpi_data, colWidths=[doc.width/5]*5)
+        kpi.setStyle(TableStyle([
+            ("BACKGROUND", (0,0), (-1,-1), colors.HexColor("#f1f7f2")),
+            ("BOX", (0,0), (-1,-1), .5, colors.HexColor("#d4e5d8")),
+            ("INNERGRID", (0,0), (-1,-1), .35, colors.HexColor("#dce8df")),
+            ("ALIGN", (0,0), (-1,-1), "CENTER"), ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+            ("TOPPADDING", (0,0), (-1,-1), 7), ("BOTTOMPADDING", (0,0), (-1,-1), 7)
+        ]))
+        story.append(kpi)
+        story.append(Spacer(1, 3*mm))
+
+        def add_table(title, headers, values, widths=None):
+            story.append(Paragraph(escape(title), styles["MSAExportSection"]))
+            table_data = [[Paragraph(escape(str(value)), styles["MSAExportHead"]) for value in headers]]
+            table_data.extend([
+                [Paragraph(escape(str(value)), styles["MSAExportCell"]) for value in row]
+                for row in values
+            ])
+            if not values:
+                table_data.append([Paragraph("No recorded results match the selected filters.", styles["MSAExportCell"])] + [""]*(len(headers)-1))
+            table = Table(table_data, colWidths=widths, repeatRows=1, hAlign="LEFT", splitByRow=1)
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#edf5ee")),
+                ("GRID", (0,0), (-1,-1), .35, colors.HexColor("#d7e3d9")),
+                ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+                ("LEFTPADDING", (0,0), (-1,-1), 4), ("RIGHTPADDING", (0,0), (-1,-1), 4),
+                ("TOPPADDING", (0,0), (-1,-1), 4), ("BOTTOMPADDING", (0,0), (-1,-1), 4),
+                ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.white, colors.HexColor("#f8fbf8")])
+            ]))
+            story.append(table)
+            story.append(Spacer(1, 2*mm))
+
+        def chart(title, labels, values, kind="bar", width=doc.width/2-4, height=145, maximum=100):
+            drawing = Drawing(width, height)
+            ink = colors.HexColor("#315342")
+            grid = colors.HexColor("#e2ebe3")
+            green = colors.HexColor("#32834e")
+            drawing.add(String(7, height-12, str(title)[:64], fontName="Helvetica-Bold",
+                               fontSize=7.5, fillColor=ink))
+            x0, y0, plot_w, plot_h = 27, 25, width-38, height-48
+            ceiling = max(10.0, float(maximum or 100))
+            for tick in range(5):
+                value = ceiling*tick/4
+                y = y0+plot_h*tick/4
+                drawing.add(Line(x0, y, x0+plot_w, y, strokeColor=grid, strokeWidth=.45))
+                drawing.add(String(1, y-2, "%.0f" % value, fontSize=5, fillColor=ink))
+            clean = []
+            for label, value in zip(labels or [], values or []):
+                try:
+                    clean.append((str(label), float(value)))
+                except (TypeError, ValueError):
+                    continue
+            clean = clean[:10]
+            if kind == "line":
+                coords = []
+                for index, (label, value) in enumerate(clean):
+                    x = x0 + plot_w*index/(len(clean)-1 if len(clean)>1 else 1)
+                    y = y0 + plot_h*max(0, min(ceiling, value))/ceiling
+                    coords.append((x,y))
+                    drawing.add(Circle(x,y,2.3,fillColor=green,strokeColor=green))
+                    drawing.add(String(x-10,10,label[:11],fontSize=4.8,fillColor=ink))
+                for index in range(1,len(coords)):
+                    drawing.add(Line(coords[index-1][0],coords[index-1][1],
+                                     coords[index][0],coords[index][1],strokeColor=green,strokeWidth=1.6))
+            else:
+                slot = plot_w/max(1,len(clean))
+                bar_w = min(22, slot*.6)
+                for index,(label,value) in enumerate(clean):
+                    x = x0+slot*index+(slot-bar_w)/2
+                    bar_h = plot_h*max(0,min(ceiling,value))/ceiling
+                    drawing.add(Rect(x,y0,bar_w,bar_h,fillColor=green,strokeColor=green))
+                    drawing.add(String(x-7,10,label[:11],fontSize=4.8,fillColor=ink))
+            return drawing
+
+        group_chart_labels = [item["label"][:16] for item in report_rows[:10]]
+        group_chart_values = [item["mean"] for item in report_rows[:10]]
+        chronological = selected_exams
+        exam_labels, exam_values = [], []
+        for exam in chronological:
+            exam_id = int(exam["id"])
+            scores = [float(item.get("percentage") or 0) for item in rows if int(item.get("exam_id") or 0) == exam_id]
+            if scores:
+                exam_labels.append("%s %s" % (str(exam["name"] or ""), str(exam["year"] or "")))
+                exam_values.append(sum(scores)/len(scores))
+        grade_rules = _msa_load_grading_rules_readonly(cur, sid)
+        grade_headers, grade_rows, grade_percent_headers, grade_percent_rows = _msa_subject_grade_coverage(
+            cur, sid, rows, grade_rules, len(exam_ids)
+        )
+        grade_columns = grade_headers[1:-4]
+        grade_totals = {
+            grade: sum(int(row[index+1] or 0) for row in grade_rows)
+            for index, grade in enumerate(grade_columns)
+        }
+        grade_chart_labels = list(grade_totals.keys())
+        grade_chart_values = [grade_totals[key] for key in grade_chart_labels]
+        chart_row = Table([[
+            chart("Performance by analysis group", group_chart_labels, group_chart_values, "bar"),
+            chart("Examination performance trend", exam_labels, exam_values, "line")
+        ]], colWidths=[doc.width/2, doc.width/2])
+        chart_row.setStyle(TableStyle([
+            ("VALIGN",(0,0),(-1,-1),"MIDDLE"), ("LEFTPADDING",(0,0),(-1,-1),2),
+            ("RIGHTPADDING",(0,0),(-1,-1),2), ("TOPPADDING",(0,0),(-1,-1),3),
+            ("BOTTOMPADDING",(0,0),(-1,-1),3)
+        ]))
+        story.append(Paragraph("Visual performance dashboard", styles["MSAExportSection"]))
+        story.append(chart_row)
+        story.append(Spacer(1, 2*mm))
+        grade_chart_row = Table([[
+            chart("Grade entries across assessed subjects", grade_chart_labels, grade_chart_values,
+                  "bar", width=doc.width/2, height=135, maximum=max(10, max(grade_chart_values or [0])))
+        ]], colWidths=[doc.width/2])
+        story.append(grade_chart_row)
+
+        if section == "teacher":
+            columns = ["Teacher", "Subject", "Class", "Stream", "Learners", "Mean %", "School mean %", "Gap (pp)", "Highest %", "Lowest %"]
+            values = [[item.get("teacher",""), item["subject"], item["class"], item["stream"], item["learners"],
+                       "%.2f%%"%item["mean"], "%.2f%%"%item["benchmark"], "%+.2f"%item["gap"],
+                       "%.2f%%"%item["high"], "%.2f%%"%item["low"]] for item in report_rows]
+            table_widths = [doc.width*.13,doc.width*.13,doc.width*.10,doc.width*.10,doc.width*.07,
+                            doc.width*.09,doc.width*.10,doc.width*.08,doc.width*.10,doc.width*.10]
+            add_table("Teacher and subject performance register", columns, values, table_widths)
+            add_table("Teacher attribution coverage", ["Attribution source", "Recorded subject results"],
+                      [[key, value] for key,value in sorted(attribution_counts.items())])
+        elif section == "stream":
+            columns = ["Class", "Stream", "Subject", "Learners", "Mean %", "Class subject mean %", "Gap (pp)", "Highest %", "Lowest %"]
+            values = [[item["class"],item["stream"],item["subject"],item["learners"],
+                       "%.2f%%"%item["mean"],"%.2f%%"%item["benchmark"],"%+.2f"%item["gap"],
+                       "%.2f%%"%item["high"],"%.2f%%"%item["low"]] for item in report_rows]
+            table_widths = [doc.width*.12,doc.width*.12,doc.width*.15,doc.width*.08,
+                            doc.width*.10,doc.width*.14,doc.width*.08,doc.width*.10,doc.width*.10]
+            add_table("Stream-by-subject performance register", columns, values, table_widths)
+            # Highlight each stream's best and priority subject using the same filtered results.
+            stream_subjects = {}
+            for item in report_rows:
+                key = (item["class"], item["stream"])
+                stream_subjects.setdefault(key, []).append(item)
+            diagnostic = []
+            for key, items in sorted(stream_subjects.items()):
+                best = max(items, key=lambda item:item["mean"])
+                weakest = min(items, key=lambda item:item["mean"])
+                diagnostic.append([key[0],key[1],best["subject"],"%.2f%%"%best["mean"],
+                                   weakest["subject"],"%.2f%%"%weakest["mean"],
+                                   "%.2f pp"%(best["mean"]-weakest["mean"])])
+            add_table("Stream strengths and improvement priorities",
+                      ["Class","Stream","Strongest subject","Mean","Priority subject","Mean","Subject gap"],
+                      diagnostic)
+        else:
+            columns = ["Subject", "Teacher", "Class", "Stream", "Learners", "Mean %", "School mean %", "Gap (pp)", "Highest %", "Lowest %"]
+            values = [[item["subject"],item.get("teacher",""),item["class"],item["stream"],item["learners"],
+                       "%.2f%%"%item["mean"],"%.2f%%"%item["benchmark"],"%+.2f"%item["gap"],
+                       "%.2f%%"%item["high"],"%.2f%%"%item["low"]] for item in report_rows]
+            table_widths = [doc.width*.13,doc.width*.13,doc.width*.10,doc.width*.10,doc.width*.07,
+                            doc.width*.09,doc.width*.10,doc.width*.08,doc.width*.10,doc.width*.10]
+            add_table("Teacher comparisons within each subject", columns, values, table_widths)
+            subject_comparisons = {}
+            for item in report_rows:
+                subject_comparisons.setdefault(item["subject"], []).append(item)
+            winner_rows = []
+            for subject, items in sorted(subject_comparisons.items()):
+                ranked = sorted(items, key=lambda item:(-item["mean"], item.get("teacher","").casefold()))
+                for rank, item in enumerate(ranked, 1):
+                    winner_rows.append([subject, rank, item.get("teacher",""), item["class"], item["stream"],
+                                        item["learners"], "%.2f%%"%item["mean"], "%+.2f pp"%item["gap"]])
+            add_table("Within-subject teacher ranking and benchmark gaps",
+                      ["Subject","Rank","Teacher","Class","Stream","Learners","Mean %","Vs school mean"],
+                      winner_rows)
+
+        add_table("Configured grade distribution by subject", grade_headers, grade_rows)
+        add_table("Grade share within each subject", grade_percent_headers, grade_percent_rows)
+        exam_summary = []
+        for exam in selected_exams:
+            exam_id = int(exam["id"])
+            exam_items = [item for item in rows if int(item.get("exam_id") or 0) == exam_id]
+            scores = [float(item.get("percentage") or 0) for item in exam_items]
+            exam_summary.append([
+                str(exam["name"] or ""), str(exam["year"] or ""), str(exam["term"] or ""),
+                len({int(item["student_id"]) for item in exam_items}), len(exam_items),
+                ("%.2f%%"%(sum(scores)/len(scores))) if scores else "—",
+                ("%.2f%%"%max(scores)) if scores else "—",
+                ("%.2f%%"%min(scores)) if scores else "—"
+            ])
+        add_table("Examination participation and performance summary",
+                  ["Examination","Year","Term","Learners","Subject results","Mean mark","Highest","Lowest"],
+                  exam_summary)
+        story.append(Spacer(1, 2*mm))
+        story.append(Paragraph(
+            "Interpretation: means describe recorded learner outcomes within the selected scope. "
+            "Teacher comparisons are contextual performance indicators, not standalone measures of teaching effectiveness. "
+            "Grade bands are applied using each subject's configured grading rules. Learners without recorded marks are "
+            "reported separately as not assessed in the grade coverage tables.",
+            styles["MSAExportCell"]
+        ))
+
+        def draw_footer(canvas, document):
+            canvas.saveState()
+            canvas.setStrokeColor(colors.HexColor("#d7e3d9"))
+            canvas.setLineWidth(.45)
+            canvas.line(11*mm, 11*mm, landscape(A4)[0]-11*mm, 11*mm)
+            canvas.setFont("Helvetica", 7)
+            canvas.setFillColor(colors.HexColor("#617468"))
+            canvas.drawString(11*mm, 7*mm, "Mabale_ICT Software · Generated " +
+                              datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%d %B %Y"))
+            canvas.drawRightString(landscape(A4)[0]-11*mm, 7*mm, "Page %s" % document.page)
+            canvas.restoreState()
+
+        doc.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
+        filename = "Mabale_ICT_%s_Analysis.pdf" % section.title()
+        return Response(
+            content=buffer.getvalue(), media_type="application/pdf",
+            headers={"Content-Disposition": 'attachment; filename="%s"' % filename}
+        )
+    except Exception as exc:
+        print("MABALE_ICT EXAM ANALYSIS WORKSPACE PDF FAILED:", repr(exc), flush=True)
+        return HTMLResponse("Unable to export analysis PDF: " + escape(str(exc))[:350], status_code=500)
+    finally:
+        con.close()
 
 
 @router.get("/app/academics/analysis/workspace/{section}/csv")
