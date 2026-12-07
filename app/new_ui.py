@@ -21275,6 +21275,11 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             fontSize=7.5, leading=9, textColor=colors.HexColor("#617468")
         ))
         styles.add(ParagraphStyle(
+            name="MSAExportTeacherSubtitle", parent=styles["Normal"], alignment=1,
+            fontName="Helvetica-Bold", fontSize=11.5, leading=14,
+            textColor=colors.HexColor("#205a36"), spaceAfter=2
+        ))
+        styles.add(ParagraphStyle(
             name="MSAExportSection", parent=styles["Heading2"],
             fontSize=10.5, leading=13, textColor=colors.HexColor("#205a36"),
             spaceBefore=7, spaceAfter=5
@@ -21295,10 +21300,9 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             postal_code = str(school["postal_code"] or "") if "postal_code" in school.keys() else ""
             if postal:
                 contact_parts.append("P.O. Box " + postal + (" " + postal_code if postal_code else ""))
-            for field in ("email", "phone", "location", "principal"):
+            for field in ("email", "phone"):
                 if field in school.keys() and school[field]:
-                    label = "Principal: " if field == "principal" else ""
-                    contact_parts.append(label + str(school[field]))
+                    contact_parts.append(str(school[field]))
         story.append(Paragraph(escape(school_name), styles["MSAExportSchool"]))
         if contact_parts:
             story.append(Paragraph(escape(" · ".join(contact_parts)), styles["MSAExportSub"]))
@@ -21310,7 +21314,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             "comparative": ("COMPARATIVE PERFORMANCE ANALYSIS", "Teacher comparisons within subject, class and stream context"),
         }
         report_title, report_subtitle = titles[section]
-        story.append(Paragraph(report_title, styles["MSAExportSchool"]))
+        if section != "teacher":
+            story.append(Paragraph(report_title, styles["MSAExportSchool"]))
         exam_label = "; ".join(
             "%s · %s · %s" % (str(item["name"] or ""), str(item["year"] or ""), str(item["term"] or ""))
             for item in selected_exams
@@ -21325,7 +21330,10 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         if subject_filter:
             filter_parts.append("Subject: " + subjects.get(int(subject_filter), subject_filter))
         scope_label = " · ".join(filter_parts) if filter_parts else "All available groups"
-        story.append(Paragraph(escape(report_subtitle), styles["MSAExportSub"]))
+        story.append(Paragraph(
+            escape(report_subtitle),
+            styles["MSAExportTeacherSubtitle"] if section == "teacher" else styles["MSAExportSub"]
+        ))
         story.append(Spacer(1, 2*mm))
         story.append(Paragraph(
             escape("Selected examinations: " + exam_label + " | Scope: " + scope_label),
@@ -21536,7 +21544,32 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                                            textAnchor="middle"))
             return drawing
 
-        group_chart_labels = [item["label"][:16] for item in report_rows[:10]]
+        def _msa_subject_initial(subject_id, subject_name):
+            configured = str(configured_subject_initials.get(int(subject_id), "") or "").strip()
+            if configured:
+                return configured.upper()
+            words = re.findall(r"[A-Za-z0-9]+", str(subject_name or "").strip())
+            return "".join(word[0] for word in words if word).upper() or "SUB"
+
+        def _msa_timetable_class_initial(class_name):
+            # Match the compact class notation used on timetable group labels:
+            # retain the class-level initial and its level number (e.g. Grade 7 -> G7).
+            value = str(class_name or "").strip()
+            match = re.search(r"([A-Za-z])[A-Za-z ._-]*?(\d+)", value)
+            if match:
+                return (match.group(1) + match.group(2)).upper()
+            words = re.findall(r"[A-Za-z0-9]+", value)
+            return "".join(word[0] for word in words if word).upper() or "CLS"
+
+        group_chart_labels = [
+            _msa_timetable_class_initial(item.get("class"))
+            + ((" " + str(item.get("stream")).strip()) if str(item.get("stream") or "").strip() else "")
+            + " · " + _msa_subject_initial(
+                next((sid for sid, name in subjects.items() if name == item.get("subject")), 0),
+                item.get("subject")
+            )
+            for item in report_rows[:10]
+        ]
         group_chart_values = [item["mean"] for item in report_rows[:10]]
         chronological = selected_exams
         exam_labels, exam_values = [], []
@@ -21653,7 +21686,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             pass_rate = (pass_count / classified_count * 100) if classified_count else None
             fail_rate = (fail_count / classified_count * 100) if classified_count else None
             base_row = [
-                group_key[0], group_key[1], subjects.get(subject_id, "Unknown subject")
+                group_key[0], group_key[1], _msa_subject_initial(subject_id, subjects.get(subject_id, "Unknown subject"))
             ] + [counts.get(grade, 0) for grade in grade_columns] + [
                 ("%.1f%%" % pass_rate) if pass_rate is not None else "—",
                 ("%.1f%%" % fail_rate) if fail_rate is not None else "—",
@@ -21683,7 +21716,6 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 # Teacher and Groups Assessed are intentionally omitted; retain
                 # the useful benchmark and range indicators.
                 base_row += [
-                    ("%.2f%%" % weighted_mean) if weighted_mean is not None else "—",
                     ("%.2f%%" % benchmark) if benchmark is not None else "—",
                     ("%+.2f pp" % gap) if gap is not None else "—", signal,
                     ("%.2f%%" % highest) if highest is not None else "—",
@@ -21692,11 +21724,11 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             grade_distribution_rows.append(base_row)
         grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + ["Pass Rate %", "Fail Rate %", "Entries", "Mean %"]
         if section == "teacher":
-            grade_distribution_headers += ["Weighted mean", "School mean", "Gap", "Signal", "Highest %", "Lowest %"]
+            grade_distribution_headers += ["School mean", "Gap", "Signal", "Highest %", "Lowest %"]
             fixed = [doc.width*.065, doc.width*.05, doc.width*.085]
             grade_w = doc.width*.25/max(1, len(grade_columns))
             outcome_widths = [doc.width*.055, doc.width*.055, doc.width*.045, doc.width*.045]
-            teacher_metrics = [doc.width*.055, doc.width*.055, doc.width*.05,
+            teacher_metrics = [doc.width*.055, doc.width*.05,
                                doc.width*.07, doc.width*.055, doc.width*.06]
             grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + teacher_metrics
         else:
