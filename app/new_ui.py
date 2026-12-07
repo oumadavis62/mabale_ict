@@ -21569,6 +21569,24 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             subject_group_labels[(group_key, subject_id)] = subjects.get(subject_id, "Unknown subject")
             subject_group_scores.setdefault((group_key, subject_id), {}).setdefault(student_id, []).append(percentage)
 
+
+        teacher_group_lookup = {}
+        teacher_subject_lookup = {}
+        if section == "teacher":
+            for item in report_rows:
+                group_key = (str(item.get("class") or ""), str(item.get("stream") or ""),
+                             str(item.get("subject") or ""))
+                teacher_group_lookup.setdefault(group_key, []).append(item)
+                subject_key = (str(item.get("teacher") or "Unassigned"),
+                               str(item.get("subject") or "Unknown subject"))
+                aggregate = teacher_subject_lookup.setdefault(subject_key, {
+                    "learners": 0, "weighted_total": 0.0, "groups": set(),
+                    "benchmark": float(item.get("benchmark") or 0.0)
+                })
+                learner_count = max(0, int(item.get("learners") or 0))
+                aggregate["learners"] += learner_count
+                aggregate["weighted_total"] += float(item.get("mean") or 0.0) * learner_count
+                aggregate["groups"].add((str(item.get("class") or ""), str(item.get("stream") or "")))
         grade_distribution_rows = []
         for (group_key, subject_id), student_scores in sorted(
             subject_group_scores.items(),
@@ -21595,23 +21613,56 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     normalized_grade = "Unclassified" if "Unclassified" in counts else "X"
                 counts[normalized_grade] += 1
             mean_value = sum(learner_means) / len(learner_means) if learner_means else None
-            grade_distribution_rows.append([
+            base_row = [
                 group_key[0], group_key[1], subjects.get(subject_id, "Unknown subject")
             ] + [counts.get(grade, 0) for grade in grade_columns] + [
                 assessed_count, len(cohort), ("%.2f%%" % mean_value) if mean_value is not None else "—"
-            ])
-        grade_distribution_headers = (
-            ["Class", "Stream", "Subject"] + grade_columns + ["Assessed", "Entries", "Mean %"]
-        )
-
-        # Add the detailed grade distribution only after its grade columns and
-        # headers have been fully constructed. This avoids referencing
-        # grade_columns before assignment during PDF generation.
-        grade_distribution_widths = (
-            [doc.width*.11, doc.width*.09, doc.width*.15]
-            + [doc.width*.48/max(1, len(grade_columns)) for _ in grade_columns]
-            + [doc.width*.06, doc.width*.06, doc.width*.05]
-        )
+            ]
+            if section == "teacher":
+                subject_name = subjects.get(subject_id, "Unknown subject")
+                group_items = teacher_group_lookup.get((group_key[0], group_key[1], subject_name), [])
+                teacher_names = sorted({str(item.get("teacher") or "Unassigned") for item in group_items},
+                                       key=str.casefold)
+                aggregates = [teacher_subject_lookup[(name, subject_name)] for name in teacher_names
+                              if (name, subject_name) in teacher_subject_lookup]
+                total_learners = sum(item["learners"] for item in aggregates)
+                weighted_total = sum(item["weighted_total"] for item in aggregates)
+                weighted_mean = weighted_total / total_learners if total_learners else None
+                benchmark = (sum(item["benchmark"] * item["learners"] for item in aggregates) / total_learners
+                             if total_learners else None)
+                gap = weighted_mean - benchmark if weighted_mean is not None and benchmark is not None else None
+                group_total = len(set().union(*(item["groups"] for item in aggregates))) if aggregates else 0
+                if gap is None: signal = "No benchmark"
+                elif gap >= 5: signal = "Strongly above"
+                elif gap > 2: signal = "Above"
+                elif gap >= -2: signal = "Near benchmark"
+                elif gap > -5: signal = "Below"
+                else: signal = "Priority support"
+                highest = max((float(item.get("high") or 0) for item in group_items), default=None)
+                lowest = min((float(item.get("low") or 0) for item in group_items), default=None)
+                base_row += [
+                    ", ".join(teacher_names) if teacher_names else "Unassigned", group_total,
+                    ("%.2f%%" % weighted_mean) if weighted_mean is not None else "—",
+                    ("%.2f%%" % benchmark) if benchmark is not None else "—",
+                    ("%+.2f pp" % gap) if gap is not None else "—", signal,
+                    ("%.2f%%" % highest) if highest is not None else "—",
+                    ("%.2f%%" % lowest) if lowest is not None else "—"
+                ]
+            grade_distribution_rows.append(base_row)
+        grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + ["Assessed", "Entries", "Mean %"]
+        if section == "teacher":
+            grade_distribution_headers += ["Teacher", "Groups", "Weighted mean", "School mean",
+                                           "Gap", "Signal", "Highest %", "Lowest %"]
+            fixed = [doc.width*.075, doc.width*.06, doc.width*.105]
+            grade_w = doc.width*.34/max(1, len(grade_columns))
+            tail = [doc.width*.045, doc.width*.045, doc.width*.055]
+            teacher_w = [doc.width*.09, doc.width*.035, doc.width*.065, doc.width*.065,
+                         doc.width*.055, doc.width*.075, doc.width*.055, doc.width*.055]
+            grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + tail + teacher_w
+        else:
+            grade_distribution_widths = ([doc.width*.11, doc.width*.09, doc.width*.15]
+                + [doc.width*.48/max(1, len(grade_columns)) for _ in grade_columns]
+                + [doc.width*.06, doc.width*.06, doc.width*.05])
         add_table("Grade Distribution by Class, Stream and Subject",
                   grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
         grade_totals = {
@@ -21638,71 +21689,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         ]], colWidths=[doc.width/2])
         story.append(grade_chart_row)
 
-        if section == "teacher":
-            columns = ["Teacher", "Subject", "Class", "Stream", "Learners", "Mean %", "School mean %", "Gap (pp)", "Highest %", "Lowest %"]
-            values = [[item.get("teacher",""), item["subject"], item["class"], item["stream"], item["learners"],
-                       "%.2f%%"%item["mean"], "%.2f%%"%item["benchmark"], "%+.2f"%item["gap"],
-                       "%.2f%%"%item["high"], "%.2f%%"%item["low"]] for item in report_rows]
-            table_widths = [doc.width*.13,doc.width*.13,doc.width*.10,doc.width*.10,doc.width*.07,
-                            doc.width*.09,doc.width*.10,doc.width*.08,doc.width*.10,doc.width*.10]
-            add_table("Teacher and subject performance register", columns, values, table_widths)
-
-            # Consolidate the class/stream rows into one teacher-subject view.
-            # Learner-weighted means avoid giving a small class the same weight
-            # as a much larger class when showing the overall subject signal.
-            teacher_subject_summary = {}
-            for item in report_rows:
-                key = (str(item.get("teacher") or "Unassigned"), str(item.get("subject") or "Unknown subject"))
-                aggregate = teacher_subject_summary.setdefault(key, {
-                    "learners": 0, "weighted_total": 0.0, "groups": set(),
-                    "benchmark": float(item.get("benchmark") or 0.0)
-                })
-                learner_count = max(0, int(item.get("learners") or 0))
-                aggregate["learners"] += learner_count
-                aggregate["weighted_total"] += float(item.get("mean") or 0.0) * learner_count
-                aggregate["groups"].add((str(item.get("class") or ""), str(item.get("stream") or "")))
-
-            teacher_subject_rows = []
-            for (teacher_name, subject_name), aggregate in teacher_subject_summary.items():
-                learner_count = aggregate["learners"]
-                weighted_mean = aggregate["weighted_total"] / learner_count if learner_count else 0.0
-                benchmark = aggregate["benchmark"]
-                gap = weighted_mean - benchmark
-                if gap >= 5:
-                    signal = "Strongly above benchmark"
-                elif gap > 2:
-                    signal = "Above benchmark"
-                elif gap >= -2:
-                    signal = "Near benchmark"
-                elif gap > -5:
-                    signal = "Below benchmark"
-                else:
-                    signal = "Priority support"
-                teacher_subject_rows.append([
-                    teacher_name, subject_name, learner_count, len(aggregate["groups"]),
-                    "%.2f%%" % weighted_mean, "%.2f%%" % benchmark,
-                    "%+.2f pp" % gap, signal
-                ])
-            signal_order = {
-                "Priority support": 0, "Below benchmark": 1, "Near benchmark": 2,
-                "Above benchmark": 3, "Strongly above benchmark": 4
-            }
-            teacher_subject_rows.sort(
-                key=lambda row: (
-                    signal_order.get(row[7], 5),
-                    float(row[6].replace(" pp", "").replace("+", "")),
-                    str(row[1]).casefold(), str(row[0]).casefold()
-                )
-            )
-            add_table(
-                "Teacher subject summary — learner-weighted benchmark signals",
-                ["Teacher", "Subject", "Learners", "Class/stream groups", "Weighted mean",
-                 "School mean", "Gap", "Performance signal"],
-                teacher_subject_rows,
-                [doc.width*.15, doc.width*.13, doc.width*.08, doc.width*.12,
-                 doc.width*.12, doc.width*.12, doc.width*.10, doc.width*.18]
-            )
-        elif section == "stream":
+        if section == "stream":
             columns = ["Class", "Stream", "Subject", "Learners", "Mean %", "Class subject mean %", "Gap (pp)", "Highest %", "Lowest %"]
             values = [[item["class"],item["stream"],item["subject"],item["learners"],
                        "%.2f%%"%item["mean"],"%.2f%%"%item["benchmark"],"%+.2f"%item["gap"],
