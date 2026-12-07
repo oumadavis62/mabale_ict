@@ -20628,26 +20628,54 @@ def _msa_workspace_page(request, section):
         # configured grading bands (rather than applying one subject's bands
         # across every subject).
         workspace_grading_rules=_msa_load_grading_rules_readonly(cur,sid)
-        workspace_grade_counts={}
+        # Build a subject-by-grade matrix. Each subject is graded against its
+        # own configured bands; default grades are used only where no custom
+        # subject rules exist. Keep the grade columns in performance order.
+        default_grade_order=["A","A-","B+","B","B-","C+","C","C-","D+","D","E"]
+        workspace_grade_order=list(default_grade_order)
+        for subject_rule_rows in workspace_grading_rules.values():
+            for rule in subject_rule_rows:
+                label=str(rule["grade"] or "—").strip() or "—"
+                if label not in workspace_grade_order and label!="—":
+                    workspace_grade_order.append(label)
+        workspace_subject_grade_counts={}
+        workspace_grade_totals={}
         for mark_row in scoped:
+            subject_id=int(mark_row["subject_id"])
             grade,_,_=_subject_grade_details(
-                cur,sid,int(mark_row["subject_id"]),float(mark_row["percentage"]),
+                cur,sid,subject_id,float(mark_row["percentage"]),
                 workspace_grading_rules,100
             )
-            grade_label=str(grade or "—")
-            workspace_grade_counts[grade_label]=workspace_grade_counts.get(grade_label,0)+1
-        grade_total=sum(workspace_grade_counts.values())
-        grade_rows=[
-            [grade,count,"%.1f%%"%((count/grade_total*100) if grade_total else 0)]
-            for grade,count in sorted(workspace_grade_counts.items(),key=lambda item:item[0].casefold())
-        ]
+            grade_label=str(grade or "—").strip() or "—"
+            if grade_label not in workspace_grade_order and grade_label!="—":
+                workspace_grade_order.append(grade_label)
+            subject_counts=workspace_subject_grade_counts.setdefault(subject_id,{})
+            subject_counts[grade_label]=subject_counts.get(grade_label,0)+1
+            workspace_grade_totals[subject_id]=workspace_grade_totals.get(subject_id,0)+1
+        grade_columns=[grade for grade in workspace_grade_order
+                       if any(counts.get(grade,0) for counts in workspace_subject_grade_counts.values())]
+        if any(counts.get("—",0) for counts in workspace_subject_grade_counts.values()):
+            grade_columns.append("—")
+        grade_rows=[]
+        for subject_id in sorted(workspace_subject_grade_counts,key=lambda value:subject_names.get(value,"").casefold()):
+            counts=workspace_subject_grade_counts[subject_id]
+            total=workspace_grade_totals.get(subject_id,0)
+            grade_rows.append(
+                [subject_names.get(subject_id,"Unknown subject")]
+                +[counts.get(grade,0) for grade in grade_columns]
+                +[total]
+            )
+        grade_total=sum(workspace_grade_totals.values())
         grade_distribution_html=(
             "<section class='msa-grade-distribution'><div class='msa-grade-heading'>"
             "<div><span class='msa-section-kicker'>GRADE PROFILE</span>"
-            "<h3>Grade Distribution</h3><p>Distribution of recorded subject results in the current filtered selection.</p></div>"
-            "<strong>%d results</strong></div>%s"
-            "<p class='msa-grade-footnote'>Each saved learner-subject result is counted once. Grade bands are taken from that subject's configured grading rules.</p></section>"
-        )%(grade_total,_msa_workspace_table(["Grade","Subject results","Share"],grade_rows,"No graded subject results match these filters."))
+            "<h3>Grade Distribution by Subject</h3><p>Each row shows how learners performed in that subject across the selected examinations and filters.</p></div>"
+            "<strong>%d subject results</strong></div>%s"
+            "<p class='msa-grade-footnote'>Counts are based on saved learner-subject results. Each subject uses its own configured grading bands; subjects without custom bands use the standard grade scale. “—” represents a result that did not match a configured grade band.</p></section>"
+        )%(grade_total,_msa_workspace_table(
+            ["Subject"]+grade_columns+["Total"],grade_rows,
+            "No graded subject results match these filters."
+        ))
         export_query="&".join("%s=%s"%(key,quote(str(value),safe="")) for key,value in [
             ("exam_ids",",".join(str(x) for x in exam_ids)),("class_id",class_filter),
             ("stream",stream_filter),("teacher_id",teacher_filter),("subject_id",subject_filter)
