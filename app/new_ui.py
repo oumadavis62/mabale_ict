@@ -21789,33 +21789,48 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 aggregate["learners"] += learner_count
                 aggregate["weighted_total"] += float(item.get("mean") or 0.0) * learner_count
                 aggregate["groups"].add((str(item.get("class") or ""), str(item.get("stream") or "")))
-        # Rank every class/stream within the same subject using its mean
-        # learner percentage across the selected examination(s). Ranks are
-        # competition ranks (1, 1, 3) when streams tie, and comparisons never
-        # cross subject boundaries.
-        subject_group_means = {}
+        # Rank each assessed class/stream once using its overall mean across
+        # all subjects in the selected examination scope. Every subject row
+        # for that class/stream carries the same overall class rank.
+        overall_group_student_subject_scores = {}
         for (group_key, subject_id), student_scores in subject_group_scores.items():
-            cohort = set(roster_by_group.get(group_key, set())) | set(student_scores)
+            for student_id, scores in student_scores.items():
+                if scores:
+                    subject_mean = sum(scores) / max(1, len(exam_ids))
+                    overall_group_student_subject_scores.setdefault(
+                        (group_key, student_id), []
+                    ).append(subject_mean)
+        overall_group_means = {}
+        for group_key in roster_by_group.keys() | {
+            key[0] for key in overall_group_student_subject_scores
+        }:
+            cohort = set(roster_by_group.get(group_key, set()))
+            cohort.update(
+                student_id for (candidate_group, student_id)
+                in overall_group_student_subject_scores if candidate_group == group_key
+            )
             learner_means = []
             for student_id in cohort:
-                scores = student_scores.get(student_id)
-                if scores:
-                    learner_means.append(sum(scores) / max(1, len(exam_ids)))
+                subject_means = overall_group_student_subject_scores.get((group_key, student_id), [])
+                if subject_means:
+                    learner_means.append(sum(subject_means) / len(subject_means))
             if learner_means:
-                subject_group_means[(group_key, subject_id)] = sum(learner_means) / len(learner_means)
-        subject_group_ranks = {}
-        means_by_subject = {}
-        for (group_key, subject_id), mean_value in subject_group_means.items():
-            means_by_subject.setdefault(subject_id, []).append((group_key, mean_value))
-        for subject_id, ranked_groups in means_by_subject.items():
-            ranked_groups.sort(key=lambda item: (-item[1], item[0][0].casefold(), item[0][1].casefold()))
-            previous_mean = None
-            current_rank = 0
-            for index, (group_key, mean_value) in enumerate(ranked_groups, 1):
-                if previous_mean is None or abs(mean_value - previous_mean) > 0.000001:
-                    current_rank = index
-                    previous_mean = mean_value
-                subject_group_ranks[(group_key, subject_id)] = current_rank
+                overall_group_means[group_key] = sum(learner_means) / len(learner_means)
+        ranked_overall_groups = sorted(
+            overall_group_means.items(),
+            key=lambda item: (-item[1], item[0][0].casefold(), item[0][1].casefold())
+        )
+        overall_group_ranks = {}
+        total_assessed_groups = len(ranked_overall_groups)
+        previous_mean = None
+        current_rank = 0
+        for index, (group_key, mean_value) in enumerate(ranked_overall_groups, 1):
+            if previous_mean is None or abs(mean_value - previous_mean) > 0.000001:
+                current_rank = index
+                previous_mean = mean_value
+            overall_group_ranks[group_key] = (
+                f"{current_rank}/{total_assessed_groups}" if total_assessed_groups else "—"
+            )
 
         grade_distribution_rows = []
         for (group_key, subject_id), student_scores in sorted(
@@ -21854,7 +21869,6 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             pass_rate = (pass_count / classified_count * 100) if classified_count else None
             fail_rate = (fail_count / classified_count * 100) if classified_count else None
             base_row = [
-                subject_group_ranks.get((group_key, subject_id), "—"),
                 group_key[0], group_key[1], _msa_subject_initial(subject_id, subjects.get(subject_id, "Unknown subject"))
             ] + [counts.get(grade, 0) for grade in grade_columns] + [
                 ("%.1f%%" % pass_rate) if pass_rate is not None else "—",
@@ -21887,20 +21901,26 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 base_row += [
                     ("%.2f%%" % benchmark) if benchmark is not None else "—",
                     ("%+.2f pp" % gap) if gap is not None else "—", signal,
+                    overall_group_ranks.get(group_key, "—"),
                     ("%.2f%%" % highest) if highest is not None else "—",
                     ("%.2f%%" % lowest) if lowest is not None else "—"
                 ]
+            else:
+                base_row.insert(0, subject_group_ranks.get((group_key, subject_id), "—"))
             grade_distribution_rows.append(base_row)
         grade_distribution_headers = ["Rank", "Class", "Stream", "Subject"] + grade_columns + ["Pass Rate %", "Fail Rate %", "Entries", "Mean %"]
         if section == "teacher":
-            grade_distribution_headers += ["School mean", "Gap", "Signal", "Highest %", "Lowest %"]
+            grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + [
+                "Pass Rate %", "Fail Rate %", "Entries", "Mean %",
+                "School mean", "Gap", "Signal", "Rank", "Highest %", "Lowest %"
+            ]
             # Give the grade distribution table the full printable width.
             # Subject is deliberately compact because the displayed value is an initial.
-            fixed = [doc.width*.035, doc.width*.05, doc.width*.04, doc.width*.045]
+            fixed = [doc.width*.05, doc.width*.04, doc.width*.045]
             grade_w = doc.width*.30/max(1, len(grade_columns))
             outcome_widths = [doc.width*.055, doc.width*.055, doc.width*.045, doc.width*.045]
             teacher_metrics = [doc.width*.06, doc.width*.055,
-                               doc.width*.075, doc.width*.06, doc.width*.08]
+                               doc.width*.075, doc.width*.045, doc.width*.06, doc.width*.08]
             grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + teacher_metrics
         else:
             grade_distribution_widths = ([doc.width*.035, doc.width*.09, doc.width*.08, doc.width*.12]
@@ -21909,7 +21929,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         add_table("Grade Distribution Analysis per Assigned Class, Stream and Subject",
                   grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
         grade_totals = {
-            grade: sum(int(row[4+index] or 0) for row in grade_distribution_rows)
+            grade: sum(int(row[(3 if section == "teacher" else 4)+index] or 0) for row in grade_distribution_rows)
             for index, grade in enumerate(grade_columns)
         }
         grade_chart_labels = list(grade_totals.keys())
