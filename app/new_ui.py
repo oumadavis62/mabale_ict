@@ -22929,12 +22929,13 @@ def class_marksheet_analysis_executive_pdf(
         for label,lower,upper in bands:
             count=sum(1 for value in learner_scores if lower<=value<upper)
             band_labels.append(label);band_values.append(count*100/learner_count if learner_count else 0)
+        grade_headers,grade_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,rows,data["grading_rules"],len(ids))
         charts=Table([[draw_chart("Subject mean comparison",subject_labels,subject_values,"bar",100),
                        draw_chart("Examination performance trend",trend_labels,trend_values,"line",100)],
                       [draw_chart("Learner performance distribution",band_labels,band_values,"bar",100),
                        draw_chart("Assessment coverage by subject",
-                                  [str(row[0]) for row in _msa_subject_grade_coverage(cur,sid,rows,data["grading_rules"],len(ids))[1]],
-                                  [float(str(row[-1]).replace("%","") or 0) for row in _msa_subject_grade_coverage(cur,sid,rows,data["grading_rules"],len(ids))[1]],
+                                  [str(row[0]) for row in grade_rows],
+                                  [float(str(row[-1]).replace("%","") or 0) for row in grade_rows],
                                   "bar",100)]],
                      colWidths=[doc.width/2,doc.width/2])
         charts.setStyle(TableStyle([
@@ -22978,7 +22979,6 @@ def class_marksheet_analysis_executive_pdf(
             ]))
             story.append(table);story.append(Spacer(1,2*mm))
         pdf_table("Subject statistical profile",["Subject","Learners","Mean","Median","Std dev","Q1","Q3","Lowest","Highest"],diagnostic_rows)
-        grade_headers,grade_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,rows,data["grading_rules"],len(ids))
         pdf_table("Grade distribution and assessment coverage by subject",grade_headers,grade_rows)
         pdf_table("Grade share within each subject",grade_percent_headers,grade_percent_rows)
         def footer(canvas,document):
