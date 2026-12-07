@@ -20102,7 +20102,8 @@ def _msa_load_rows(cur, school_id, exam_ids):
           AND m.marks IS NOT NULL
         ORDER BY c.name, c.stream, st.name, sub.name, e.id
     """
-    _ensure_student_subject_allocations_table(cur)
+    # Analysis exports are read-only: never run allocation schema DDL here.
+    # The allocation tables are consulted separately only when already present.
     raw_rows = cur.execute(sql, [school_id] + [int(x) for x in exam_ids]).fetchall()
     result = []
     for row in raw_rows:
@@ -20149,13 +20150,22 @@ def _msa_historical_roster(cur, school_id, rows):
         if year: group["years"].add(year); exam_years.add(year)
         if student_id: row_students_by_group.setdefault(group_key,set()).add(student_id)
     if not groups: return {"by_group":{},"by_exam_group":{},"student_ids":set()}
-    try:
-        _ensure_student_history_table(cur)
-        history_rows=cur.execute(
-            """SELECT student_id,from_class_id,to_class_id,from_academic_year,to_academic_year,promotion_year
-               FROM student_class_history WHERE school_id=? ORDER BY student_id,id""",(school_id,)).fetchall()
-    except Exception as exc:
-        print("MABALE_ICT MSA HISTORICAL ROSTER WARNING:",repr(exc),flush=True); history_rows=[]
+    history_rows=[]
+    if _report_table_exists(cur, "student_class_history"):
+        try:
+            cur.execute("SAVEPOINT msa_roster_history")
+            history_rows=cur.execute(
+                """SELECT student_id,from_class_id,to_class_id,from_academic_year,to_academic_year,promotion_year
+                   FROM student_class_history WHERE school_id=? ORDER BY student_id,id""",(school_id,)).fetchall()
+            cur.execute("RELEASE SAVEPOINT msa_roster_history")
+        except Exception as exc:
+            try:
+                cur.execute("ROLLBACK TO SAVEPOINT msa_roster_history")
+                cur.execute("RELEASE SAVEPOINT msa_roster_history")
+            except Exception:
+                pass
+            print("MABALE_ICT MSA HISTORICAL ROSTER WARNING:",repr(exc),flush=True)
+            history_rows=[]
     histories={}
     for item in history_rows:
         try: histories.setdefault(int(item["student_id"]),[]).append(item)
@@ -20184,26 +20194,35 @@ def _msa_historical_roster(cur, school_id, rows):
                 # the historical roster. Keep history-based reconstruction as
                 # a fallback for years/classes without a saved snapshot.
                 snapshot_available = False
-                try:
-                    snapshot = cur.execute(
-                        "SELECT 1 FROM student_promotion_cohort_snapshots "
-                        "WHERE school_id=? AND cycle_year=? AND class_id=? LIMIT 1",
-                        (school_id, year, class_id)
-                    ).fetchone()
-                    if snapshot:
-                        snapshot_available = True
-                        snapshot_members = cur.execute(
-                            "SELECT student_id FROM student_promotion_cohort_members "
-                            "WHERE school_id=? AND cycle_year=? AND class_id=?",
+                if (_report_table_exists(cur, "student_promotion_cohort_snapshots")
+                        and _report_table_exists(cur, "student_promotion_cohort_members")):
+                    try:
+                        cur.execute("SAVEPOINT msa_roster_snapshot")
+                        snapshot = cur.execute(
+                            "SELECT 1 FROM student_promotion_cohort_snapshots "
+                            "WHERE school_id=? AND cycle_year=? AND class_id=? LIMIT 1",
                             (school_id, year, class_id)
-                        ).fetchall()
-                        for snapshot_member in snapshot_members:
-                            try:
-                                members.add(int(snapshot_member["student_id"]))
-                            except (TypeError, ValueError, KeyError):
-                                continue
-                except Exception as exc:
-                    print("MABALE_ICT MSA COHORT SNAPSHOT WARNING:", repr(exc), flush=True)
+                        ).fetchone()
+                        if snapshot:
+                            snapshot_available = True
+                            snapshot_members = cur.execute(
+                                "SELECT student_id FROM student_promotion_cohort_members "
+                                "WHERE school_id=? AND cycle_year=? AND class_id=?",
+                                (school_id, year, class_id)
+                            ).fetchall()
+                            for snapshot_member in snapshot_members:
+                                try:
+                                    members.add(int(snapshot_member["student_id"]))
+                                except (TypeError, ValueError, KeyError):
+                                    continue
+                        cur.execute("RELEASE SAVEPOINT msa_roster_snapshot")
+                    except Exception as exc:
+                        try:
+                            cur.execute("ROLLBACK TO SAVEPOINT msa_roster_snapshot")
+                            cur.execute("RELEASE SAVEPOINT msa_roster_snapshot")
+                        except Exception:
+                            pass
+                        print("MABALE_ICT MSA COHORT SNAPSHOT WARNING:", repr(exc), flush=True)
                 for student_id,events in histories.items():
                     if snapshot_available:
                         break
