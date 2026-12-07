@@ -12549,7 +12549,17 @@ def teacher_allocations_page(request: Request, history_year: str = "", history_c
     # save workflows. Do not run historical cohort scans when a user merely
     # opens this page: those scans can issue many round trips to remote
     # PostgreSQL and make the tile appear to hang.
-    teachers=cur.execute("SELECT id,name FROM teachers WHERE school_id=? ORDER BY name",(sid,)).fetchall()
+    teachers=cur.execute(
+            """SELECT DISTINCT t.id,t.name FROM teachers t
+               WHERE t.school_id=?
+                 AND LOWER(TRIM(COALESCE(t.role,''))) IN
+                     ('teacher','class teacher','deputy teacher','head of department','head teacher','principal')
+                 AND EXISTS (
+                     SELECT 1 FROM teacher_subjects ts
+                     WHERE ts.teacher_id=t.id AND ts.school_id=t.school_id
+                 )
+               ORDER BY t.name""",(sid,)
+        ).fetchall()
     classes=cur.execute("SELECT id,name,stream FROM classes WHERE school_id=? ORDER BY name,stream",(sid,)).fetchall()
     subjects=cur.execute("SELECT id,name FROM subjects WHERE school_id=? ORDER BY name",(sid,)).fetchall()
     rows=cur.execute("""SELECT a.id,a.teacher_id,a.class_id,a.subject_id,t.name teacher_name,c.name class_name,c.stream class_stream,s.name subject_name
@@ -21236,6 +21246,53 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             and (not teacher_filter or str(item.get("teacher_id") or "") == teacher_filter)
             and (not subject_filter or str(item.get("subject_id")) == subject_filter)
         ]
+        if section == "teacher" and not teacher_filter:
+            # All-teacher exports are a packet of independent, one-page teacher
+            # reports. Restrict the packet to genuine teaching designations
+            # with teaching assignments, never every staff row in teachers.
+            eligible = cur.execute(
+                """SELECT DISTINCT t.id
+                   FROM teachers t
+                   WHERE t.school_id=?
+                     AND LOWER(TRIM(COALESCE(t.role,''))) IN
+                         ('teacher','class teacher','deputy teacher','head of department','head teacher','principal')
+                     AND EXISTS (
+                         SELECT 1 FROM teacher_subjects ts
+                         WHERE ts.teacher_id=t.id AND ts.school_id=t.school_id
+                     )
+                   ORDER BY t.id""",(sid,)
+            ).fetchall()
+            eligible_ids = [str(int(item["id"])) for item in eligible]
+            assigned_ids = {
+                str(int(item.get("teacher_id") or 0))
+                for item in all_attributed_rows
+                if item.get("teacher_id") is not None
+            }
+            teacher_ids = [value for value in eligible_ids if value in assigned_ids]
+            if teacher_ids:
+                from io import BytesIO
+                from urllib.parse import parse_qsl, urlencode
+                from pypdf import PdfReader, PdfWriter
+                writer = PdfWriter()
+                original_query = parse_qsl(request.scope.get("query_string", b"").decode(), keep_blank_values=True)
+                for teacher_id in teacher_ids:
+                    teacher_query = [(key, value) for key, value in original_query if key != "teacher_id"]
+                    teacher_query.append(("teacher_id", teacher_id))
+                    teacher_scope = dict(request.scope)
+                    teacher_scope["query_string"] = urlencode(teacher_query).encode()
+                    teacher_request = Request(teacher_scope, request.receive)
+                    teacher_response = exam_analysis_workspace_pdf(teacher_request, "teacher")
+                    if not isinstance(teacher_response, Response) or teacher_response.status_code != 200:
+                        return teacher_response
+                    teacher_reader = PdfReader(BytesIO(teacher_response.body))
+                    for page in teacher_reader.pages:
+                        writer.add_page(page)
+                packet = BytesIO()
+                writer.write(packet)
+                return Response(
+                    content=packet.getvalue(), media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="Mabale_ICT_Teacher_Analysis_All_Teachers.pdf"'}
+                )
         school = cur.execute("SELECT * FROM schools WHERE id=?", (sid,)).fetchone()
         subjects = {
             int(item["id"]): str(item["name"] or "Unknown subject")
