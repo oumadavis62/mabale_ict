@@ -21261,7 +21261,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         subject_filter = str(request.query_params.get("subject_id") or "")
         rows = [
             item for item in rows
-            if (not class_filter or str(item.get("class_id")) == class_filter)
+            if (not class_filter or str(item.get("class_id") or "") == class_filter
+                or str(item.get("class_name") or "").strip() == class_filter)
             and (not stream_filter or str(item.get("stream") or "") == stream_filter)
             and (not teacher_filter or str(item.get("teacher_id") or "") == teacher_filter)
             and (not subject_filter or str(item.get("subject_id")) == subject_filter)
@@ -21405,7 +21406,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         ) or "No examination selected"
         filter_parts = []
         if class_filter:
-            filter_parts.append("Class: " + classes.get(int(class_filter), class_filter))
+            class_label = classes.get(int(class_filter), class_filter) if class_filter.isdigit() else class_filter
+            filter_parts.append("Class: " + class_label)
         if stream_filter:
             filter_parts.append("Stream: " + stream_filter)
         if teacher_filter:
