@@ -21544,6 +21544,18 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                                            textAnchor="middle"))
             return drawing
 
+        configured_subject_initials = {}
+        try:
+            configured_initial_rows = cur.execute(
+                "SELECT id, initial FROM subjects WHERE school_id=?", (sid,)
+            ).fetchall()
+            configured_subject_initials = {
+                int(row["id"]): str(row["initial"] or "").strip()
+                for row in configured_initial_rows
+            }
+        except Exception:
+            configured_subject_initials = {}
+
         def _msa_subject_initial(subject_id, subject_name):
             configured = str(configured_subject_initials.get(int(subject_id), "") or "").strip()
             if configured:
