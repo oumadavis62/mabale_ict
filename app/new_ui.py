@@ -20623,12 +20623,16 @@ def _msa_subject_grade_coverage(cur, school_id, rows, grading_rules):
     for row in rows or []:
         try: names[int(row["subject_id"])]=str(row.get("subject_name") or "Unknown subject")
         except (TypeError,ValueError,KeyError): pass
-    output=[]
+    output=[]; percent_output=[]
+    percent_headers=["Subject"]+[grade+" share" for grade in columns]+["Assessed","Not assessed","Total enrolled","Coverage"]
     for subject_id,counts,assessed,not_assessed,total in sorted(records,key=lambda item:names.get(item[0],"").casefold()):
         output.append([names.get(subject_id,"Unknown subject")]+[counts.get(grade,0) for grade in columns]+[
             assessed,not_assessed,total,("%.1f%%"%(assessed*100/total)) if total else "—"
         ])
-    return headers,output
+        percent_output.append([names.get(subject_id,"Unknown subject")]+[
+            ("%.1f%%"%(counts.get(grade,0)*100/assessed)) if assessed else "—" for grade in columns
+        ]+[assessed,not_assessed,total,("%.1f%%"%(assessed*100/total)) if total else "—"])
+    return headers,output,percent_headers,percent_output
 
 
 def _msa_workspace_page(request, section):
@@ -20733,17 +20737,19 @@ def _msa_workspace_page(request, section):
                 label=str(rule["grade"] or "—").strip() or "—"
                 if label not in workspace_grade_order and label!="—":
                     workspace_grade_order.append(label)
-        grade_headers,grade_rows=_msa_subject_grade_coverage(cur,sid,scoped,workspace_grading_rules)
-        grade_total=sum(int(row[-3] or 0) for row in grade_rows)
+        grade_headers,grade_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,scoped,workspace_grading_rules)
+        grade_total=sum(int(row[-4] or 0) for row in grade_rows)
         grade_distribution_html=(
             "<section class='msa-grade-distribution'><div class='msa-grade-heading'>"
             "<div><span class='msa-section-kicker'>GRADE PROFILE</span>"
             "<h3>Grade Distribution by Subject</h3><p>Each learner is counted once per subject using their mean across the selected examinations. Historical cohort members without a recorded mark remain visible as not assessed.</p></div>"
             "<strong>%d learner-subject assessments</strong></div>%s"
             "<p class='msa-grade-footnote'>Configured subject grading bands are applied independently. Unclassified results are different from learners who were not assessed.</p></section>"
-        )%(grade_total,_msa_workspace_table(grade_headers,grade_rows,"No subject cohorts or recorded results match these filters."))
+        )%(grade_total,_msa_workspace_table(grade_headers,grade_rows,"No subject cohorts or recorded results match these filters.")
+            + "<h4>Grade share within each subject</h4>"
+            + _msa_workspace_table(grade_percent_headers,grade_percent_rows,"No grade percentages are available."))
         exam_profile_rows=[]
-        for exam in exams:
+        for exam in sorted(exams,key=lambda item:(str(item["year"] or ""),str(item["term"] or ""),int(item["id"]))):
             exam_id=int(exam["id"])
             if exam_id not in exam_ids: continue
             exam_items=[x for x in scoped if int(x["exam_id"])==exam_id]
@@ -21184,10 +21190,12 @@ def class_marksheet_analysis(
             vals = [x["average"] for sid2, x in view_data["summaries"].items() if view_data["students"].get(sid2, {}).get("class_name") == name]
             class_summary.append([name, "%.2f%%" % (sum(vals) / len(vals) if vals else 0), len(vals)])
         subject_table = _msa_html_table(["Subject", "Students sat", "Mean %", "Highest %", "Lowest %"], subject_rows)
-        grade_headers,grade_coverage_rows=_msa_subject_grade_coverage(cur,sid,view_rows,view_data["grading_rules"])
+        grade_headers,grade_coverage_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,view_rows,view_data["grading_rules"])
         grade_table=(
             "<h3>Grade distribution and assessment coverage by subject</h3>"
             +_msa_html_table(grade_headers,grade_coverage_rows,"No subject cohorts or recorded results are available.")
+            +"<h3>Grade share within each subject</h3>"
+            +_msa_html_table(grade_percent_headers,grade_percent_rows,"No grade percentages are available.")
             +"<h3>Overall learner grade distribution</h3>"
             +_msa_html_table(["Group","Grade","Learners"],[row for row in view_data["grade_distribution"] if row[0]=="Overall grade"],"No overall grades are available.")
         )
