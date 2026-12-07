@@ -23112,6 +23112,46 @@ def class_marksheet_analysis_executive_pdf(
         pdf_table("Subject statistical profile",["Subject","Learners","Mean","Median","Std dev","Q1","Q3","Lowest","Highest"],diagnostic_rows)
         pdf_table("Grade distribution and assessment coverage by subject",grade_headers,grade_rows)
         pdf_table("Grade share within each subject",grade_percent_headers,grade_percent_rows)
+        def draw_stacked_grade_chart(labels,grade_series,width=doc.width,height=210):
+            drawing=Drawing(width,height)
+            palette=["#176b3d","#4d9a67","#8cba85","#d3d98a","#e9b85c","#d98b56","#c86b63","#9b6b9f","#6f8fb5","#789a9a","#9aa6a0"]
+            drawing.add(String(8,height-14,"Configured grade distribution by subject",fontName="Helvetica-Bold",
+                              fontSize=8,fillColor=colors.HexColor("#315342")))
+            left=125;right=12;top=30;bottom=30;plot_w=width-left-right
+            row_h=max(12,min(20,(height-top-bottom)/max(1,min(10,len(labels)))))
+            for tick in (0,25,50,75,100):
+                x=left+plot_w*tick/100
+                drawing.add(Line(x,top,x,height-bottom,strokeColor=colors.HexColor("#e2ebe3"),strokeWidth=.5))
+                drawing.add(String(x-5,10,str(tick),fontSize=5.5,fillColor=colors.HexColor("#617468")))
+            for row_index,label in enumerate(list(labels)[:10]):
+                y=height-top-(row_index+1)*row_h
+                drawing.add(String(left-8,y+row_h*.35,str(label)[:20],fontSize=5.5,
+                                   textAnchor="end",fillColor=colors.HexColor("#315342")))
+                x=left
+                for series_index,(grade,values) in enumerate(grade_series):
+                    value=values[row_index] if row_index<len(values) else 0
+                    bar_w=plot_w*max(0.0,min(100.0,float(value)))/100
+                    if bar_w>0:
+                        drawing.add(Rect(x,y+2,bar_w,max(5,row_h-4),fillColor=colors.HexColor(palette[series_index%len(palette)]),
+                                         strokeColor=None))
+                        x+=bar_w
+            legend_x=left;legend_y=height-20
+            for index,(grade,_values) in enumerate(grade_series):
+                color=colors.HexColor(palette[index%len(palette)])
+                drawing.add(Rect(legend_x,legend_y,7,7,fillColor=color,strokeColor=color))
+                drawing.add(String(legend_x+10,legend_y+1,str(grade)[:10],fontSize=5.5,fillColor=colors.HexColor("#315342")))
+                legend_x+=max(38,24+len(str(grade))*4)
+                if legend_x>width-60:
+                    legend_x=left;legend_y-=10
+            return drawing
+        grade_share_columns=grade_percent_headers[1:-4]
+        grade_share_series=[
+            (grade,[float(str(row[index+1]).replace("%","") or 0) for row in grade_percent_rows])
+            for index,grade in enumerate(grade_share_columns)
+        ]
+        story.append(Paragraph("Grade distribution by subject",styles["BISection"]))
+        story.append(draw_stacked_grade_chart([str(row[0]) for row in grade_percent_rows],grade_share_series))
+        story.append(Spacer(1,3*mm))
         def footer(canvas,document):
             canvas.saveState()
             canvas.setStrokeColor(colors.HexColor("#dce8df"));canvas.setLineWidth(.5)
