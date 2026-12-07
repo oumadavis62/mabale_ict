@@ -20500,8 +20500,23 @@ def _msa_workspace_rows(cur, school_id, exam_ids):
              ON t.id=a.teacher_id AND t.school_id=a.school_id
            WHERE a.school_id=?""", (school_id,)
     ).fetchall()
-    current_map = {(int(x["class_id"]),int(x["subject_id"])):
-                   (int(x["teacher_id"]),str(x["teacher_name"] or "Unassigned")) for x in current}
+    current_map = {}
+    for x in current:
+        try:
+            current_key = (int(x["class_id"]), int(x["subject_id"]))
+            current_map[current_key] = (
+                int(x["teacher_id"]), str(x["teacher_name"] or "Unassigned")
+            )
+        except (TypeError, ValueError, KeyError):
+            # Older/malformed allocation rows can contain a class label such
+            # as "KIS" where the numeric class ID belongs. Ignore that row;
+            # it must never prevent the marks-based analysis export.
+            print(
+                "MABALE_ICT MSA SKIPPING INVALID TEACHER ALLOCATION:",
+                {"class_id": str(x["class_id"]), "subject_id": str(x["subject_id"]),
+                 "teacher_id": str(x["teacher_id"])},
+                flush=True
+            )
     history = cur.execute(
         """SELECT h.teacher_id,COALESCE(NULLIF(trim(h.teacher_name),''),t.name,'Unassigned') teacher_name,
                   h.class_id,h.subject_id,h.cycle_year,h.reason,h.recorded_at
@@ -20513,7 +20528,18 @@ def _msa_workspace_rows(cur, school_id, exam_ids):
         """SELECT exam_id,class_id,subject_id,teacher_id FROM exam_analysis_teacher_overrides
            WHERE school_id=?""", (school_id,)
     ).fetchall()
-    override_map = {(int(x["exam_id"]),int(x["class_id"]),int(x["subject_id"])):int(x["teacher_id"]) for x in overrides}
+    override_map = {}
+    for x in overrides:
+        try:
+            override_key = (int(x["exam_id"]), int(x["class_id"]), int(x["subject_id"]))
+            override_map[override_key] = int(x["teacher_id"])
+        except (TypeError, ValueError, KeyError):
+            print(
+                "MABALE_ICT MSA SKIPPING INVALID TEACHER OVERRIDE:",
+                {"exam_id": str(x["exam_id"]), "class_id": str(x["class_id"]),
+                 "subject_id": str(x["subject_id"]), "teacher_id": str(x["teacher_id"])},
+                flush=True
+            )
     teacher_names = {int(x["teacher_id"]):str(x["teacher_name"] or "Unassigned") for x in current}
     for x in history:
         try: teacher_names[int(x["teacher_id"])] = str(x["teacher_name"] or "Unassigned")
