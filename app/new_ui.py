@@ -21469,16 +21469,6 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             story.append(table)
             story.append(Spacer(1, 2*mm))
 
-        # Promote the detailed grade distribution (formerly buried later in the
-        # report) so the most informative second-page content leads the report.
-        grade_distribution_widths = (
-            [doc.width*.11, doc.width*.09, doc.width*.15]
-            + [doc.width*.48/max(1, len(grade_columns)) for _ in grade_columns]
-            + [doc.width*.06, doc.width*.06, doc.width*.05]
-        )
-        add_table("Grade Distribution by Class, Stream and Subject",
-                  grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
-
         def chart(title, labels, values, kind="bar", width=doc.width/2-4, height=145, maximum=100):
             drawing = Drawing(width, height)
             ink = colors.HexColor("#315342")
@@ -21613,6 +21603,17 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         grade_distribution_headers = (
             ["Class", "Stream", "Subject"] + grade_columns + ["Assessed", "Entries", "Mean %"]
         )
+
+        # Add the detailed grade distribution only after its grade columns and
+        # headers have been fully constructed. This avoids referencing
+        # grade_columns before assignment during PDF generation.
+        grade_distribution_widths = (
+            [doc.width*.11, doc.width*.09, doc.width*.15]
+            + [doc.width*.48/max(1, len(grade_columns)) for _ in grade_columns]
+            + [doc.width*.06, doc.width*.06, doc.width*.05]
+        )
+        add_table("Grade Distribution by Class, Stream and Subject",
+                  grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
         grade_totals = {
             grade: sum(int(row[3+index] or 0) for row in grade_distribution_rows)
             for index, grade in enumerate(grade_columns)
