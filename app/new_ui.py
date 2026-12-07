@@ -21493,6 +21493,18 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 except (TypeError, ValueError):
                     continue
             clean = clean[:10]
+            def axis_label_lines(raw_label):
+                # Break long category names into two compact, readable lines.
+                tokens = [part for part in re.split(r"[\\s·,/]+", str(raw_label)) if part]
+                if not tokens:
+                    return ("", "")
+                first = tokens[0]
+                second = " ".join(tokens[1:])
+                if len(first) > 8:
+                    first = first[:7] + "…"
+                if len(second) > 8:
+                    second = second[:7] + "…"
+                return first, second
             if kind == "line":
                 coords = []
                 for index, (label, value) in enumerate(clean):
@@ -21500,8 +21512,12 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     y = y0 + plot_h*max(0, min(ceiling, value))/ceiling
                     coords.append((x,y))
                     drawing.add(Circle(x,y,2.3,fillColor=green,strokeColor=green))
-                    drawing.add(String(x,7,label[:16],fontSize=4.8,fillColor=ink,
+                    first_label, second_label = axis_label_lines(label)
+                    drawing.add(String(x,13,first_label,fontSize=4.5,fillColor=ink,
                                        textAnchor="middle"))
+                    if second_label:
+                        drawing.add(String(x,6,second_label,fontSize=4.5,fillColor=ink,
+                                           textAnchor="middle"))
                 for index in range(1,len(coords)):
                     drawing.add(Line(coords[index-1][0],coords[index-1][1],
                                      coords[index][0],coords[index][1],strokeColor=green,strokeWidth=1.6))
@@ -21512,8 +21528,12 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     x = x0+slot*index+(slot-bar_w)/2
                     bar_h = plot_h*max(0,min(ceiling,value))/ceiling
                     drawing.add(Rect(x,y0,bar_w,bar_h,fillColor=green,strokeColor=green))
-                    drawing.add(String(x+bar_w/2,7,label[:16],fontSize=4.8,fillColor=ink,
+                    first_label, second_label = axis_label_lines(label)
+                    drawing.add(String(x+bar_w/2,13,first_label,fontSize=4.5,fillColor=ink,
                                        textAnchor="middle"))
+                    if second_label:
+                        drawing.add(String(x+bar_w/2,6,second_label,fontSize=4.5,fillColor=ink,
+                                           textAnchor="middle"))
             return drawing
 
         group_chart_labels = [item["label"][:16] for item in report_rows[:10]]
