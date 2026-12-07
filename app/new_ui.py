@@ -20715,6 +20715,46 @@ def _msa_svg_multi_line_chart(title, x_labels, series, subtitle=""):
     return "<section class='msa-chart-card'><div class='msa-chart-heading'><h3>%s</h3>%s</div>%s<div class='msa-chart-legend'>%s</div></section>"%(escape(str(title)),subtitle_html,svg,"".join(legend))
 
 
+def _msa_svg_stacked_bar_chart(title, labels, series, subtitle=""):
+    """Render a 100% stacked horizontal bar chart for configured grade shares."""
+    usable=[]
+    for label,values in (series or []):
+        cleaned=[]
+        for value in list(values or [])[:len(labels or [])]:
+            try: cleaned.append(max(0.0,float(value)))
+            except (TypeError,ValueError): cleaned.append(0.0)
+        usable.append((str(label),cleaned))
+    if not labels or not usable:
+        return "<section class='msa-chart-card'><h3>%s</h3><p class='msa-chart-empty'>No grade distribution is available for this selection.</p></section>"%escape(str(title))
+    palette=["#176b3d","#4d9a67","#8cba85","#d3d98a","#e9b85c","#d98b56","#c86b63","#9b6b9f","#6f8fb5","#789a9a","#9aa6a0"]
+    width=760;row_h=30;top=34;bottom=40;height=top+row_h*len(labels)+bottom
+    left=150;right=18;plot_w=width-left-right
+    parts=[]
+    for tick in (0,25,50,75,100):
+        x=left+plot_w*tick/100
+        parts.append("<line x1='%.1f' y1='%s' x2='%.1f' y2='%s' class='msa-chart-gridline'/>"%(x,top-8,x,height-bottom+2))
+        parts.append("<text x='%.1f' y='%s' text-anchor='middle' class='msa-chart-axis'>%s%%</text>"%(x,height-12,tick))
+    for index,label in enumerate(labels[:12]):
+        y=top+index*row_h
+        parts.append("<text x='%s' y='%.1f' text-anchor='end' class='msa-chart-label'>%s</text>"%(left-10,y+14,escape(str(label)[:22])))
+        total=sum(values[index] if index<len(values) else 0 for _,values in usable)
+        if total<=0: continue
+        x=left
+        for series_index,(grade,values) in enumerate(usable):
+            value=(values[index] if index<len(values) else 0)
+            bar_w=plot_w*value/100.0
+            if bar_w>0:
+                color=palette[series_index%len(palette)]
+                parts.append("<rect x='%.1f' y='%.1f' width='%.1f' height='17' rx='2' fill='%s'><title>%s · %s: %.1f%%</title></rect>"%(x,y+2,bar_w,color,escape(str(label)),escape(grade),value))
+                x+=bar_w
+    legend=[]
+    for index,(grade,_values) in enumerate(usable):
+        legend.append("<span><i style='background:%s'></i>%s</span>"%(palette[index%len(palette)],escape(grade)))
+    subtitle_html=("<p>%s</p>"%escape(str(subtitle))) if subtitle else ""
+    svg="<svg class='msa-chart-svg' viewBox='0 0 %s %s' role='img' aria-label='%s'>%s</svg>"%(width,height,escape(str(title)),"".join(parts))
+    return "<section class='msa-chart-card'><div class='msa-chart-heading'><h3>%s</h3>%s</div>%s<div class='msa-chart-legend'>%s</div></section>"%(escape(str(title)),subtitle_html,svg,"".join(legend))
+
+
 def _msa_workspace_page(request, section):
     sid=_school_session(request)
     if not sid: return RedirectResponse("/",status_code=303)
@@ -20869,6 +20909,13 @@ def _msa_workspace_page(request, section):
                     workspace_grade_order.append(label)
         grade_headers,grade_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,scoped,workspace_grading_rules,len(exam_ids))
         grade_total=sum(int(row[-4] or 0) for row in grade_rows)
+        grade_share_columns=grade_percent_headers[1:-4]
+        workspace_grade_chart=_msa_svg_stacked_bar_chart(
+            "Grade distribution by subject",[str(row[0]) for row in grade_percent_rows],
+            [(grade,[float(str(row[index+1]).replace("%","") or 0) for row in grade_percent_rows])
+             for index,grade in enumerate(grade_share_columns)],
+            "Each subject uses its own configured grading bands; shares are among assessed learners"
+        )
         grade_distribution_html=(
             "<section class='msa-grade-distribution'><div class='msa-grade-heading'>"
             "<div><span class='msa-section-kicker'>GRADE PROFILE</span>"
@@ -20956,6 +21003,7 @@ def _msa_workspace_page(request, section):
             +_msa_svg_chart("Examination performance trend",chart_exam_labels,chart_exam_values,"line","Mean recorded mark for each selected examination")
             +_msa_svg_chart("Assessment coverage by subject",chart_coverage_labels,chart_coverage_values,"bar","Percentage of the historical cohort with recorded subject results")
             +workspace_subject_trend_chart
+            +workspace_grade_chart
             +"</div>"
         )
         export_query="&".join("%s=%s"%(key,quote(str(value),safe="")) for key,value in [
@@ -22135,6 +22183,7 @@ def class_marksheet_analysis(
 .msa-chart-legend{display:flex;flex-wrap:wrap;gap:9px;margin-top:8px}
 .msa-chart-legend span{display:inline-flex;align-items:center;gap:5px;color:#607466;font-size:10px;font-weight:650}
 .msa-chart-legend i{display:inline-block;width:9px;height:9px;border-radius:50%}
+.msa-chart-legend{margin-bottom:2px}
 .msa-progress-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:12px 0}
 .msa-progress-summary>div{padding:12px;border:1px solid #dce8df;border-radius:9px;background:#f8fbf8}
 .msa-progress-summary small{display:block;color:#718176;font-size:10px;font-weight:700}
