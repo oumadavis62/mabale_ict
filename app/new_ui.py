@@ -20623,6 +20623,31 @@ def _msa_workspace_page(request, section):
             headers=["Subject","Teacher","Class","Stream","Learners assessed","Mean","Highest","Lowest"]
             intro="Compare teachers teaching the same subject and examine how results vary across classes and streams."
         results_table=_msa_workspace_table(headers,table_rows)
+        # Show the grade spread for the exact same filtered result set. Each
+        # saved learner-subject result is counted once, using its subject's
+        # configured grading bands (rather than applying one subject's bands
+        # across every subject).
+        workspace_grading_rules=_msa_load_grading_rules_readonly(cur,sid)
+        workspace_grade_counts={}
+        for mark_row in scoped:
+            grade,_,_=_subject_grade_details(
+                cur,sid,int(mark_row["subject_id"]),float(mark_row["percentage"]),
+                workspace_grading_rules,100
+            )
+            grade_label=str(grade or "—")
+            workspace_grade_counts[grade_label]=workspace_grade_counts.get(grade_label,0)+1
+        grade_total=sum(workspace_grade_counts.values())
+        grade_rows=[
+            [grade,count,"%.1f%%"%((count/grade_total*100) if grade_total else 0)]
+            for grade,count in sorted(workspace_grade_counts.items(),key=lambda item:item[0].casefold())
+        ]
+        grade_distribution_html=(
+            "<section class='msa-grade-distribution'><div class='msa-grade-heading'>"
+            "<div><span class='msa-section-kicker'>GRADE PROFILE</span>"
+            "<h3>Grade Distribution</h3><p>Distribution of recorded subject results in the current filtered selection.</p></div>"
+            "<strong>%d results</strong></div>%s"
+            "<p class='msa-grade-footnote'>Each saved learner-subject result is counted once. Grade bands are taken from that subject's configured grading rules.</p></section>"
+        )%(grade_total,_msa_workspace_table(["Grade","Subject results","Share"],grade_rows,"No graded subject results match these filters."))
         export_query="&".join("%s=%s"%(key,quote(str(value),safe="")) for key,value in [
             ("exam_ids",",".join(str(x) for x in exam_ids)),("class_id",class_filter),
             ("stream",stream_filter),("teacher_id",teacher_filter),("subject_id",subject_filter)
@@ -20662,6 +20687,7 @@ def _msa_workspace_page(request, section):
           %s
           <section class="msa-workspace-results">
             <div class="msa-results-heading"><div><span class="msa-section-kicker">ANALYSIS OUTPUT</span><h2>%s</h2><p>Performance measures are calculated from recorded marks in the selected scope.</p></div></div>
+            %s
             %s
           </section>
           %s
@@ -20706,6 +20732,12 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-results-heading{margin:0 0 13px}
         .msa-workspace-page .msa-results-heading h2{margin:4px 0;color:var(--msa-ink)!important;font-size:18px;font-weight:800}
         .msa-workspace-page .msa-results-heading p{margin:0;color:var(--msa-muted)!important;font-size:12px;line-height:1.5}
+        .msa-workspace-page .msa-grade-distribution{margin-top:18px;padding-top:16px;border-top:1px solid var(--msa-line)}
+        .msa-workspace-page .msa-grade-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:0 0 11px}
+        .msa-workspace-page .msa-grade-heading h3{margin:4px 0;color:var(--msa-ink)!important;font-size:16px;font-weight:800}
+        .msa-workspace-page .msa-grade-heading p{margin:0;color:var(--msa-muted)!important;font-size:11px;line-height:1.5}
+        .msa-workspace-page .msa-grade-heading>strong{color:var(--msa-accent)!important;font-size:12px;white-space:nowrap}
+        .msa-workspace-page .msa-grade-footnote{margin:9px 0 0;color:var(--msa-muted)!important;font-size:10px;line-height:1.5}
         .msa-workspace-page .msa-table-wrap{width:100%;overflow:auto;border:1px solid #e2e8f0;border-radius:8px}
         .msa-workspace-page .msa-table{width:100%;min-width:680px;border-collapse:collapse;background:#fff!important}
         .msa-workspace-page .msa-table thead th{padding:11px 12px;background:#fff!important;color:#475569!important;border-bottom:1px solid #cbd5e1!important;font-size:10px;font-weight:800;letter-spacing:.045em;text-align:left;text-transform:uppercase;white-space:nowrap}
