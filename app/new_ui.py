@@ -21395,7 +21395,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 class_name = classes.get(class_id, "Unknown class")
                 benchmark = school_benchmarks.get(subject_id, 0.0)
                 report_rows.append({
-                    "label": teacher + " · " + subject, "teacher": teacher, "subject": subject,
+                    "label": subject + " · " + class_name + ((" · " + stream_name) if stream_name else ""),
+                    "teacher": teacher, "subject": subject,
                     "class": class_name, "stream": stream_name, "learners": len(means),
                     "mean": mean, "high": high, "low": low, "benchmark": benchmark,
                     "gap": mean-benchmark
@@ -21476,7 +21477,9 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             green = colors.HexColor("#32834e")
             drawing.add(String(7, height-12, str(title)[:64], fontName="Helvetica-Bold",
                                fontSize=7.5, fillColor=ink))
-            x0, y0, plot_w, plot_h = 27, 25, width-38, height-48
+            # Reserve a dedicated x-axis label band and keep labels centered
+            # on their data positions rather than offset from the bar edge.
+            x0, y0, plot_w, plot_h = 27, 34, width-38, height-57
             ceiling = max(10.0, float(maximum or 100))
             for tick in range(5):
                 value = ceiling*tick/4
@@ -21497,7 +21500,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     y = y0 + plot_h*max(0, min(ceiling, value))/ceiling
                     coords.append((x,y))
                     drawing.add(Circle(x,y,2.3,fillColor=green,strokeColor=green))
-                    drawing.add(String(x-10,10,label[:11],fontSize=4.8,fillColor=ink))
+                    drawing.add(String(x,7,label[:16],fontSize=4.8,fillColor=ink,
+                                       textAnchor="middle"))
                 for index in range(1,len(coords)):
                     drawing.add(Line(coords[index-1][0],coords[index-1][1],
                                      coords[index][0],coords[index][1],strokeColor=green,strokeWidth=1.6))
@@ -21508,7 +21512,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     x = x0+slot*index+(slot-bar_w)/2
                     bar_h = plot_h*max(0,min(ceiling,value))/ceiling
                     drawing.add(Rect(x,y0,bar_w,bar_h,fillColor=green,strokeColor=green))
-                    drawing.add(String(x-7,10,label[:11],fontSize=4.8,fillColor=ink))
+                    drawing.add(String(x+bar_w/2,7,label[:16],fontSize=4.8,fillColor=ink,
+                                       textAnchor="middle"))
             return drawing
 
         group_chart_labels = [item["label"][:16] for item in report_rows[:10]]
@@ -21549,6 +21554,10 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         if "Unclassified" not in extra_grade_order:
             extra_grade_order.append("Unclassified")
         grade_columns = marksheet_grade_order[:-1] + extra_grade_order + ["X"]
+        # Teacher exports keep the distribution focused on configured grades;
+        # omit the unclassified bucket from this presentation only.
+        if section == "teacher":
+            grade_columns = [grade for grade in grade_columns if grade != "Unclassified"]
 
         # Build one row for every class + stream + subject combination in the
         # selected scope. Historical rosters make learners without marks count
@@ -21619,46 +21628,18 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 assessed_count, len(cohort), ("%.2f%%" % mean_value) if mean_value is not None else "—"
             ]
             if section == "teacher":
-                subject_name = subjects.get(subject_id, "Unknown subject")
-                group_items = teacher_group_lookup.get((group_key[0], group_key[1], subject_name), [])
-                teacher_names = sorted({str(item.get("teacher") or "Unassigned") for item in group_items},
-                                       key=str.casefold)
-                aggregates = [teacher_subject_lookup[(name, subject_name)] for name in teacher_names
-                              if (name, subject_name) in teacher_subject_lookup]
-                total_learners = sum(item["learners"] for item in aggregates)
-                weighted_total = sum(item["weighted_total"] for item in aggregates)
-                weighted_mean = weighted_total / total_learners if total_learners else None
-                benchmark = (sum(item["benchmark"] * item["learners"] for item in aggregates) / total_learners
-                             if total_learners else None)
-                gap = weighted_mean - benchmark if weighted_mean is not None and benchmark is not None else None
-                group_total = len(set().union(*(item["groups"] for item in aggregates))) if aggregates else 0
-                if gap is None: signal = "No benchmark"
-                elif gap >= 5: signal = "Strongly above"
-                elif gap > 2: signal = "Above"
-                elif gap >= -2: signal = "Near benchmark"
-                elif gap > -5: signal = "Below"
-                else: signal = "Priority support"
-                highest = max((float(item.get("high") or 0) for item in group_items), default=None)
-                lowest = min((float(item.get("low") or 0) for item in group_items), default=None)
-                base_row += [
-                    ", ".join(teacher_names) if teacher_names else "Unassigned", group_total,
-                    ("%.2f%%" % weighted_mean) if weighted_mean is not None else "—",
-                    ("%.2f%%" % benchmark) if benchmark is not None else "—",
-                    ("%+.2f pp" % gap) if gap is not None else "—", signal,
-                    ("%.2f%%" % highest) if highest is not None else "—",
-                    ("%.2f%%" % lowest) if lowest is not None else "—"
-                ]
+                # Teacher-specific details remain in the performance register;
+                # keep the grade distribution table strictly about class,
+                # stream, subject and grade counts.
+                pass
             grade_distribution_rows.append(base_row)
         grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + ["Assessed", "Entries", "Mean %"]
         if section == "teacher":
-            grade_distribution_headers += ["Teacher", "Groups", "Weighted mean", "School mean",
-                                           "Gap", "Signal", "Highest %", "Lowest %"]
-            fixed = [doc.width*.05, doc.width*.045, doc.width*.075]
-            grade_w = doc.width*.30/max(1, len(grade_columns))
-            tail = [doc.width*.04, doc.width*.04, doc.width*.04]
-            teacher_w = [doc.width*.075, doc.width*.03, doc.width*.055, doc.width*.055,
-                         doc.width*.045, doc.width*.065, doc.width*.04, doc.width*.045]
-            grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + tail + teacher_w
+            grade_distribution_widths = (
+                [doc.width*.11, doc.width*.09, doc.width*.15]
+                + [doc.width*.48/max(1, len(grade_columns)) for _ in grade_columns]
+                + [doc.width*.06, doc.width*.06, doc.width*.05]
+            )
         else:
             grade_distribution_widths = ([doc.width*.11, doc.width*.09, doc.width*.15]
                 + [doc.width*.48/max(1, len(grade_columns)) for _ in grade_columns]
@@ -21713,19 +21694,20 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 ranked = sorted(items, key=lambda item:(-item["mean"], item.get("teacher","").casefold()))
                 for rank, item in enumerate(ranked, 1):
                     comparative_rank[id(item)] = rank
-            comparative_headers = ["Subject", "Rank", "Teacher", "Class", "Stream", "Learners",
-                                   "Mean %", "School mean %", "Gap (pp)", "Highest %", "Lowest %"]
-            comparative_values = [[
-                item["subject"], comparative_rank.get(id(item), "—"), item.get("teacher",""),
-                item["class"], item["stream"], item["learners"], "%.2f%%"%item["mean"],
-                "%.2f%%"%item["benchmark"], "%+.2f"%item["gap"], "%.2f%%"%item["high"],
-                "%.2f%%"%item["low"]
-            ] for item in report_rows]
-            comparative_widths = [doc.width*.12,doc.width*.05,doc.width*.12,doc.width*.09,
-                                  doc.width*.09,doc.width*.07,doc.width*.09,doc.width*.10,
-                                  doc.width*.08,doc.width*.09,doc.width*.10]
-            add_table("Teacher comparisons and within-subject ranking",
-                      comparative_headers, comparative_values, comparative_widths)
+            if section != "teacher":
+                comparative_headers = ["Subject", "Rank", "Teacher", "Class", "Stream", "Learners",
+                                       "Mean %", "School mean %", "Gap (pp)", "Highest %", "Lowest %"]
+                comparative_values = [[
+                    item["subject"], comparative_rank.get(id(item), "—"), item.get("teacher",""),
+                    item["class"], item["stream"], item["learners"], "%.2f%%"%item["mean"],
+                    "%.2f%%"%item["benchmark"], "%+.2f"%item["gap"], "%.2f%%"%item["high"],
+                    "%.2f%%"%item["low"]
+                ] for item in report_rows]
+                comparative_widths = [doc.width*.12,doc.width*.05,doc.width*.12,doc.width*.09,
+                                      doc.width*.09,doc.width*.07,doc.width*.09,doc.width*.10,
+                                      doc.width*.08,doc.width*.09,doc.width*.10]
+                add_table("Teacher comparisons and within-subject ranking",
+                          comparative_headers, comparative_values, comparative_widths)
         story.append(Spacer(1, 2*mm))
         story.append(Paragraph(
             "Interpretation: means describe recorded learner outcomes within the selected scope. "
