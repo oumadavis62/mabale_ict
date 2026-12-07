@@ -21027,14 +21027,14 @@ def _msa_workspace_page(request, section):
             class_select="".join("<option value='%s'>%s · %s</option>"%(int(c["id"]),escape(str(c["name"] or "")),escape(str(c["stream"] or "No stream"))) for c in class_rows)
             subject_select="".join("<option value='%s'>%s</option>"%(int(s["id"]),escape(str(s["name"] or ""))) for s in subject_rows)
             teacher_select="".join("<option value='%s'>%s</option>"%(int(t["id"]),escape(str(t["name"] or ""))) for t in teachers)
-            override_form="""<details class='msa-override-panel'><summary>Correct teacher attribution for an examination</summary>
+            override_form="""<section class='msa-override-panel'><h3>Correct teacher attribution for an examination</h3>
               <p>Use this only when the archived allocation is unavailable or incorrect. It changes this analysis attribution only; it does not edit teaching allocations or marks.</p>
               <form method="post" action="/app/academics/analysis/workspace/teacher-override">
                 <label>Examination<select name="exam_id" required>%s</select></label>
                 <label>Class<select name="class_id" required>%s</select></label>
                 <label>Subject<select name="subject_id" required>%s</select></label>
                 <label>Teacher<select name="teacher_id" required>%s</select></label>
-                <button type="submit">Save analysis override</button></form></details>"""%(exam_select,class_select,subject_select,teacher_select)
+                <button type="submit">Save analysis override</button></form></section>"""%(exam_select,class_select,subject_select,teacher_select)
         title=allowed[section]
         attribution_note = (
             "<p class='msa-workspace-note'>Teacher results use saved historical allocations where available. Any correction here affects analysis attribution only.</p>"
