@@ -21648,18 +21648,45 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 assessed_count, len(cohort), ("%.2f%%" % mean_value) if mean_value is not None else "—"
             ]
             if section == "teacher":
-                # Teacher-specific details remain in the performance register;
-                # keep the grade distribution table strictly about class,
-                # stream, subject and grade counts.
-                pass
+                subject_name = subjects.get(subject_id, "Unknown subject")
+                group_items = teacher_group_lookup.get((group_key[0], group_key[1], subject_name), [])
+                teacher_names = sorted({str(item.get("teacher") or "Unassigned") for item in group_items},
+                                       key=str.casefold)
+                aggregates = [teacher_subject_lookup[(name, subject_name)] for name in teacher_names
+                              if (name, subject_name) in teacher_subject_lookup]
+                total_learners = sum(item["learners"] for item in aggregates)
+                weighted_total = sum(item["weighted_total"] for item in aggregates)
+                weighted_mean = weighted_total / total_learners if total_learners else None
+                benchmark = (sum(item["benchmark"] * item["learners"] for item in aggregates) / total_learners
+                             if total_learners else None)
+                gap = weighted_mean - benchmark if weighted_mean is not None and benchmark is not None else None
+                if gap is None: signal = "No benchmark"
+                elif gap >= 5: signal = "Strongly above"
+                elif gap > 2: signal = "Above"
+                elif gap >= -2: signal = "Near benchmark"
+                elif gap > -5: signal = "Below"
+                else: signal = "Priority support"
+                highest = max((float(item.get("high") or 0) for item in group_items), default=None)
+                lowest = min((float(item.get("low") or 0) for item in group_items), default=None)
+                # Teacher and Groups Assessed are intentionally omitted; retain
+                # the useful benchmark and range indicators.
+                base_row += [
+                    ("%.2f%%" % weighted_mean) if weighted_mean is not None else "—",
+                    ("%.2f%%" % benchmark) if benchmark is not None else "—",
+                    ("%+.2f pp" % gap) if gap is not None else "—", signal,
+                    ("%.2f%%" % highest) if highest is not None else "—",
+                    ("%.2f%%" % lowest) if lowest is not None else "—"
+                ]
             grade_distribution_rows.append(base_row)
         grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + ["Assessed", "Entries", "Mean %"]
         if section == "teacher":
-            grade_distribution_widths = (
-                [doc.width*.11, doc.width*.09, doc.width*.15]
-                + [doc.width*.48/max(1, len(grade_columns)) for _ in grade_columns]
-                + [doc.width*.06, doc.width*.06, doc.width*.05]
-            )
+            grade_distribution_headers += ["Weighted mean", "School mean", "Gap", "Signal", "Highest %", "Lowest %"]
+            fixed = [doc.width*.11, doc.width*.09, doc.width*.15]
+            grade_w = doc.width*.30/max(1, len(grade_columns))
+            core = [doc.width*.045, doc.width*.045, doc.width*.035]
+            teacher_metrics = [doc.width*.055, doc.width*.055, doc.width*.045,
+                               doc.width*.075, doc.width*.045, doc.width*.045]
+            grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + core + teacher_metrics
         else:
             grade_distribution_widths = ([doc.width*.11, doc.width*.09, doc.width*.15]
                 + [doc.width*.48/max(1, len(grade_columns)) for _ in grade_columns]
