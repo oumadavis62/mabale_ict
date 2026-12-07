@@ -20801,7 +20801,7 @@ def _msa_workspace_page(request, section):
         exam_picker_label="Examinations (%d selected)" % len(exam_ids)
         active_filter_count=sum(bool(value) for value in (class_filter,stream_filter,teacher_filter,subject_filter))
         filters="""<details class="msa-workspace-filter-popover">
-          <summary><span>Refine analysis</span><strong>%s examinations</strong></summary>
+          <summary><span>Refine analysis</span><strong>%s exams · %s filters</strong></summary>
           <form class="msa-workspace-filters" method="get">
             <div class="msa-workspace-filter-top"><div><span class="msa-section-kicker">ANALYSIS SCOPE</span><h2>Choose what to analyse</h2><p>Filters apply to the tables, charts and exports on this page.</p></div>
             <button class="msa-workspace-apply" type="submit">Apply filters</button></div>
@@ -20813,7 +20813,7 @@ def _msa_workspace_page(request, section):
               <label>Subject<select name="subject_id">%s</select></label>
             </div>
           </form>
-        </details>"""%(len(exam_ids),exam_picker_label.replace("Examinations (","").replace(" selected)",""),exam_options,class_options,stream_options,teacher_options,subject_options)
+        </details>"""%(len(exam_ids),active_filter_count,exam_picker_label.replace("Examinations (","").replace(" selected)",""),exam_options,class_options,stream_options,teacher_options,subject_options)
         subject_names={int(x["id"]):str(x["name"] or "") for x in subject_rows}
         class_names={int(x["id"]):str(x["name"] or "") for x in class_rows}
         grouped={}
@@ -21135,7 +21135,7 @@ def _msa_workspace_page(request, section):
         @media(max-width:1100px){.msa-workspace-page .msa-workspace-filter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
         @media(max-width:760px){.msa-workspace-page .msa-workspace-hero{align-items:flex-start;flex-direction:column;padding:18px}.msa-workspace-page .msa-hero-actions{justify-content:flex-start}.msa-workspace-page .msa-workspace-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.msa-workspace-page .msa-override-panel form{grid-template-columns:repeat(2,minmax(0,1fr))}}
         @media(max-width:520px){.msa-workspace-page .msa-workspace-nav{flex-wrap:nowrap;overflow-x:auto}.msa-workspace-page .msa-workspace-filter-grid,.msa-workspace-page .msa-override-panel form{grid-template-columns:1fr}.msa-workspace-page .msa-workspace-filter-top{align-items:flex-start;flex-direction:column}.msa-workspace-page .msa-workspace-apply{width:100%}.msa-workspace-page .msa-workspace-filter-popover{justify-content:stretch}.msa-workspace-page .msa-workspace-filter-popover>summary{width:100%;justify-content:space-between}.msa-workspace-page .msa-workspace-filters{position:fixed;top:50%;left:12px;right:12px;transform:translateY(-50%);width:auto;max-height:82vh;padding:14px}.msa-workspace-page .msa-workspace-results{padding:14px 12px}.msa-workspace-page .msa-analysis-fold>summary{align-items:flex-start;flex-wrap:wrap}.msa-workspace-page .msa-analysis-fold>summary span{width:100%;text-align:left}.msa-workspace-page .msa-table-wrap{max-height:360px}}
-        @media print{.msa-workspace-page .msa-workspace-nav,.msa-workspace-page .msa-workspace-filters,.msa-workspace-page .msa-hero-actions,.msa-workspace-page .msa-override-panel{display:none!important}.msa-workspace-page{max-width:none!important}.msa-workspace-page .msa-workspace-hero,.msa-workspace-page .msa-workspace-results,.msa-workspace-page .msa-analysis-fold{box-shadow:none!important;break-inside:avoid}.msa-workspace-page .msa-table-wrap{max-height:none;overflow:visible}.msa-workspace-page .msa-analysis-fold:not([open]){display:block}.msa-workspace-page .msa-analysis-fold>summary{display:none}}        
+        @media print{.msa-workspace-page .msa-workspace-nav,.msa-workspace-page .msa-workspace-filters,.msa-workspace-page .msa-hero-actions,.msa-workspace-page .msa-override-panel{display:none!important}.msa-workspace-page{max-width:none!important}.msa-workspace-page .msa-workspace-hero,.msa-workspace-page .msa-workspace-results,.msa-workspace-page .msa-analysis-fold{box-shadow:none!important;break-inside:avoid}.msa-workspace-page .msa-table-wrap{max-height:none;overflow:visible}.msa-workspace-page .msa-analysis-fold:not([open]){display:block}.msa-workspace-page .msa-analysis-fold:not([open])>*:not(summary){display:block!important}.msa-workspace-page .msa-analysis-fold>summary{display:none}}        
         /* Match the system's established soft green gradient page theme. */
         .msa-workspace-page{--msa-ink:#214b32;--msa-muted:#64796a;--msa-line:#dce8df;--msa-accent:#176b3d;color:var(--msa-ink)!important}
         .msa-workspace-page .msa-workspace-hero{background:linear-gradient(120deg,#e5f2e8,#f8fbf8 62%,#d9eddf)!important;border:1px solid #d4e5d8!important;box-shadow:0 5px 18px rgba(37,75,50,.06)!important;color:#214b32!important}
