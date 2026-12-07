@@ -21475,10 +21475,13 @@ def class_marksheet_analysis(
         )
         heatmap_subject_ids=sorted(view_data["subjects"],key=lambda value:str(view_data["subjects"][value]).casefold())
         heatmap_groups={}
-        for (learner_id,subject_id),result in view_data["aggregated"].items():
-            info=view_data["students"].get(learner_id,{})
-            group_key=(str(info.get("class_name") or "Unassigned"),str(info.get("stream") or "No stream"))
-            heatmap_groups.setdefault(group_key,{}).setdefault(subject_id,[]).append(float(result.get("percentage") or 0))
+        group_learner_subjects={}
+        for mark_row in view_rows:
+            group_key=(str(mark_row.get("class_name") or "Unassigned"),str(mark_row.get("stream") or "No stream"))
+            subject_id=int(mark_row["subject_id"]);learner_id=int(mark_row["student_id"])
+            score=float(mark_row.get("percentage") or 0)
+            heatmap_groups.setdefault(group_key,{}).setdefault(subject_id,[]).append(score)
+            group_learner_subjects.setdefault(group_key,{}).setdefault(learner_id,{}).setdefault(subject_id,[]).append(score)
         heatmap_head="<tr><th>Class / stream</th>"+ "".join("<th>%s</th>"%escape(str(view_data["subjects"].get(subject_id,"Subject"))) for subject_id in heatmap_subject_ids)+"</tr>"
         heatmap_body=[]
         for group_key,subject_values in sorted(heatmap_groups.items(),key=lambda item:(item[0][0].casefold(),item[0][1].casefold())):
@@ -21495,7 +21498,7 @@ def class_marksheet_analysis(
                 escape(group_key[0]),escape(group_key[1]),"".join(cells)))
         heatmap_html=(
             "<section class='msa-heatmap-panel'><div class='msa-heatmap-heading'><div><h3>Class and stream subject heatmap</h3>"
-            "<p>Each cell is the average learner percentage for that subject within the class and stream.</p></div>"
+            "<p>Each cell is the mean of recorded learner-subject marks in that historical class and stream across the selected examinations.</p></div>"
             "<div class='msa-heatmap-legend'><span class='msa-heat-strong'>75–100</span><span class='msa-heat-good'>60–74</span>"
             "<span class='msa-heat-mid'>50–59</span><span class='msa-heat-low'>40–49</span><span class='msa-heat-critical'>0–39</span></div></div>"
             "<div class='msa-heatmap-scroll'><table class='msa-heatmap'><thead>%s</thead><tbody>%s</tbody></table></div></section>"
@@ -21531,14 +21534,13 @@ def class_marksheet_analysis(
              for subject_id,values in sorted(subject_score_distributions.items(),key=lambda item:str(view_data["subjects"].get(item[0],"")).casefold())],
             "The box shows the middle 50% of learners; the centre line is the median and whiskers show the observed range"
         )
-        group_learner_subjects={}
-        for (learner_id,subject_id),result in view_data["aggregated"].items():
-            info=view_data["students"].get(learner_id,{})
-            group_key=(str(info.get("class_name") or "Unassigned"),str(info.get("stream") or "No stream"))
-            group_learner_subjects.setdefault(group_key,{}).setdefault(learner_id,{})[subject_id]=float(result.get("percentage") or 0)
         class_diagnostic_rows=[]
         for group_key,learners in sorted(group_learner_subjects.items(),key=lambda item:(item[0][0].casefold(),item[0][1].casefold())):
-            learner_means=[sum(subjects_for_learner.values())/len(subjects_for_learner) for subjects_for_learner in learners.values() if subjects_for_learner]
+            learner_means=[]
+            for subject_scores in learners.values():
+                subject_means_for_learner=[sum(values)/len(values) for values in subject_scores.values() if values]
+                if subject_means_for_learner:
+                    learner_means.append(sum(subject_means_for_learner)/len(subject_means_for_learner))
             subject_means={subject_id:sum(values)/len(values) for subject_id,values in heatmap_groups.get(group_key,{}).items() if values}
             strongest=max(subject_means,key=subject_means.get) if subject_means else None
             weakest=min(subject_means,key=subject_means.get) if subject_means else None
@@ -21552,6 +21554,68 @@ def class_marksheet_analysis(
         class_diagnostic_table=_msa_html_table(
             ["Class","Stream","Learners","Mean learner average","Strongest subject","Priority subject","Subject gap (pp)"],
             class_diagnostic_rows,"No class/stream learner groups are available."
+        )
+        class_summary=[]
+        for group_key,learners in sorted(group_learner_subjects.items(),key=lambda item:(item[0][0].casefold(),item[0][1].casefold())):
+            learner_means=[]
+            for subject_scores in learners.values():
+                subject_means_for_learner=[sum(values)/len(values) for values in subject_scores.values() if values]
+                if subject_means_for_learner:
+                    learner_means.append(sum(subject_means_for_learner)/len(subject_means_for_learner))
+            group_label=group_key[0]+(" · "+group_key[1] if group_key[1]!="No stream" else "")
+            class_summary.append([group_label,"%.2f%%"%(sum(learner_means)/len(learner_means)) if learner_means else "—",len(learner_means)])
+        class_table=_msa_html_table(["Class / stream","Mean learner average","Learners assessed"],class_summary)
+        # Rebuild class rankings from the historical class/stream recorded on each mark row.
+        all_group_learner_subjects={}
+        for mark_row in all_rows:
+            group_key=(str(mark_row.get("class_name") or "Unassigned"),str(mark_row.get("stream") or "No stream"))
+            all_group_learner_subjects.setdefault(group_key,{}).setdefault(int(mark_row["student_id"]),{}).setdefault(int(mark_row["subject_id"]),[]).append(float(mark_row.get("percentage") or 0))
+        group_subject_sets=[set(subjects_for_group.keys()) for subjects_for_group in all_group_learner_subjects.values()]
+        historical_common_subjects=set.intersection(*group_subject_sets) if group_subject_sets else set()
+        historical_ranking=[]
+        if historical_common_subjects:
+            provisional=[]
+            for group_key,learners in all_group_learner_subjects.items():
+                learner_means=[];learner_points=[]
+                subject_values={subject_id:[] for subject_id in historical_common_subjects}
+                for learner_subjects in learners.values():
+                    learner_scores=[]
+                    point_values=[]
+                    for subject_id in historical_common_subjects:
+                        values=learner_subjects.get(subject_id,[])
+                        if not values: continue
+                        score=sum(values)/len(values)
+                        learner_scores.append(score);subject_values[subject_id].append(score)
+                        _,points,_=_subject_grade_details(cur,sid,subject_id,score,ranking_data["grading_rules"],100)
+                        try: point_values.append(float(points or 0))
+                        except (TypeError,ValueError): pass
+                    if learner_scores:
+                        learner_means.append(sum(learner_scores)/len(learner_scores))
+                    if point_values:
+                        learner_points.append(sum(point_values)/len(point_values))
+                if learner_means:
+                    subject_means={subject_id:sum(values)/len(values) for subject_id,values in subject_values.items() if values}
+                    group_label=group_key[0]+(" · "+group_key[1] if group_key[1]!="No stream" else "")
+                    provisional.append({"class_name":group_label,"mean":sum(learner_means)/len(learner_means),
+                        "average_points":sum(learner_points)/len(learner_points) if learner_points else 0.0,
+                        "students":len(learner_means),"subject_means":subject_means,
+                        "subject_ids":sorted(subject_means)})
+            provisional.sort(key=lambda item:(-item["mean"],item["class_name"].casefold()))
+            previous_mean=None;rank=0
+            for index,item in enumerate(provisional,1):
+                if previous_mean is None or abs(item["mean"]-previous_mean)>0.000001: rank=index
+                item["rank"]=rank;historical_ranking.append(item);previous_mean=item["mean"]
+        ranking=historical_ranking
+        ranking_rows=[]
+        for item in ranking:
+            ranking_rows.append([
+                item["rank"],item["class_name"],"%.2f%%"%item["mean"],
+                "%.2f"%item["average_points"],item["students"],
+                "; ".join("%s %.1f%%"%(view_data["subjects"].get(subject_id,str(subject_id)),item["subject_means"].get(subject_id,0)) for subject_id in item["subject_ids"])
+            ])
+        ranking_table=_msa_html_table(
+            ["Rank","Class","Overall mean","Average grade points","Students assessed","Subject means (open detail)"],
+            ranking_rows,"No eligible class results are available for the selected examinations or no common subjects exist."
         )
         # Actionable subject insights replace the old examination-trends view.
         # Only subjects with recorded results contribute to subject means.
