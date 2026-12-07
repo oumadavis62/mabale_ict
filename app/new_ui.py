@@ -21537,7 +21537,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     x = x0+slot*index+(slot-bar_w)/2
                     bar_h = plot_h*max(0,min(ceiling,value))/ceiling
                     drawing.add(Rect(x,y0,bar_w,bar_h,fillColor=green,strokeColor=green))
-                    value_label = ("%.1f" % value).rstrip("0").rstrip(".")
+                    value_label = str(int(round(value))) if abs(value-round(value)) < 0.05 else ("%.1f" % value)
                     drawing.add(String(x+bar_w/2, min(height-24, y0+bar_h+4), value_label,
                                        fontName="Helvetica-Bold", fontSize=5.8,
                                        fillColor=ink, textAnchor="middle"))
