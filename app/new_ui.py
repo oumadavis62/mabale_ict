@@ -5114,7 +5114,7 @@ def _ensure_teacher_assignment_history_tables(cur):
             if column.lower() in existing_columns:
                 continue
             cur.execute(
-                "ALTER TABLE %s ADD COLUMN %s %s"
+                "ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s %s"
                 % (table, column, definition)
             )
             existing_columns.add(column.lower())
