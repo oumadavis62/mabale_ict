@@ -21344,12 +21344,27 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
     con = _db()
     try:
         cur = con.cursor()
-        exams = cur.execute(
-            "SELECT id,name,year,term FROM exams WHERE school_id=? ORDER BY id DESC", (sid,)
-        ).fetchall()
-        exam_ids = _msa_exam_ids(request, [int(item["id"]) for item in exams])
-        rows, teacher_names, _overrides = _msa_workspace_rows(cur, sid, exam_ids)
-        all_attributed_rows = list(rows)
+        # An all-teachers packet recursively renders one report per teacher.
+        # Reuse the same school-wide workspace snapshot across those internal
+        # renders instead of repeating the expensive marks/attribution queries.
+        shared_workspace = getattr(request.state, "_msa_teacher_pdf_workspace", None)
+        if shared_workspace is None:
+            exams = cur.execute(
+                "SELECT id,name,year,term FROM exams WHERE school_id=? ORDER BY id DESC", (sid,)
+            ).fetchall()
+            exam_ids = _msa_exam_ids(request, [int(item["id"]) for item in exams])
+            rows, teacher_names, _overrides = _msa_workspace_rows(cur, sid, exam_ids)
+            shared_workspace = {
+                "exams": exams, "exam_ids": exam_ids, "rows": rows,
+                "teacher_names": teacher_names, "overrides": _overrides,
+            }
+            request.state._msa_teacher_pdf_workspace = shared_workspace
+        exams = shared_workspace["exams"]
+        exam_ids = shared_workspace["exam_ids"]
+        rows = shared_workspace["rows"]
+        teacher_names = shared_workspace["teacher_names"]
+        _overrides = shared_workspace["overrides"]
+        all_attributed_rows = rows
         class_filter = str(request.query_params.get("class_id") or "")
         stream_filter = str(request.query_params.get("stream") or "")
         teacher_filter = str(request.query_params.get("teacher_id") or "")
