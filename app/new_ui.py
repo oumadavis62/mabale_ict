@@ -12555,7 +12555,7 @@ def teacher_allocations_page(request: Request, history_year: str = "", history_c
                  AND LOWER(TRIM(COALESCE(t.role,''))) IN
                      ('teacher','class teacher','deputy teacher','head of department','head teacher','principal')
                  AND EXISTS (
-                     SELECT 1 FROM teacher_subjects ts
+                     SELECT 1 FROM teacher_allocations ts
                      WHERE ts.teacher_id=t.id AND ts.school_id=t.school_id
                  )
                ORDER BY t.name""",(sid,)
@@ -12956,7 +12956,17 @@ def teacher_allocations_edit_page(request: Request, allocation_id:int):
         return HTMLResponse("You do not have permission to manage teacher allocations.",403)
     con=_db();cur=con.cursor();_ensure_teacher_allocations_table(cur)
     allocation=cur.execute("SELECT id,teacher_id,class_id,subject_id FROM teacher_allocations WHERE id=? AND school_id=?",(allocation_id,sid)).fetchone()
-    teachers=cur.execute("SELECT id,name FROM teachers WHERE school_id=? ORDER BY name",(sid,)).fetchall()
+    teachers=cur.execute(
+            """SELECT DISTINCT t.id,t.name FROM teachers t
+               WHERE t.school_id=?
+                 AND LOWER(TRIM(COALESCE(t.role,''))) IN
+                     ('teacher','class teacher','deputy teacher','head of department','head teacher','principal')
+                 AND EXISTS (
+                     SELECT 1 FROM teacher_allocations ta
+                     WHERE ta.teacher_id=t.id AND ta.school_id=t.school_id
+                 )
+               ORDER BY t.name""",(sid,)
+        ).fetchall()
     classes=cur.execute("SELECT id,name,stream FROM classes WHERE school_id=? ORDER BY name,stream",(sid,)).fetchall()
     subjects=cur.execute("SELECT id,name FROM subjects WHERE school_id=? ORDER BY name",(sid,)).fetchall()
     con.close()
@@ -21257,7 +21267,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                      AND LOWER(TRIM(COALESCE(t.role,''))) IN
                          ('teacher','class teacher','deputy teacher','head of department','head teacher','principal')
                      AND EXISTS (
-                         SELECT 1 FROM teacher_subjects ts
+                         SELECT 1 FROM teacher_allocations ts
                          WHERE ts.teacher_id=t.id AND ts.school_id=t.school_id
                      )
                    ORDER BY t.id""",(sid,)
