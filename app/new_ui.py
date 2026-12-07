@@ -21638,32 +21638,6 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         ]], colWidths=[doc.width/2])
         story.append(grade_chart_row)
 
-        teacher_profiles = {}
-        for teacher in cur.execute(
-            "SELECT id,name,email,phone,role FROM teachers WHERE school_id=? ORDER BY name", (sid,)
-        ).fetchall():
-            teacher_profiles[int(teacher["id"])] = {
-                "name": str(teacher["name"] or "Unassigned"),
-                "email": str(teacher["email"] or "Not recorded"),
-                "phone": str(teacher["phone"] or "Not recorded"),
-                "role": str(teacher["role"] or "Teacher")
-            }
-        teachers_in_report = sorted(
-            {int(item.get("teacher_id") or 0) for item in rows if int(item.get("teacher_id") or 0)},
-            key=lambda teacher_id: teacher_names.get(teacher_id, "").casefold()
-        )
-        if section in ("teacher", "comparative"):
-            profile_rows = []
-            for teacher_id in teachers_in_report:
-                profile = teacher_profiles.get(teacher_id, {})
-                profile_rows.append([
-                    teacher_names.get(teacher_id, profile.get("name", "Unassigned")),
-                    profile.get("role", "Teacher"), profile.get("email", "Not recorded"),
-                    profile.get("phone", "Not recorded")
-                ])
-            add_table("Teacher identity and contact details in this report",
-                      ["Teacher", "Role", "Email", "Phone"], profile_rows)
-
         if section == "teacher":
             columns = ["Teacher", "Subject", "Class", "Stream", "Learners", "Mean %", "School mean %", "Gap (pp)", "Highest %", "Lowest %"]
             values = [[item.get("teacher",""), item["subject"], item["class"], item["stream"], item["learners"],
@@ -21672,6 +21646,55 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             table_widths = [doc.width*.13,doc.width*.13,doc.width*.10,doc.width*.10,doc.width*.07,
                             doc.width*.09,doc.width*.10,doc.width*.08,doc.width*.10,doc.width*.10]
             add_table("Teacher and subject performance register", columns, values, table_widths)
+
+            # Consolidate the class/stream rows into one teacher-subject view.
+            # Learner-weighted means avoid giving a small class the same weight
+            # as a much larger class when showing the overall subject signal.
+            teacher_subject_summary = {}
+            for item in report_rows:
+                key = (str(item.get("teacher") or "Unassigned"), str(item.get("subject") or "Unknown subject"))
+                aggregate = teacher_subject_summary.setdefault(key, {
+                    "learners": 0, "weighted_total": 0.0, "groups": set(),
+                    "benchmark": float(item.get("benchmark") or 0.0)
+                })
+                learner_count = max(0, int(item.get("learners") or 0))
+                aggregate["learners"] += learner_count
+                aggregate["weighted_total"] += float(item.get("mean") or 0.0) * learner_count
+                aggregate["groups"].add((str(item.get("class") or ""), str(item.get("stream") or "")))
+
+            teacher_subject_rows = []
+            for (teacher_name, subject_name), aggregate in teacher_subject_summary.items():
+                learner_count = aggregate["learners"]
+                weighted_mean = aggregate["weighted_total"] / learner_count if learner_count else 0.0
+                benchmark = aggregate["benchmark"]
+                gap = weighted_mean - benchmark
+                if gap >= 5:
+                    signal = "Strongly above benchmark"
+                elif gap > 2:
+                    signal = "Above benchmark"
+                elif gap >= -2:
+                    signal = "Near benchmark"
+                elif gap > -5:
+                    signal = "Below benchmark"
+                else:
+                    signal = "Priority support"
+                teacher_subject_rows.append([
+                    teacher_name, subject_name, learner_count, len(aggregate["groups"]),
+                    "%.2f%%" % weighted_mean, "%.2f%%" % benchmark,
+                    "%+.2f pp" % gap, signal
+                ])
+            teacher_subject_rows.sort(
+                key=lambda row: (row[7] == "Priority support", -float(row[6].replace(" pp", "").replace("+", "")),
+                                 str(row[1]).casefold(), str(row[0]).casefold())
+            )
+            add_table(
+                "Teacher subject summary — learner-weighted benchmark signals",
+                ["Teacher", "Subject", "Learners", "Class/stream groups", "Weighted mean",
+                 "School mean", "Gap", "Performance signal"],
+                teacher_subject_rows,
+                [doc.width*.15, doc.width*.13, doc.width*.08, doc.width*.12,
+                 doc.width*.12, doc.width*.12, doc.width*.10, doc.width*.18]
+            )
         elif section == "stream":
             columns = ["Class", "Stream", "Subject", "Learners", "Mean %", "Class subject mean %", "Gap (pp)", "Highest %", "Lowest %"]
             values = [[item["class"],item["stream"],item["subject"],item["learners"],
