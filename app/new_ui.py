@@ -20715,6 +20715,46 @@ def _msa_svg_multi_line_chart(title, x_labels, series, subtitle=""):
     return "<section class='msa-chart-card'><div class='msa-chart-heading'><h3>%s</h3>%s</div>%s<div class='msa-chart-legend'>%s</div></section>"%(escape(str(title)),subtitle_html,svg,"".join(legend))
 
 
+def _msa_svg_stacked_bar_chart(title, labels, series, subtitle=""):
+    """Render a 100% stacked horizontal bar chart for configured grade shares."""
+    usable=[]
+    for label,values in (series or []):
+        cleaned=[]
+        for value in list(values or [])[:len(labels or [])]:
+            try: cleaned.append(max(0.0,float(value)))
+            except (TypeError,ValueError): cleaned.append(0.0)
+        usable.append((str(label),cleaned))
+    if not labels or not usable:
+        return "<section class='msa-chart-card'><h3>%s</h3><p class='msa-chart-empty'>No grade distribution is available for this selection.</p></section>"%escape(str(title))
+    palette=["#176b3d","#4d9a67","#8cba85","#d3d98a","#e9b85c","#d98b56","#c86b63","#9b6b9f","#6f8fb5","#789a9a","#9aa6a0"]
+    width=760;row_h=30;top=34;bottom=40;height=top+row_h*len(labels)+bottom
+    left=150;right=18;plot_w=width-left-right
+    parts=[]
+    for tick in (0,25,50,75,100):
+        x=left+plot_w*tick/100
+        parts.append("<line x1='%.1f' y1='%s' x2='%.1f' y2='%s' class='msa-chart-gridline'/>"%(x,top-8,x,height-bottom+2))
+        parts.append("<text x='%.1f' y='%s' text-anchor='middle' class='msa-chart-axis'>%s%%</text>"%(x,height-12,tick))
+    for index,label in enumerate(labels[:12]):
+        y=top+index*row_h
+        parts.append("<text x='%s' y='%.1f' text-anchor='end' class='msa-chart-label'>%s</text>"%(left-10,y+14,escape(str(label)[:22])))
+        total=sum(values[index] if index<len(values) else 0 for _,values in usable)
+        if total<=0: continue
+        x=left
+        for series_index,(grade,values) in enumerate(usable):
+            value=(values[index] if index<len(values) else 0)
+            bar_w=plot_w*value/100.0
+            if bar_w>0:
+                color=palette[series_index%len(palette)]
+                parts.append("<rect x='%.1f' y='%.1f' width='%.1f' height='17' rx='2' fill='%s'><title>%s · %s: %.1f%%</title></rect>"%(x,y+2,bar_w,color,escape(str(label)),escape(grade),value))
+                x+=bar_w
+    legend=[]
+    for index,(grade,_values) in enumerate(usable):
+        legend.append("<span><i style='background:%s'></i>%s</span>"%(palette[index%len(palette)],escape(grade)))
+    subtitle_html=("<p>%s</p>"%escape(str(subtitle))) if subtitle else ""
+    svg="<svg class='msa-chart-svg' viewBox='0 0 %s %s' role='img' aria-label='%s'>%s</svg>"%(width,height,escape(str(title)),"".join(parts))
+    return "<section class='msa-chart-card'><div class='msa-chart-heading'><h3>%s</h3>%s</div>%s<div class='msa-chart-legend'>%s</div></section>"%(escape(str(title)),subtitle_html,svg,"".join(legend))
+
+
 def _msa_workspace_page(request, section):
     sid=_school_session(request)
     if not sid: return RedirectResponse("/",status_code=303)
@@ -20869,6 +20909,13 @@ def _msa_workspace_page(request, section):
                     workspace_grade_order.append(label)
         grade_headers,grade_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,scoped,workspace_grading_rules,len(exam_ids))
         grade_total=sum(int(row[-4] or 0) for row in grade_rows)
+        grade_share_columns=grade_percent_headers[1:-4]
+        workspace_grade_chart=_msa_svg_stacked_bar_chart(
+            "Grade distribution by subject",[str(row[0]) for row in grade_percent_rows],
+            [(grade,[float(str(row[index+1]).replace("%","") or 0) for row in grade_percent_rows])
+             for index,grade in enumerate(grade_share_columns)],
+            "Each subject uses its own configured grading bands; shares are among assessed learners"
+        )
         grade_distribution_html=(
             "<section class='msa-grade-distribution'><div class='msa-grade-heading'>"
             "<div><span class='msa-section-kicker'>GRADE PROFILE</span>"
@@ -20956,6 +21003,7 @@ def _msa_workspace_page(request, section):
             +_msa_svg_chart("Examination performance trend",chart_exam_labels,chart_exam_values,"line","Mean recorded mark for each selected examination")
             +_msa_svg_chart("Assessment coverage by subject",chart_coverage_labels,chart_coverage_values,"bar","Percentage of the historical cohort with recorded subject results")
             +workspace_subject_trend_chart
+            +workspace_grade_chart
             +"</div>"
         )
         export_query="&".join("%s=%s"%(key,quote(str(value),safe="")) for key,value in [
@@ -21359,6 +21407,13 @@ def class_marksheet_analysis(
             class_summary.append([name, "%.2f%%" % (sum(vals) / len(vals) if vals else 0), len(vals)])
         subject_table = _msa_html_table(["Subject", "Students sat", "Mean %", "Highest %", "Lowest %"], subject_rows)
         grade_headers,grade_coverage_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,view_rows,view_data["grading_rules"],len(selected_exam_ids))
+        grade_share_columns=grade_percent_headers[1:-4]
+        whole_grade_chart=_msa_svg_stacked_bar_chart(
+            "Grade distribution by subject",[str(row[0]) for row in grade_percent_rows],
+            [(grade,[float(str(row[index+1]).replace("%","") or 0) for row in grade_percent_rows])
+             for index,grade in enumerate(grade_share_columns)],
+            "Grade shares use each subject's configured grading bands and are calculated among assessed learners"
+        )
         grade_table=(
             "<h3>Grade distribution and assessment coverage by subject</h3>"
             +_msa_html_table(grade_headers,grade_coverage_rows,"No subject cohorts or recorded results are available.")
@@ -21427,10 +21482,20 @@ def class_marksheet_analysis(
         )
         heatmap_subject_ids=sorted(view_data["subjects"],key=lambda value:str(view_data["subjects"][value]).casefold())
         heatmap_groups={}
-        for (learner_id,subject_id),result in view_data["aggregated"].items():
-            info=view_data["students"].get(learner_id,{})
-            group_key=(str(info.get("class_name") or "Unassigned"),str(info.get("stream") or "No stream"))
-            heatmap_groups.setdefault(group_key,{}).setdefault(subject_id,[]).append(float(result.get("percentage") or 0))
+        group_learner_subjects={}
+        group_exam_ids={}
+        for mark_row in view_rows:
+            group_key=(str(mark_row.get("class_name") or "Unassigned"),str(mark_row.get("stream") or "No stream"))
+            subject_id=int(mark_row["subject_id"]);learner_id=int(mark_row["student_id"])
+            score=float(mark_row.get("percentage") or 0)
+            group_exam_ids.setdefault(group_key,set()).add(int(mark_row["exam_id"]))
+            group_learner_subjects.setdefault(group_key,{}).setdefault(learner_id,{}).setdefault(subject_id,[]).append(score)
+        for group_key,learners in group_learner_subjects.items():
+            denominator=max(1,len(group_exam_ids.get(group_key,set())))
+            heatmap_groups[group_key]={}
+            for subject_scores in learners.values():
+                for subject_id,scores in subject_scores.items():
+                    heatmap_groups[group_key].setdefault(subject_id,[]).append(sum(scores)/denominator)
         heatmap_head="<tr><th>Class / stream</th>"+ "".join("<th>%s</th>"%escape(str(view_data["subjects"].get(subject_id,"Subject"))) for subject_id in heatmap_subject_ids)+"</tr>"
         heatmap_body=[]
         for group_key,subject_values in sorted(heatmap_groups.items(),key=lambda item:(item[0][0].casefold(),item[0][1].casefold())):
@@ -21447,7 +21512,7 @@ def class_marksheet_analysis(
                 escape(group_key[0]),escape(group_key[1]),"".join(cells)))
         heatmap_html=(
             "<section class='msa-heatmap-panel'><div class='msa-heatmap-heading'><div><h3>Class and stream subject heatmap</h3>"
-            "<p>Each cell is the average learner percentage for that subject within the class and stream.</p></div>"
+            "<p>Each cell is the mean of recorded learner-subject marks in that historical class and stream across the selected examinations.</p></div>"
             "<div class='msa-heatmap-legend'><span class='msa-heat-strong'>75–100</span><span class='msa-heat-good'>60–74</span>"
             "<span class='msa-heat-mid'>50–59</span><span class='msa-heat-low'>40–49</span><span class='msa-heat-critical'>0–39</span></div></div>"
             "<div class='msa-heatmap-scroll'><table class='msa-heatmap'><thead>%s</thead><tbody>%s</tbody></table></div></section>"
@@ -21483,14 +21548,14 @@ def class_marksheet_analysis(
              for subject_id,values in sorted(subject_score_distributions.items(),key=lambda item:str(view_data["subjects"].get(item[0],"")).casefold())],
             "The box shows the middle 50% of learners; the centre line is the median and whiskers show the observed range"
         )
-        group_learner_subjects={}
-        for (learner_id,subject_id),result in view_data["aggregated"].items():
-            info=view_data["students"].get(learner_id,{})
-            group_key=(str(info.get("class_name") or "Unassigned"),str(info.get("stream") or "No stream"))
-            group_learner_subjects.setdefault(group_key,{}).setdefault(learner_id,{})[subject_id]=float(result.get("percentage") or 0)
         class_diagnostic_rows=[]
         for group_key,learners in sorted(group_learner_subjects.items(),key=lambda item:(item[0][0].casefold(),item[0][1].casefold())):
-            learner_means=[sum(subjects_for_learner.values())/len(subjects_for_learner) for subjects_for_learner in learners.values() if subjects_for_learner]
+            learner_means=[]
+            for subject_scores in learners.values():
+                denominator=max(1,len(group_exam_ids.get(group_key,set())))
+                subject_means_for_learner=[sum(values)/denominator for values in subject_scores.values() if values]
+                if subject_means_for_learner:
+                    learner_means.append(sum(subject_means_for_learner)/len(subject_means_for_learner))
             subject_means={subject_id:sum(values)/len(values) for subject_id,values in heatmap_groups.get(group_key,{}).items() if values}
             strongest=max(subject_means,key=subject_means.get) if subject_means else None
             weakest=min(subject_means,key=subject_means.get) if subject_means else None
@@ -21504,6 +21569,71 @@ def class_marksheet_analysis(
         class_diagnostic_table=_msa_html_table(
             ["Class","Stream","Learners","Mean learner average","Strongest subject","Priority subject","Subject gap (pp)"],
             class_diagnostic_rows,"No class/stream learner groups are available."
+        )
+        class_summary=[]
+        for group_key,learners in sorted(group_learner_subjects.items(),key=lambda item:(item[0][0].casefold(),item[0][1].casefold())):
+            learner_means=[]
+            for subject_scores in learners.values():
+                denominator=max(1,len(group_exam_ids.get(group_key,set())))
+                subject_means_for_learner=[sum(values)/denominator for values in subject_scores.values() if values]
+                if subject_means_for_learner:
+                    learner_means.append(sum(subject_means_for_learner)/len(subject_means_for_learner))
+            group_label=group_key[0]+(" · "+group_key[1] if group_key[1]!="No stream" else "")
+            class_summary.append([group_label,"%.2f%%"%(sum(learner_means)/len(learner_means)) if learner_means else "—",len(learner_means)])
+        class_table=_msa_html_table(["Class / stream","Mean learner average","Learners assessed"],class_summary)
+        # Rebuild class rankings from the historical class/stream recorded on each mark row.
+        all_group_learner_subjects={}
+        all_group_exam_ids={}
+        for mark_row in all_rows:
+            group_key=(str(mark_row.get("class_name") or "Unassigned"),str(mark_row.get("stream") or "No stream"))
+            all_group_exam_ids.setdefault(group_key,set()).add(int(mark_row["exam_id"]))
+            all_group_learner_subjects.setdefault(group_key,{}).setdefault(int(mark_row["student_id"]),{}).setdefault(int(mark_row["subject_id"]),[]).append(float(mark_row.get("percentage") or 0))
+        group_subject_sets=[set(subjects_for_group.keys()) for subjects_for_group in all_group_learner_subjects.values()]
+        historical_common_subjects=set.intersection(*group_subject_sets) if group_subject_sets else set()
+        historical_ranking=[]
+        if historical_common_subjects:
+            provisional=[]
+            for group_key,learners in all_group_learner_subjects.items():
+                learner_means=[];learner_points=[]
+                subject_values={subject_id:[] for subject_id in historical_common_subjects}
+                for learner_subjects in learners.values():
+                    learner_scores=[]
+                    point_values=[]
+                    for subject_id in historical_common_subjects:
+                        values=learner_subjects.get(subject_id,[])
+                        if not values: continue
+                        score=sum(values)/max(1,len(all_group_exam_ids.get(group_key,set())))
+                        learner_scores.append(score);subject_values[subject_id].append(score)
+                        _,points,_=_subject_grade_details(cur,sid,subject_id,score,ranking_data["grading_rules"],100)
+                        try: point_values.append(float(points or 0))
+                        except (TypeError,ValueError): pass
+                    if learner_scores:
+                        learner_means.append(sum(learner_scores)/len(learner_scores))
+                    if point_values:
+                        learner_points.append(sum(point_values)/len(point_values))
+                if learner_means:
+                    subject_means={subject_id:sum(values)/len(values) for subject_id,values in subject_values.items() if values}
+                    group_label=group_key[0]+(" · "+group_key[1] if group_key[1]!="No stream" else "")
+                    provisional.append({"class_name":group_label,"mean":sum(learner_means)/len(learner_means),
+                        "average_points":sum(learner_points)/len(learner_points) if learner_points else 0.0,
+                        "students":len(learner_means),"subject_means":subject_means,
+                        "subject_ids":sorted(subject_means)})
+            provisional.sort(key=lambda item:(-item["mean"],item["class_name"].casefold()))
+            previous_mean=None;rank=0
+            for index,item in enumerate(provisional,1):
+                if previous_mean is None or abs(item["mean"]-previous_mean)>0.000001: rank=index
+                item["rank"]=rank;historical_ranking.append(item);previous_mean=item["mean"]
+        ranking=historical_ranking
+        ranking_rows=[]
+        for item in ranking:
+            ranking_rows.append([
+                item["rank"],item["class_name"],"%.2f%%"%item["mean"],
+                "%.2f"%item["average_points"],item["students"],
+                "; ".join("%s %.1f%%"%(subjects.get(subject_id,str(subject_id)),item["subject_means"].get(subject_id,0)) for subject_id in item["subject_ids"])
+            ])
+        ranking_table=_msa_html_table(
+            ["Rank","Class","Overall mean","Average grade points","Students assessed","Subject means (open detail)"],
+            ranking_rows,"No eligible class results are available for the selected examinations or no common subjects exist."
         )
         # Actionable subject insights replace the old examination-trends view.
         # Only subjects with recorded results contribute to subject means.
@@ -21761,7 +21891,7 @@ def class_marksheet_analysis(
         )
         whole_school_charts=(
             "<div class='msa-chart-grid'>"+whole_subject_chart+whole_exam_chart+whole_coverage_chart
-            +class_chart+stream_chart+gender_chart+distribution_chart+ranking_chart+subject_boxplot+"</div>"
+            +class_chart+stream_chart+gender_chart+distribution_chart+ranking_chart+subject_boxplot+whole_grade_chart+"</div>"
         )
         def _msa_compact_section(title, html, opened=False):
             html = re.sub(r"<h2>.*?</h2>", "", html, count=1, flags=re.S)
@@ -22135,6 +22265,7 @@ def class_marksheet_analysis(
 .msa-chart-legend{display:flex;flex-wrap:wrap;gap:9px;margin-top:8px}
 .msa-chart-legend span{display:inline-flex;align-items:center;gap:5px;color:#607466;font-size:10px;font-weight:650}
 .msa-chart-legend i{display:inline-block;width:9px;height:9px;border-radius:50%}
+.msa-chart-legend{margin-bottom:2px}
 .msa-progress-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:12px 0}
 .msa-progress-summary>div{padding:12px;border:1px solid #dce8df;border-radius:9px;background:#f8fbf8}
 .msa-progress-summary small{display:block;color:#718176;font-size:10px;font-weight:700}
@@ -22981,6 +23112,46 @@ def class_marksheet_analysis_executive_pdf(
         pdf_table("Subject statistical profile",["Subject","Learners","Mean","Median","Std dev","Q1","Q3","Lowest","Highest"],diagnostic_rows)
         pdf_table("Grade distribution and assessment coverage by subject",grade_headers,grade_rows)
         pdf_table("Grade share within each subject",grade_percent_headers,grade_percent_rows)
+        def draw_stacked_grade_chart(labels,grade_series,width=doc.width,height=210):
+            drawing=Drawing(width,height)
+            palette=["#176b3d","#4d9a67","#8cba85","#d3d98a","#e9b85c","#d98b56","#c86b63","#9b6b9f","#6f8fb5","#789a9a","#9aa6a0"]
+            drawing.add(String(8,height-14,"Configured grade distribution by subject",fontName="Helvetica-Bold",
+                              fontSize=8,fillColor=colors.HexColor("#315342")))
+            left=125;right=12;top=30;bottom=30;plot_w=width-left-right
+            row_h=max(12,min(20,(height-top-bottom)/max(1,min(10,len(labels)))))
+            for tick in (0,25,50,75,100):
+                x=left+plot_w*tick/100
+                drawing.add(Line(x,top,x,height-bottom,strokeColor=colors.HexColor("#e2ebe3"),strokeWidth=.5))
+                drawing.add(String(x-5,10,str(tick),fontSize=5.5,fillColor=colors.HexColor("#617468")))
+            for row_index,label in enumerate(list(labels)[:10]):
+                y=height-top-(row_index+1)*row_h
+                drawing.add(String(left-8,y+row_h*.35,str(label)[:20],fontSize=5.5,
+                                   textAnchor="end",fillColor=colors.HexColor("#315342")))
+                x=left
+                for series_index,(grade,values) in enumerate(grade_series):
+                    value=values[row_index] if row_index<len(values) else 0
+                    bar_w=plot_w*max(0.0,min(100.0,float(value)))/100
+                    if bar_w>0:
+                        drawing.add(Rect(x,y+2,bar_w,max(5,row_h-4),fillColor=colors.HexColor(palette[series_index%len(palette)]),
+                                         strokeColor=None))
+                        x+=bar_w
+            legend_x=left;legend_y=height-20
+            for index,(grade,_values) in enumerate(grade_series):
+                color=colors.HexColor(palette[index%len(palette)])
+                drawing.add(Rect(legend_x,legend_y,7,7,fillColor=color,strokeColor=color))
+                drawing.add(String(legend_x+10,legend_y+1,str(grade)[:10],fontSize=5.5,fillColor=colors.HexColor("#315342")))
+                legend_x+=max(38,24+len(str(grade))*4)
+                if legend_x>width-60:
+                    legend_x=left;legend_y-=10
+            return drawing
+        grade_share_columns=grade_percent_headers[1:-4]
+        grade_share_series=[
+            (grade,[float(str(row[index+1]).replace("%","") or 0) for row in grade_percent_rows])
+            for index,grade in enumerate(grade_share_columns)
+        ]
+        story.append(Paragraph("Grade distribution by subject",styles["BISection"]))
+        story.append(draw_stacked_grade_chart([str(row[0]) for row in grade_percent_rows],grade_share_series))
+        story.append(Spacer(1,3*mm))
         def footer(canvas,document):
             canvas.saveState()
             canvas.setStrokeColor(colors.HexColor("#dce8df"));canvas.setLineWidth(.5)
