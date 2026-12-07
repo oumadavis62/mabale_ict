@@ -673,18 +673,26 @@ def _ensure_student_subject_allocations_table(cur):
     )""")
 
 def _student_subject_allocation_ids(cur, school_id, academic_year, class_id, subject_id):
-    _ensure_student_subject_allocations_table(cur)
+    """Read saved learner choices without running schema DDL on page loads."""
+    has_allocations = _report_table_exists(cur, "student_subject_allocations")
+    has_registers = _report_table_exists(cur, "student_subject_allocation_registers")
+    if not has_allocations and not has_registers:
+        # Legacy installations with no saved register retain cohort behaviour.
+        return None
     key=(school_id,str(academic_year or "").strip(),int(class_id),int(subject_id))
-    rows=cur.execute("""SELECT student_id FROM student_subject_allocations
-        WHERE school_id=? AND academic_year=? AND class_id=? AND subject_id=?""",key).fetchall()
-    configured=bool(rows) or bool(cur.execute("""SELECT 1 FROM student_subject_allocation_registers
-        WHERE school_id=? AND academic_year=? AND class_id=? AND subject_id=?""",key).fetchone())
-    # None means never configured (legacy cohort behaviour); an empty set means
-    # explicitly configured with no learners, and is therefore authoritative.
+    rows=[]
+    if has_allocations:
+        rows=cur.execute("""SELECT student_id FROM student_subject_allocations
+            WHERE school_id=? AND academic_year=? AND class_id=? AND subject_id=?""",key).fetchall()
+    configured=bool(rows)
+    if has_registers:
+        configured = configured or bool(cur.execute("""SELECT 1 FROM student_subject_allocation_registers
+            WHERE school_id=? AND academic_year=? AND class_id=? AND subject_id=?""",key).fetchone())
+    # None means never configured; an empty set means explicitly configured
+    # with no learners and is therefore authoritative.
     if not configured:
         return None
     return {int(row["student_id"]) for row in rows}
-
 
 def _student_subject_is_allocated(cur, school_id, exam_id, class_id, subject_id, student_id):
     """Strictly enforce the learner's saved subject choice for an examination year."""
@@ -20492,54 +20500,44 @@ def _msa_report_data(cur, school_id, rows, selected_exam_count=None):
 
 
 def _msa_workspace_rows(cur, school_id, exam_ids):
-    """Load teacher attribution without allowing optional history to break marks exports.
+    """Load marks and enrich them from existing attribution tables without DDL.
 
-    Marks are the source of truth for the analysis. Current allocations,
-    historical allocations and manual overrides enrich the report, but an
-    incomplete legacy attribution schema must not turn a valid PDF request
-    into a server error.
+    This is a read-only export path. Schema creation/migration here caused
+    concurrent CREATE/ALTER operations to contend with live requests and could
+    leave the PostgreSQL transaction aborted when an optional read failed.
     """
-    # These tables are ancillary to marks-based reporting. Attempt their
-    # normal setup, but keep the export usable if a legacy schema blocks it.
-    try:
-        _ensure_teacher_allocations_table(cur)
-    except Exception as exc:
-        print("MABALE_ICT MSA TEACHER ALLOCATION SCHEMA WARNING:", repr(exc), flush=True)
-    try:
-        _ensure_teacher_assignment_history_tables(cur)
-    except Exception as exc:
-        print("MABALE_ICT MSA TEACHER HISTORY SCHEMA WARNING:", repr(exc), flush=True)
-    try:
-        cur.execute("""CREATE TABLE IF NOT EXISTS exam_analysis_teacher_overrides(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            school_id INTEGER NOT NULL,
-            exam_id INTEGER NOT NULL,
-            class_id INTEGER NOT NULL,
-            subject_id INTEGER NOT NULL,
-            teacher_id INTEGER NOT NULL,
-            updated_by TEXT,
-            updated_at TEXT NOT NULL,
-            UNIQUE(school_id,exam_id,class_id,subject_id)
-        )""")
-    except Exception as exc:
-        print("MABALE_ICT MSA TEACHER OVERRIDE SCHEMA WARNING:", repr(exc), flush=True)
-
-    # Load the actual examination marks first. Failures here are real analysis
-    # data failures and should remain visible rather than producing a false PDF.
     rows = _msa_load_rows(cur, school_id, exam_ids)
+
+    def optional_rows(label, sql, params=()):
+        # A savepoint confines an optional legacy-schema failure to this read;
+        # PostgreSQL otherwise marks the entire request transaction aborted.
+        savepoint = "msa_optional_read"
+        try:
+            cur.execute("SAVEPOINT " + savepoint)
+            result = cur.execute(sql, params).fetchall()
+            cur.execute("RELEASE SAVEPOINT " + savepoint)
+            return result
+        except Exception as exc:
+            try:
+                cur.execute("ROLLBACK TO SAVEPOINT " + savepoint)
+                cur.execute("RELEASE SAVEPOINT " + savepoint)
+            except Exception:
+                pass
+            print("MABALE_ICT MSA %s WARNING:" % label, repr(exc), flush=True)
+            return []
 
     current_map = {}
     teacher_names = {}
-    try:
-        current = cur.execute(
+    if _report_table_exists(cur, "teacher_allocations") and _report_table_exists(cur, "teachers"):
+        current = optional_rows(
+            "CURRENT TEACHER ALLOCATION",
             """SELECT a.teacher_id,t.name teacher_name,a.class_id,a.subject_id
                FROM teacher_allocations a JOIN teachers t
                  ON t.id=a.teacher_id AND t.school_id=a.school_id
                WHERE a.school_id=?""", (school_id,)
-        ).fetchall()
-    except Exception as exc:
+        )
+    else:
         current = []
-        print("MABALE_ICT MSA CURRENT TEACHER ALLOCATION WARNING:", repr(exc), flush=True)
     for item in current:
         try:
             teacher_id = int(item["teacher_id"])
@@ -20549,49 +20547,42 @@ def _msa_workspace_rows(cur, school_id, exam_ids):
             current_map[(class_id, subject_id)] = (teacher_id, teacher_name)
             teacher_names[teacher_id] = teacher_name
         except (TypeError, ValueError, KeyError, IndexError):
-            print("MABALE_ICT MSA SKIPPING INVALID TEACHER ALLOCATION ROW", flush=True)
+            continue
 
-    try:
-        history = cur.execute(
+    history = []
+    if _report_table_exists(cur, "teacher_allocation_history"):
+        history = optional_rows(
+            "TEACHER HISTORY READ",
             """SELECT h.teacher_id,
                       COALESCE(NULLIF(trim(h.teacher_name),''),t.name,'Unassigned') teacher_name,
                       h.class_id,h.subject_id,h.cycle_year,h.reason,h.recorded_at
                FROM teacher_allocation_history h LEFT JOIN teachers t
                  ON t.id=h.teacher_id AND t.school_id=h.school_id
                WHERE h.school_id=? ORDER BY h.cycle_year,h.recorded_at""", (school_id,)
-        ).fetchall()
-    except Exception as exc:
-        history = []
-        print("MABALE_ICT MSA TEACHER HISTORY READ WARNING:", repr(exc), flush=True)
+        )
 
     override_map = {}
-    try:
-        overrides = cur.execute(
+    if _report_table_exists(cur, "exam_analysis_teacher_overrides"):
+        overrides = optional_rows(
+            "TEACHER OVERRIDE READ",
             """SELECT exam_id,class_id,subject_id,teacher_id
                FROM exam_analysis_teacher_overrides WHERE school_id=?""", (school_id,)
-        ).fetchall()
-    except Exception as exc:
+        )
+    else:
         overrides = []
-        print("MABALE_ICT MSA TEACHER OVERRIDE READ WARNING:", repr(exc), flush=True)
     for item in overrides:
         try:
-            override_key = (
-                int(item["exam_id"]), int(item["class_id"]), int(item["subject_id"])
-            )
+            override_key = (int(item["exam_id"]), int(item["class_id"]), int(item["subject_id"]))
             override_map[override_key] = int(item["teacher_id"])
         except (TypeError, ValueError, KeyError, IndexError):
-            print("MABALE_ICT MSA SKIPPING INVALID TEACHER OVERRIDE ROW", flush=True)
+            continue
 
-    try:
-        for item in cur.execute(
-            "SELECT id,name FROM teachers WHERE school_id=?", (school_id,)
-        ).fetchall():
+    if _report_table_exists(cur, "teachers"):
+        for item in optional_rows("TEACHER DIRECTORY", "SELECT id,name FROM teachers WHERE school_id=?", (school_id,)):
             try:
                 teacher_names[int(item["id"])] = str(item["name"] or "Unassigned")
             except (TypeError, ValueError, KeyError, IndexError):
                 continue
-    except Exception as exc:
-        print("MABALE_ICT MSA TEACHER DIRECTORY WARNING:", repr(exc), flush=True)
 
     attributed = []
     for row in rows:
@@ -20600,8 +20591,6 @@ def _msa_workspace_rows(cur, school_id, exam_ids):
             subject_id = int(row["subject_id"])
             exam_id = int(row["exam_id"])
         except (TypeError, ValueError, KeyError, IndexError):
-            # _msa_load_rows normally filters malformed records; retain a
-            # defensive guard so one corrupt row cannot break the PDF packet.
             continue
         key = (exam_id, class_id, subject_id)
         teacher_id = override_map.get(key)
@@ -20612,22 +20601,16 @@ def _msa_workspace_rows(cur, school_id, exam_ids):
             candidates = []
             for history_item in history:
                 try:
-                    if (
-                        int(history_item["class_id"]) == class_id
-                        and int(history_item["subject_id"]) == subject_id
-                        and year
-                        and int(history_item["cycle_year"]) >= year
-                    ):
+                    if (int(history_item["class_id"]) == class_id
+                            and int(history_item["subject_id"]) == subject_id
+                            and year and int(history_item["cycle_year"]) >= year):
                         candidates.append(history_item)
                 except (TypeError, ValueError, KeyError, IndexError):
                     continue
             if candidates:
-                selected = min(
-                    candidates,
-                    key=lambda item: (
-                        int(item["cycle_year"]), str(item["recorded_at"] or "")
-                    ),
-                )
+                selected = min(candidates, key=lambda item: (
+                    int(item["cycle_year"]), str(item["recorded_at"] or "")
+                ))
                 try:
                     teacher_id = int(selected["teacher_id"])
                     teacher_names[teacher_id] = str(selected["teacher_name"] or "Unassigned")
