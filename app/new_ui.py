@@ -20553,6 +20553,7 @@ def _msa_workspace_page(request, section):
         placeholders=",".join("?" for _ in exam_ids)
         exam_label=", ".join(str(x["name"] or "")+" "+str(x["year"] or "")+" "+str(x["term"] or "") for x in exams if int(x["id"]) in exam_ids)
         attributed,teacher_names,overrides=_msa_workspace_rows(cur,sid,exam_ids)
+        raw_mark_rows=_msa_load_rows(cur,sid,exam_ids) if section=="stream" else attributed
         class_filter=str(request.query_params.get("class_id") or "")
         stream_filter=str(request.query_params.get("stream") or "")
         teacher_filter=str(request.query_params.get("teacher_id") or "")
@@ -20560,7 +20561,7 @@ def _msa_workspace_page(request, section):
         class_rows=cur.execute("SELECT id,name,stream FROM classes WHERE school_id=? ORDER BY name,stream",(sid,)).fetchall()
         subject_rows=cur.execute("SELECT id,name FROM subjects WHERE school_id=? ORDER BY name",(sid,)).fetchall()
         teachers=cur.execute("SELECT id,name FROM teachers WHERE school_id=? ORDER BY name",(sid,)).fetchall()
-        scoped=[x for x in attributed
+        scoped=[x for x in raw_mark_rows
                 if (not class_filter or str(x["class_id"])==class_filter)
                 and (not stream_filter or str(x["stream"] or "")==stream_filter)
                 and (not teacher_filter or str(x.get("teacher_id") or "")==teacher_filter)
@@ -20666,6 +20667,25 @@ def _msa_workspace_page(request, section):
                 +[total]
             )
         grade_total=sum(workspace_grade_totals.values())
+        grade_percent_rows=[]
+        for row in grade_rows:
+            total=int(row[-1] or 0)
+            grade_percent_rows.append(row[:-1]+[
+                ("%.1f%%"%(int(row[i+1] or 0)*100/total)) if total else "0.0%"
+                for i in range(len(grade_columns))
+            ]+[total])
+        exam_profile_rows=[]
+        for exam in exams:
+            exam_id=int(exam["id"])
+            if exam_id not in exam_ids: continue
+            exam_items=[x for x in scoped if int(x["exam_id"])==exam_id]
+            if not exam_items: continue
+            scores=[float(x["percentage"]) for x in exam_items]
+            exam_profile_rows.append([
+                "%s · %s · %s"%(str(exam["name"] or ""),str(exam["year"] or ""),str(exam["term"] or "")),
+                len({int(x["student_id"]) for x in exam_items}),len(exam_items),
+                "%.2f%%"%(sum(scores)/len(scores)),"%.2f%%"%max(scores),"%.2f%%"%min(scores)
+            ])
         grade_distribution_html=(
             "<section class='msa-grade-distribution'><div class='msa-grade-heading'>"
             "<div><span class='msa-section-kicker'>GRADE PROFILE</span>"
@@ -20676,6 +20696,13 @@ def _msa_workspace_page(request, section):
             ["Subject"]+grade_columns+["Total"],grade_rows,
             "No graded subject results match these filters."
         ))
+        grade_distribution_html += "<h4>Grade share within each subject</h4>" + _msa_workspace_table(
+            ["Subject"]+grade_columns+["Total"],grade_percent_rows,"No grade percentages are available."
+        )
+        exam_profile_html="<h3>Examination-by-examination performance</h3>"+_msa_workspace_table(
+            ["Examination","Learners","Subject results","Mean recorded mark","Highest","Lowest"],
+            exam_profile_rows,"No examination results match the selected filters."
+        )
         export_query="&".join("%s=%s"%(key,quote(str(value),safe="")) for key,value in [
             ("exam_ids",",".join(str(x) for x in exam_ids)),("class_id",class_filter),
             ("stream",stream_filter),("teacher_id",teacher_filter),("subject_id",subject_filter)
@@ -20686,7 +20713,11 @@ def _msa_workspace_page(request, section):
         assessed=len({int(x["student_id"]) for x in scoped})
         overall_scores=[float(x["percentage"]) for x in scoped]
         mean_score=sum(overall_scores)/len(overall_scores) if overall_scores else 0.0
-        kpis="<div class='msa-workspace-kpis'><div><small>Examinations selected</small><strong>%d</strong></div><div><small>Learners assessed</small><strong>%d</strong></div><div><small>Subject results</small><strong>%d</strong></div><div><small>Mean recorded mark</small><strong>%.2f%%</strong></div></div>"%(len(exam_ids),assessed,len(scoped),mean_score)
+        subject_count=len({int(x["subject_id"]) for x in scoped})
+        classes_count=len({int(x["class_id"]) for x in scoped})
+        top_score=max(overall_scores) if overall_scores else 0.0
+        low_score=min(overall_scores) if overall_scores else 0.0
+        kpis="<div class='msa-workspace-kpis'><div><small>Examinations selected</small><strong>%d</strong></div><div><small>Learners assessed</small><strong>%d</strong></div><div><small>Subjects represented</small><strong>%d</strong></div><div><small>Classes represented</small><strong>%d</strong></div><div><small>Mean recorded mark</small><strong>%.2f%%</strong></div><div><small>Highest / lowest mark</small><strong>%.1f%% / %.1f%%</strong></div></div>"%(len(exam_ids),assessed,subject_count,classes_count,mean_score,top_score,low_score)
         override_form=""
         if section=="teacher":
             exam_select="".join("<option value='%s'>%s · %s · %s</option>"%(int(e["id"]),escape(str(e["name"] or "")),escape(str(e["year"] or "")),escape(str(e["term"] or ""))) for e in exams)
@@ -20805,7 +20836,7 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-table thead th{background:#f7fbf7!important;border-bottom-color:#dce8df!important;color:#315342!important}
 </style>"""
         for replacement in (escape(title), escape(intro), workspace_exports, nav, filters, kpis,
-                            escape(title + " results"), results_table, grade_distribution_html, override_form, attribution_note):
+                            escape(title + " results"), results_table, grade_distribution_html + exam_profile_html, override_form, attribution_note):
 
             body = body.replace("%s", str(replacement), 1)
         return _school_page(request,title,body)
@@ -21216,7 +21247,23 @@ def class_marksheet_analysis(
         .msa-insight-focus .msa-insight-rank{background:#fffbeb;color:#92400e}
         .msa-insight-focus .msa-insight-value{color:#b45309}
         .msa-insight-note{font-size:12px;color:#64748b;background:#f8fafc;border-radius:10px;padding:12px}
-        </style>"""
+        
+/* Whole School Analysis: match the established Mabale_ICT green gradient. */
+.msa-page-head,.msa-page .msa-page-head{
+ background:linear-gradient(118deg,#e0f0e4 0%,#f4faf5 54%,#d9eddf 100%)!important;
+ border:1px solid #cfe2d3!important;color:#214b32!important;
+ box-shadow:0 5px 18px rgba(35,83,49,.07)!important
+}
+.msa-page-head h1,.msa-page-head h2{color:#214b32!important}
+.msa-page-head .muted,.msa-page-head p{color:#587361!important}
+.msa-eyebrow,.msa-section-kicker{color:#397452!important}
+.msa-button,.msa-open-filter,.msa-page .msa-export a:first-child{
+ background:linear-gradient(120deg,#176b3d,#32834e)!important;
+ border-color:#176b3d!important;color:#fff!important
+}
+.msa-kpis strong,.msa-insight-summary strong,.msa-insight-value{color:#24643b!important}
+.msa-compact-section>summary{border-left:3px solid #b8d8c0!important}
+</style>"""
         content_by_view = {
             "summary": "" if embedded_in_academic_analysis else summary_cards,
             "subjects": "<h2>Subject Performance Analysis</h2>" + subject_table,
