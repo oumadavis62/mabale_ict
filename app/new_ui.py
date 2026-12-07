@@ -20636,6 +20636,40 @@ def _msa_subject_grade_coverage(cur, school_id, rows, grading_rules, selected_ex
     return headers,output,percent_headers,percent_output
 
 
+def _msa_svg_boxplot_chart(title, distributions, subtitle=""):
+    """Render a responsive subject score distribution box-and-whisker chart."""
+    usable=[]
+    for label,values in (distributions or [])[:10]:
+        try: scores=sorted(max(0.0,min(100.0,float(value))) for value in values)
+        except (TypeError,ValueError): continue
+        if scores: usable.append((str(label),scores))
+    if not usable:
+        return "<section class='msa-chart-card'><h3>%s</h3><p class='msa-chart-empty'>No learner-level score distributions are available.</p></section>"%escape(str(title))
+    width=760; row_h=35; top=35; bottom=40; height=top+row_h*len(usable)+bottom
+    left=132; right=22; plot_w=width-left-right
+    def qtile(values,p):
+        pos=(len(values)-1)*p; lo=int(pos); hi=min(len(values)-1,lo+1); fraction=pos-lo
+        return values[lo]*(1-fraction)+values[hi]*fraction
+    def xpct(value): return left+(value/100.0)*plot_w
+    parts=[]
+    for tick in (0,25,50,75,100):
+        x=xpct(tick)
+        parts.append("<line x1='%.1f' y1='%s' x2='%.1f' y2='%s' class='msa-chart-gridline'/>"%(x,top-8,x,height-bottom+4))
+        parts.append("<text x='%.1f' y='%s' text-anchor='middle' class='msa-chart-axis'>%s</text>"%(x,height-12,tick))
+    for index,(label,values) in enumerate(usable):
+        y=top+index*row_h+row_h/2
+        low=values[0]; high=values[-1]; q1=qtile(values,.25); median=qtile(values,.5); q3=qtile(values,.75)
+        parts.append("<text x='%s' y='%.1f' text-anchor='end' class='msa-chart-label'>%s</text>"%(left-12,y+4,escape(label[:20])))
+        parts.append("<line x1='%.1f' y1='%.1f' x2='%.1f' y2='%.1f' class='msa-box-whisker'/>"%(xpct(low),y,xpct(high),y))
+        parts.append("<line x1='%.1f' y1='%.1f' x2='%.1f' y2='%.1f' class='msa-box-cap'/>"%(xpct(low),y-6,xpct(low),y+6))
+        parts.append("<line x1='%.1f' y1='%.1f' x2='%.1f' y2='%.1f' class='msa-box-cap'/>"%(xpct(high),y-6,xpct(high),y+6))
+        parts.append("<rect x='%.1f' y='%.1f' width='%.1f' height='%.1f' rx='4' class='msa-box-range'><title>%s · min %.1f · Q1 %.1f · median %.1f · Q3 %.1f · max %.1f</title></rect>"%(xpct(q1),y-9,max(1,xpct(q3)-xpct(q1)),18,escape(label),low,q1,median,q3,high))
+        parts.append("<line x1='%.1f' y1='%.1f' x2='%.1f' y2='%.1f' class='msa-box-median'/>"%(xpct(median),y-10,xpct(median),y+10))
+    subtitle_html=("<p>%s</p>"%escape(str(subtitle))) if subtitle else ""
+    svg="<svg class='msa-chart-svg' viewBox='0 0 %s %s' role='img' aria-label='%s'>%s</svg>"%(width,height,escape(str(title)),"".join(parts))
+    return "<section class='msa-chart-card'><div class='msa-chart-heading'><h3>%s</h3>%s</div>%s</section>"%(escape(str(title)),subtitle_html,svg)
+
+
 def _msa_workspace_page(request, section):
     sid=_school_session(request)
     if not sid: return RedirectResponse("/",status_code=303)
@@ -21285,6 +21319,59 @@ def class_marksheet_analysis(
             "<span class='msa-heat-mid'>50–59</span><span class='msa-heat-low'>40–49</span><span class='msa-heat-critical'>0–39</span></div></div>"
             "<div class='msa-heatmap-scroll'><table class='msa-heatmap'><thead>%s</thead><tbody>%s</tbody></table></div></section>"
         )%(heatmap_head,"".join(heatmap_body) or "<tr><td colspan='99'>No class-subject results are available.</td></tr>")
+        subject_score_distributions={}
+        for (learner_id,subject_id),result in view_data["aggregated"].items():
+            subject_score_distributions.setdefault(subject_id,[]).append(float(result.get("percentage") or 0))
+        def _msa_quantile(values, fraction):
+            ordered=sorted(values)
+            if not ordered: return 0.0
+            position=(len(ordered)-1)*fraction
+            lower=int(position); upper=min(len(ordered)-1,lower+1); part=position-lower
+            return ordered[lower]*(1-part)+ordered[upper]*part
+        subject_diagnostic_rows=[]
+        for subject_id,values in sorted(subject_score_distributions.items(),key=lambda item:str(view_data["subjects"].get(item[0],"")).casefold()):
+            ordered=sorted(values); mean=sum(ordered)/len(ordered) if ordered else 0.0
+            median=_msa_quantile(ordered,.5); q1=_msa_quantile(ordered,.25); q3=_msa_quantile(ordered,.75)
+            deviation=((sum((value-mean)**2 for value in ordered)/len(ordered))**.5) if ordered else 0.0
+            subject_diagnostic_rows.append([
+                view_data["subjects"].get(subject_id,"Unknown subject"),len(ordered),"%.2f%%"%mean,
+                "%.2f%%"%median,"%.2f"%deviation,"%.2f%%"%q1,"%.2f%%"%q3,
+                "%.2f%%"%min(ordered),"%.2f%%"%max(ordered)
+            ])
+        subject_diagnostic_table=(
+            "<h3>Subject statistical profile</h3>"
+            "<p class='msa-analysis-note'>Median, standard deviation and quartiles show score spread and consistency; they complement the mean rather than replacing it.</p>"
+            +_msa_html_table(["Subject","Learners","Mean","Median","Std. dev.","Q1","Q3","Lowest","Highest"],
+                             subject_diagnostic_rows,"No subject-level learner distributions are available.")
+        )
+        subject_boxplot=_msa_svg_boxplot_chart(
+            "Subject score distribution (box-and-whisker)",
+            [(view_data["subjects"].get(subject_id,"Unknown subject"),values)
+             for subject_id,values in sorted(subject_score_distributions.items(),key=lambda item:str(view_data["subjects"].get(item[0],"")).casefold())],
+            "The box shows the middle 50% of learners; the centre line is the median and whiskers show the observed range"
+        )
+        group_learner_subjects={}
+        for (learner_id,subject_id),result in view_data["aggregated"].items():
+            info=view_data["students"].get(learner_id,{})
+            group_key=(str(info.get("class_name") or "Unassigned"),str(info.get("stream") or "No stream"))
+            group_learner_subjects.setdefault(group_key,{}).setdefault(learner_id,{})[subject_id]=float(result.get("percentage") or 0)
+        class_diagnostic_rows=[]
+        for group_key,learners in sorted(group_learner_subjects.items(),key=lambda item:(item[0][0].casefold(),item[0][1].casefold())):
+            learner_means=[sum(subjects_for_learner.values())/len(subjects_for_learner) for subjects_for_learner in learners.values() if subjects_for_learner]
+            subject_means={subject_id:sum(values)/len(values) for subject_id,values in heatmap_groups.get(group_key,{}).items() if values}
+            strongest=max(subject_means,key=subject_means.get) if subject_means else None
+            weakest=min(subject_means,key=subject_means.get) if subject_means else None
+            class_diagnostic_rows.append([
+                group_key[0],group_key[1],len(learner_means),
+                "%.2f%%"%(sum(learner_means)/len(learner_means)) if learner_means else "—",
+                view_data["subjects"].get(strongest,"—") if strongest is not None else "—",
+                view_data["subjects"].get(weakest,"—") if weakest is not None else "—",
+                "%.2f"%(subject_means[strongest]-subject_means[weakest]) if strongest is not None and weakest is not None else "—"
+            ])
+        class_diagnostic_table=_msa_html_table(
+            ["Class","Stream","Learners","Mean learner average","Strongest subject","Priority subject","Subject gap (pp)"],
+            class_diagnostic_rows,"No class/stream learner groups are available."
+        )
         # Actionable subject insights replace the old examination-trends view.
         # Only subjects with recorded results contribute to subject means.
         insight_items = []
@@ -21497,7 +21584,7 @@ def class_marksheet_analysis(
         )
         whole_school_charts=(
             "<div class='msa-chart-grid'>"+whole_subject_chart+whole_exam_chart+whole_coverage_chart
-            +class_chart+stream_chart+gender_chart+distribution_chart+ranking_chart+"</div>"
+            +class_chart+stream_chart+gender_chart+distribution_chart+ranking_chart+subject_boxplot+"</div>"
         )
         def _msa_compact_section(title, html, opened=False):
             html = re.sub(r"<h2>.*?</h2>", "", html, count=1, flags=re.S)
@@ -21511,8 +21598,8 @@ def class_marksheet_analysis(
         analysis_sections = (
             summary_cards
             + whole_school_charts
-            + _msa_compact_section("Subject Performance", subject_table, True)
-            + _msa_compact_section("Class Performance Overview", class_table)
+            + _msa_compact_section("Subject Performance", subject_table + subject_diagnostic_table, True)
+            + _msa_compact_section("Class Performance Overview", class_table + class_diagnostic_table)
             + _msa_compact_section("Class and Stream Subject Heatmap", heatmap_html, True)
             + _msa_compact_section("Gender Performance Analysis", "<h2>Gender Performance Analysis</h2>"+gender_table)
             + _msa_compact_section("Learner Performance Distribution", performance_distribution_html)
@@ -21862,6 +21949,9 @@ def class_marksheet_analysis(
 .msa-chart-bar{fill:#3b8b59}
 .msa-chart-line{fill:none;stroke:#247447;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .msa-chart-point{fill:#fff;stroke:#247447;stroke-width:3}
+.msa-box-whisker,.msa-box-cap{stroke:#4f8060;stroke-width:2}
+.msa-box-range{fill:#cfe9d5;stroke:#4f8060;stroke-width:1.5}
+.msa-box-median{stroke:#174b2b;stroke-width:3}
 .msa-chart-empty{color:#718176;font-size:12px}
 .msa-analysis-note{margin:6px 0 12px;color:#718176;font-size:11px;line-height:1.5}
 .msa-heatmap-panel{margin:14px 0;padding:15px;border:1px solid #dce8df;border-radius:12px;background:#fff}
