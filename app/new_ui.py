@@ -21049,7 +21049,7 @@ def _msa_workspace_page(request, section):
             ("grades","Grades",grade_distribution_html),
             ("compare","Compare",exam_profile_html),
         ]
-        if override_form:
+        if override_form or attribution_note:
             workspace_section_tabs.append(("attribution","Attribution",override_form+attribution_note))
             override_form=""
             attribution_note=""
@@ -21058,6 +21058,7 @@ def _msa_workspace_page(request, section):
                 section,key,"active" if index==0 else "",escape(label)
             ) for index,(key,label,_html) in enumerate(workspace_section_tabs)
         ) + "</nav>"
+        workspace_tab_nav = workspace_tab_nav.replace("<a href='#msa-", "<a onclick=\"var p=this.parentNode;p.querySelectorAll('a').forEach(function(a){a.classList.remove('active')});this.classList.add('active')\" href='#msa-")
         workspace_tab_panels = "".join(
             "<section id='msa-%s-%s' class='msa-tab-panel%s'>%s</section>"%(
                 section,key," is-default" if index==0 else "",html
@@ -21955,6 +21956,7 @@ def class_marksheet_analysis(
             "<a href='#msa-whole-%s' class='%s'>%s</a>"%(key,"active" if index==0 else "",escape(label))
             for index,(key,label,_html) in enumerate(whole_school_tab_items)
         ) + "</nav>"
+        whole_school_tab_nav = whole_school_tab_nav.replace("<a href='#msa-whole-", "<a onclick=\"var p=this.parentNode;p.querySelectorAll('a').forEach(function(a){a.classList.remove('active')});this.classList.add('active')\" href='#msa-whole-")
         analysis_sections = whole_school_tab_nav + "".join(
             "<section id='msa-whole-%s' class='msa-tab-panel%s'>%s</section>"%(
                 key," is-default" if index==0 else "",html
