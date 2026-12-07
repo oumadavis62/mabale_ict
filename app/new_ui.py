@@ -21467,12 +21467,13 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             if not values:
                 table_data.append([Paragraph("No recorded results match the selected filters.", styles["MSAExportCell"])] + [""]*(len(headers)-1))
             table = Table(table_data, colWidths=widths, repeatRows=1, hAlign="LEFT", splitByRow=1)
+            cell_pad = 7 if section == "teacher" else 4
             table.setStyle(TableStyle([
                 ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#edf5ee")),
                 ("GRID", (0,0), (-1,-1), .35, colors.HexColor("#d7e3d9")),
                 ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
                 ("LEFTPADDING", (0,0), (-1,-1), 4), ("RIGHTPADDING", (0,0), (-1,-1), 4),
-                ("TOPPADDING", (0,0), (-1,-1), 4), ("BOTTOMPADDING", (0,0), (-1,-1), 4),
+                ("TOPPADDING", (0,0), (-1,-1), cell_pad), ("BOTTOMPADDING", (0,0), (-1,-1), cell_pad),
                 ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.white, colors.HexColor("#f8fbf8")])
             ]))
             story.append(table)
@@ -21536,6 +21537,10 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     x = x0+slot*index+(slot-bar_w)/2
                     bar_h = plot_h*max(0,min(ceiling,value))/ceiling
                     drawing.add(Rect(x,y0,bar_w,bar_h,fillColor=green,strokeColor=green))
+                    value_label = ("%.1f" % value).rstrip("0").rstrip(".")
+                    drawing.add(String(x+bar_w/2, min(height-24, y0+bar_h+4), value_label,
+                                       fontName="Helvetica-Bold", fontSize=5.8,
+                                       fillColor=ink, textAnchor="middle"))
                     first_label, second_label = axis_label_lines(label)
                     drawing.add(String(x+bar_w/2,13,first_label,fontSize=4.5,fillColor=ink,
                                        textAnchor="middle"))
@@ -21755,25 +21760,43 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         }
         grade_chart_labels = list(grade_totals.keys())
         grade_chart_values = [grade_totals[key] for key in grade_chart_labels]
-        chart_row = Table([[
-            chart("Performance by analysis group", group_chart_labels, group_chart_values, "bar",
-                  width=doc.width/2-4, height=92),
-            chart("Examination performance trend", exam_labels, exam_values, "line",
-                  width=doc.width/2-4, height=92)
-        ]], colWidths=[doc.width/2, doc.width/2])
-        chart_row.setStyle(TableStyle([
-            ("VALIGN",(0,0),(-1,-1),"MIDDLE"), ("LEFTPADDING",(0,0),(-1,-1),2),
-            ("RIGHTPADDING",(0,0),(-1,-1),2), ("TOPPADDING",(0,0),(-1,-1),3),
-            ("BOTTOMPADDING",(0,0),(-1,-1),3)
-        ]))
-        story.append(Paragraph("Visual performance dashboard", styles["MSAExportSection"]))
-        story.append(chart_row)
-        story.append(Spacer(1, 2*mm))
-        grade_chart_row = Table([[
-            chart("Grade entries across assessed subjects", grade_chart_labels, grade_chart_values,
-                  "bar", width=doc.width-4, height=92, maximum=max(10, max(grade_chart_values or [0])))
-        ]], colWidths=[doc.width])
-        story.append(grade_chart_row)
+        if section == "teacher":
+            # Keep the teacher report's visual dashboard to two clear charts:
+            # grade entries by band and the selected-examination trend.
+            chart_row = Table([[
+                chart("Grade entries across assessed subjects", grade_chart_labels, grade_chart_values,
+                      "bar", width=doc.width/2-4, height=150,
+                      maximum=max(10, max(grade_chart_values or [0])) * 1.12),
+                chart("Examination performance trend", exam_labels, exam_values, "line",
+                      width=doc.width/2-4, height=150)
+            ]], colWidths=[doc.width/2, doc.width/2])
+            chart_row.setStyle(TableStyle([
+                ("VALIGN",(0,0),(-1,-1),"MIDDLE"), ("LEFTPADDING",(0,0),(-1,-1),2),
+                ("RIGHTPADDING",(0,0),(-1,-1),2), ("TOPPADDING",(0,0),(-1,-1),3),
+                ("BOTTOMPADDING",(0,0),(-1,-1),3)
+            ]))
+            story.append(Paragraph("Visual performance dashboard", styles["MSAExportSection"]))
+            story.append(chart_row)
+        else:
+            chart_row = Table([[
+                chart("Performance by analysis group", group_chart_labels, group_chart_values, "bar",
+                      width=doc.width/2-4, height=110),
+                chart("Examination performance trend", exam_labels, exam_values, "line",
+                      width=doc.width/2-4, height=110)
+            ]], colWidths=[doc.width/2, doc.width/2])
+            chart_row.setStyle(TableStyle([
+                ("VALIGN",(0,0),(-1,-1),"MIDDLE"), ("LEFTPADDING",(0,0),(-1,-1),2),
+                ("RIGHTPADDING",(0,0),(-1,-1),2), ("TOPPADDING",(0,0),(-1,-1),3),
+                ("BOTTOMPADDING",(0,0),(-1,-1),3)
+            ]))
+            story.append(Paragraph("Visual performance dashboard", styles["MSAExportSection"]))
+            story.append(chart_row)
+            story.append(Spacer(1, 2*mm))
+            grade_chart_row = Table([[
+                chart("Grade entries across assessed subjects", grade_chart_labels, grade_chart_values,
+                      "bar", width=doc.width-4, height=110, maximum=max(10, max(grade_chart_values or [0])))
+            ]], colWidths=[doc.width])
+            story.append(grade_chart_row)
 
         if section == "stream":
             columns = ["Class", "Stream", "Subject", "Learners", "Mean %", "Class subject mean %", "Gap (pp)", "Highest %", "Lowest %"]
