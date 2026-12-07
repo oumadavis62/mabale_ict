@@ -21683,9 +21683,16 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     "%.2f%%" % weighted_mean, "%.2f%%" % benchmark,
                     "%+.2f pp" % gap, signal
                 ])
+            signal_order = {
+                "Priority support": 0, "Below benchmark": 1, "Near benchmark": 2,
+                "Above benchmark": 3, "Strongly above benchmark": 4
+            }
             teacher_subject_rows.sort(
-                key=lambda row: (row[7] == "Priority support", -float(row[6].replace(" pp", "").replace("+", "")),
-                                 str(row[1]).casefold(), str(row[0]).casefold())
+                key=lambda row: (
+                    signal_order.get(row[7], 5),
+                    float(row[6].replace(" pp", "").replace("+", "")),
+                    str(row[1]).casefold(), str(row[0]).casefold()
+                )
             )
             add_table(
                 "Teacher subject summary — learner-weighted benchmark signals",
