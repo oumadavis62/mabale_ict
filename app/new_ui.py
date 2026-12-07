@@ -20492,106 +20492,160 @@ def _msa_report_data(cur, school_id, rows, selected_exam_count=None):
 
 
 def _msa_workspace_rows(cur, school_id, exam_ids):
-    """Load isolated teacher attribution for new analysis workspaces."""
-    _ensure_teacher_allocations_table(cur)
-    _ensure_teacher_assignment_history_tables(cur)
-    cur.execute("""CREATE TABLE IF NOT EXISTS exam_analysis_teacher_overrides(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        school_id INTEGER NOT NULL,
-        exam_id INTEGER NOT NULL,
-        class_id INTEGER NOT NULL,
-        subject_id INTEGER NOT NULL,
-        teacher_id INTEGER NOT NULL,
-        updated_by TEXT,
-        updated_at TEXT NOT NULL,
-        UNIQUE(school_id,exam_id,class_id,subject_id)
-    )""")
-    rows = _msa_load_rows(cur, school_id, exam_ids)
-    current = cur.execute(
-        """SELECT a.teacher_id,t.name teacher_name,a.class_id,a.subject_id
-           FROM teacher_allocations a JOIN teachers t
-             ON t.id=a.teacher_id AND t.school_id=a.school_id
-           WHERE a.school_id=?""", (school_id,)
-    ).fetchall()
-    current_map = {}
-    for x in current:
-        try:
-            current_key = (int(x["class_id"]), int(x["subject_id"]))
-            current_map[current_key] = (
-                int(x["teacher_id"]), str(x["teacher_name"] or "Unassigned")
-            )
-        except (TypeError, ValueError, KeyError):
-            # Older/malformed allocation rows can contain a class label such
-            # as "KIS" where the numeric class ID belongs. Ignore that row;
-            # it must never prevent the marks-based analysis export.
-            print(
-                "MABALE_ICT MSA SKIPPING INVALID TEACHER ALLOCATION:",
-                {"class_id": str(x["class_id"]), "subject_id": str(x["subject_id"]),
-                 "teacher_id": str(x["teacher_id"])},
-                flush=True
-            )
-    history = cur.execute(
-        """SELECT h.teacher_id,COALESCE(NULLIF(trim(h.teacher_name),''),t.name,'Unassigned') teacher_name,
-                  h.class_id,h.subject_id,h.cycle_year,h.reason,h.recorded_at
-           FROM teacher_allocation_history h LEFT JOIN teachers t
-             ON t.id=h.teacher_id AND t.school_id=h.school_id
-           WHERE h.school_id=? ORDER BY h.cycle_year,h.recorded_at""", (school_id,)
-    ).fetchall()
-    overrides = cur.execute(
-        """SELECT exam_id,class_id,subject_id,teacher_id FROM exam_analysis_teacher_overrides
-           WHERE school_id=?""", (school_id,)
-    ).fetchall()
-    override_map = {}
-    for x in overrides:
-        try:
-            override_key = (int(x["exam_id"]), int(x["class_id"]), int(x["subject_id"]))
-            override_map[override_key] = int(x["teacher_id"])
-        except (TypeError, ValueError, KeyError):
-            print(
-                "MABALE_ICT MSA SKIPPING INVALID TEACHER OVERRIDE:",
-                {"exam_id": str(x["exam_id"]), "class_id": str(x["class_id"]),
-                 "subject_id": str(x["subject_id"]), "teacher_id": str(x["teacher_id"])},
-                flush=True
-            )
-    teacher_names = {int(x["teacher_id"]):str(x["teacher_name"] or "Unassigned") for x in current}
-    for x in history:
-        try: teacher_names[int(x["teacher_id"])] = str(x["teacher_name"] or "Unassigned")
-        except (TypeError,ValueError): pass
+    """Load teacher attribution without allowing optional history to break marks exports.
+
+    Marks are the source of truth for the analysis. Current allocations,
+    historical allocations and manual overrides enrich the report, but an
+    incomplete legacy attribution schema must not turn a valid PDF request
+    into a server error.
+    """
+    # These tables are ancillary to marks-based reporting. Attempt their
+    # normal setup, but keep the export usable if a legacy schema blocks it.
     try:
-        for x in cur.execute("SELECT id,name FROM teachers WHERE school_id=?",(school_id,)).fetchall():
-            teacher_names[int(x["id"])] = str(x["name"] or "Unassigned")
-    except Exception:
-        pass
-    attributed=[]
+        _ensure_teacher_allocations_table(cur)
+    except Exception as exc:
+        print("MABALE_ICT MSA TEACHER ALLOCATION SCHEMA WARNING:", repr(exc), flush=True)
+    try:
+        _ensure_teacher_assignment_history_tables(cur)
+    except Exception as exc:
+        print("MABALE_ICT MSA TEACHER HISTORY SCHEMA WARNING:", repr(exc), flush=True)
+    try:
+        cur.execute("""CREATE TABLE IF NOT EXISTS exam_analysis_teacher_overrides(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            school_id INTEGER NOT NULL,
+            exam_id INTEGER NOT NULL,
+            class_id INTEGER NOT NULL,
+            subject_id INTEGER NOT NULL,
+            teacher_id INTEGER NOT NULL,
+            updated_by TEXT,
+            updated_at TEXT NOT NULL,
+            UNIQUE(school_id,exam_id,class_id,subject_id)
+        )""")
+    except Exception as exc:
+        print("MABALE_ICT MSA TEACHER OVERRIDE SCHEMA WARNING:", repr(exc), flush=True)
+
+    # Load the actual examination marks first. Failures here are real analysis
+    # data failures and should remain visible rather than producing a false PDF.
+    rows = _msa_load_rows(cur, school_id, exam_ids)
+
+    current_map = {}
+    teacher_names = {}
+    try:
+        current = cur.execute(
+            """SELECT a.teacher_id,t.name teacher_name,a.class_id,a.subject_id
+               FROM teacher_allocations a JOIN teachers t
+                 ON t.id=a.teacher_id AND t.school_id=a.school_id
+               WHERE a.school_id=?""", (school_id,)
+        ).fetchall()
+    except Exception as exc:
+        current = []
+        print("MABALE_ICT MSA CURRENT TEACHER ALLOCATION WARNING:", repr(exc), flush=True)
+    for item in current:
+        try:
+            teacher_id = int(item["teacher_id"])
+            class_id = int(item["class_id"])
+            subject_id = int(item["subject_id"])
+            teacher_name = str(item["teacher_name"] or "Unassigned")
+            current_map[(class_id, subject_id)] = (teacher_id, teacher_name)
+            teacher_names[teacher_id] = teacher_name
+        except (TypeError, ValueError, KeyError, IndexError):
+            print("MABALE_ICT MSA SKIPPING INVALID TEACHER ALLOCATION ROW", flush=True)
+
+    try:
+        history = cur.execute(
+            """SELECT h.teacher_id,
+                      COALESCE(NULLIF(trim(h.teacher_name),''),t.name,'Unassigned') teacher_name,
+                      h.class_id,h.subject_id,h.cycle_year,h.reason,h.recorded_at
+               FROM teacher_allocation_history h LEFT JOIN teachers t
+                 ON t.id=h.teacher_id AND t.school_id=h.school_id
+               WHERE h.school_id=? ORDER BY h.cycle_year,h.recorded_at""", (school_id,)
+        ).fetchall()
+    except Exception as exc:
+        history = []
+        print("MABALE_ICT MSA TEACHER HISTORY READ WARNING:", repr(exc), flush=True)
+
+    override_map = {}
+    try:
+        overrides = cur.execute(
+            """SELECT exam_id,class_id,subject_id,teacher_id
+               FROM exam_analysis_teacher_overrides WHERE school_id=?""", (school_id,)
+        ).fetchall()
+    except Exception as exc:
+        overrides = []
+        print("MABALE_ICT MSA TEACHER OVERRIDE READ WARNING:", repr(exc), flush=True)
+    for item in overrides:
+        try:
+            override_key = (
+                int(item["exam_id"]), int(item["class_id"]), int(item["subject_id"])
+            )
+            override_map[override_key] = int(item["teacher_id"])
+        except (TypeError, ValueError, KeyError, IndexError):
+            print("MABALE_ICT MSA SKIPPING INVALID TEACHER OVERRIDE ROW", flush=True)
+
+    try:
+        for item in cur.execute(
+            "SELECT id,name FROM teachers WHERE school_id=?", (school_id,)
+        ).fetchall():
+            try:
+                teacher_names[int(item["id"])] = str(item["name"] or "Unassigned")
+            except (TypeError, ValueError, KeyError, IndexError):
+                continue
+    except Exception as exc:
+        print("MABALE_ICT MSA TEACHER DIRECTORY WARNING:", repr(exc), flush=True)
+
+    attributed = []
     for row in rows:
-        key=(int(row["exam_id"]),int(row["class_id"]),int(row["subject_id"]))
-        teacher_id=override_map.get(key)
-        source="Manual override" if teacher_id else ""
+        try:
+            class_id = int(row["class_id"])
+            subject_id = int(row["subject_id"])
+            exam_id = int(row["exam_id"])
+        except (TypeError, ValueError, KeyError, IndexError):
+            # _msa_load_rows normally filters malformed records; retain a
+            # defensive guard so one corrupt row cannot break the PDF packet.
+            continue
+        key = (exam_id, class_id, subject_id)
+        teacher_id = override_map.get(key)
+        source = "Manual override" if teacher_id else ""
         if not teacher_id:
-            year_text=str(row.get("exam_year") or "")
-            year=int(year_text) if year_text.isdigit() else 0
-            candidates=[]
-            for h in history:
+            year_text = str(row.get("exam_year") or "")
+            year = int(year_text) if year_text.isdigit() else 0
+            candidates = []
+            for history_item in history:
                 try:
-                    if int(h["class_id"])==int(row["class_id"]) and int(h["subject_id"])==int(row["subject_id"]) and year and int(h["cycle_year"])>=year:
-                        candidates.append(h)
-                except (TypeError,ValueError,KeyError): continue
+                    if (
+                        int(history_item["class_id"]) == class_id
+                        and int(history_item["subject_id"]) == subject_id
+                        and year
+                        and int(history_item["cycle_year"]) >= year
+                    ):
+                        candidates.append(history_item)
+                except (TypeError, ValueError, KeyError, IndexError):
+                    continue
             if candidates:
-                selected=min(candidates,key=lambda h:(int(h["cycle_year"]),str(h["recorded_at"] or "")))
-                teacher_id=int(selected["teacher_id"]); teacher_names[teacher_id]=str(selected["teacher_name"] or "Unassigned")
-                source="Historical allocation"
-            else:
-                assigned=current_map.get((int(row["class_id"]),int(row["subject_id"])))
+                selected = min(
+                    candidates,
+                    key=lambda item: (
+                        int(item["cycle_year"]), str(item["recorded_at"] or "")
+                    ),
+                )
+                try:
+                    teacher_id = int(selected["teacher_id"])
+                    teacher_names[teacher_id] = str(selected["teacher_name"] or "Unassigned")
+                    source = "Historical allocation"
+                except (TypeError, ValueError, KeyError, IndexError):
+                    teacher_id = None
+            if not teacher_id:
+                assigned = current_map.get((class_id, subject_id))
                 if assigned:
-                    teacher_id=assigned[0]; teacher_names[teacher_id]=assigned[1]
-                    source="Current allocation fallback"
-        item=dict(row)
-        item["teacher_id"]=int(teacher_id) if teacher_id else 0
-        item["teacher_name"]=teacher_names.get(int(teacher_id),"Unassigned") if teacher_id else "Unassigned"
-        item["attribution_source"]=source or "Unassigned"
+                    teacher_id = assigned[0]
+                    teacher_names[teacher_id] = assigned[1]
+                    source = "Current allocation fallback"
+        item = dict(row)
+        item["teacher_id"] = int(teacher_id) if teacher_id else 0
+        item["teacher_name"] = teacher_names.get(int(teacher_id), "Unassigned") if teacher_id else "Unassigned"
+        item["attribution_source"] = source or "Unassigned"
         attributed.append(item)
     return attributed, teacher_names, override_map
-
 
 def _msa_workspace_table(headers, rows, empty="No recorded results match these selections."):
     return _msa_html_table(headers, rows, empty)
