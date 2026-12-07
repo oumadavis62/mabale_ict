@@ -20619,6 +20619,13 @@ def _msa_workspace_page(request, section):
             headers=["Subject","Teacher","Class","Stream","Learners assessed","Mean","Highest","Lowest"]
             intro="Compare teachers teaching the same subject and examine how results vary across classes and streams."
         results_table=_msa_workspace_table(headers,table_rows)
+        export_query="&".join("%s=%s"%(key,quote(str(value),safe="")) for key,value in [
+            ("exam_ids",",".join(str(x) for x in exam_ids)),("class_id",class_filter),
+            ("stream",stream_filter),("teacher_id",teacher_filter),("subject_id",subject_filter)
+        ] if value)
+        export_url="/app/academics/analysis/workspace/%s/csv"%(section)
+        if export_query: export_url += "?"+export_query
+        workspace_exports="<div class='msa-export msa-workspace-exports'><a href='%s'>Download CSV</a><button type='button' onclick='window.print()'>Print analysis</button></div>"%escape(export_url,quote=True)
         assessed=len({int(x["student_id"]) for x in scoped})
         overall_scores=[float(x["percentage"]) for x in scoped]
         mean_score=sum(overall_scores)/len(overall_scores) if overall_scores else 0.0
@@ -20642,7 +20649,7 @@ def _msa_workspace_page(request, section):
           <header class="msa-page-head"><div class="msa-eyebrow">ACADEMIC PERFORMANCE</div><h1>%s</h1><p>%s</p></header>
           %s
           <section class="msa-workspace-filter-panel"><div class="msa-workspace-filter-heading"><div><h2>Analysis scope</h2><p>Selected examinations: %s</p></div></div>%s</section>
-          %s<section class="msa-results"><h2>%s</h2>%s</section>%s
+          %s%s<section class="msa-results"><h2>%s</h2>%s</section>%s
           <p class="msa-workspace-note">Historical attribution is preferred. Manual overrides are stored separately for analysis and do not change marks, teacher allocations or examination records.</p>
         </div>
         <style>
@@ -20672,7 +20679,7 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-results{border:1px solid #e2e8f0;border-radius:14px;box-shadow:none}
         @media(max-width:800px){.msa-workspace-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.msa-override-panel form{grid-template-columns:repeat(2,minmax(0,1fr))}.msa-workspace-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
         @media(max-width:520px){.msa-workspace-filters,.msa-override-panel form{grid-template-columns:1fr}.msa-workspace-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.msa-workspace-nav{overflow-x:auto;flex-wrap:nowrap}.msa-workspace-nav a{white-space:nowrap}}
-        </style>"""%(escape(title),escape(intro),nav,escape(exam_label or "No examination selected"),filters,kpis,escape(title+" results"),results_table,override_form)
+        </style>"""%(escape(title),escape(intro),nav,escape(exam_label or "No examination selected"),filters,kpis,workspace_exports,escape(title+" results"),results_table,override_form)
         return _school_page(request,title,body)
     finally:
         con.close()
