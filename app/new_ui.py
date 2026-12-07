@@ -20650,18 +20650,19 @@ def _msa_workspace_page(request, section):
                 <button type="submit">Save analysis override</button></form></details>"""%(exam_select,class_select,subject_select,teacher_select)
         title=allowed[section]
         attribution_note = (
-            "<p class='msa-workspace-note'>Teacher results use saved historical allocations where available. Any correction here affects analysis attribution only.</p>"
+            "<p class='msa-workspace-note'>Teacher attribution: manual correction, then historical allocation, then current allocation.</p>"
             if section in ("teacher","comparative") else ""
         )
         body="""<div class="page msa-page msa-workspace-page">
           <header class="msa-workspace-hero">
-            <div class="msa-hero-copy"><span class="msa-eyebrow">ACADEMIC PERFORMANCE / EXAM ANALYSIS</span><h1>%s</h1><p>%s</p></div>
+            <div class="msa-hero-copy"><span class="msa-eyebrow">ACADEMIC PERFORMANCE</span><h1>%s</h1><p>%s</p></div>
             <div class="msa-hero-actions">%s</div>
           </header>
           %s
           %s
+          <section class="msa-workspace-summary">%s</section>
           <section class="msa-workspace-results">
-            <div class="msa-results-heading"><div><span class="msa-section-kicker">ANALYSIS OUTPUT</span><h2>%s</h2><p>Performance measures are calculated from recorded marks in the selected scope.</p></div></div>
+            <div class="msa-results-heading"><div><span class="msa-section-kicker">RESULTS</span><h2>%s</h2></div></div>
             %s
           </section>
           %s
@@ -20725,10 +20726,12 @@ def _msa_workspace_page(request, section):
         @media(max-width:520px){.msa-workspace-page .msa-workspace-nav{flex-wrap:nowrap;overflow-x:auto}.msa-workspace-page .msa-workspace-filter-grid,.msa-workspace-page .msa-override-panel form{grid-template-columns:1fr}.msa-workspace-page .msa-workspace-filter-top{align-items:flex-start;flex-direction:column}.msa-workspace-page .msa-workspace-apply{width:100%}.msa-workspace-page .msa-workspace-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.msa-workspace-page .msa-workspace-kpis>div{padding:13px}.msa-workspace-page .msa-workspace-kpis strong{font-size:20px}.msa-workspace-page .msa-workspace-results{padding:14px 12px}}
         @media print{.msa-workspace-page .msa-workspace-nav,.msa-workspace-page .msa-workspace-filters,.msa-workspace-page .msa-hero-actions,.msa-workspace-page .msa-override-panel{display:none!important}.msa-workspace-page{max-width:none!important}.msa-workspace-page .msa-workspace-hero,.msa-workspace-page .msa-workspace-results,.msa-workspace-page .msa-workspace-kpis>div{box-shadow:none!important;break-inside:avoid}}
         </style>"""
-        for replacement in (escape(title), escape(intro), workspace_exports, nav, filters, kpis,
-                            escape(title + " results"), results_table, override_form, attribution_note):
-
-            body = body.replace("%s", str(replacement), 1)
+        replacements = (
+            escape(title), escape(intro), workspace_exports, nav, filters, kpis,
+            escape(title + " results"), results_table, override_form, attribution_note
+        )
+        for value in replacements:
+            body = body.replace("%s", str(value), 1)
         return _school_page(request,title,body)
     finally:
         con.close()
