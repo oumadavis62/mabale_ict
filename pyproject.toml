@@ -21,6 +21,7 @@ dependencies = [
     "psycopg-pool==3.3.3",
     "cryptography==46.0.4",
     "ortools==9.15.6755",
+    "pypdf==6.4.1",
 ]
 
 [tool.setuptools]
