@@ -21909,7 +21909,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         add_table("Grade Distribution Analysis per Assigned Class, Stream and Subject",
                   grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
         grade_totals = {
-            grade: sum(int(row[3+index] or 0) for row in grade_distribution_rows)
+            grade: sum(int(row[4+index] or 0) for row in grade_distribution_rows)
             for index, grade in enumerate(grade_columns)
         }
         grade_chart_labels = list(grade_totals.keys())
