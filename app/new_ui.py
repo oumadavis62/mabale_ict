@@ -20582,9 +20582,10 @@ def _msa_svg_chart(title, labels, values, chart_type="bar", subtitle=""):
     return "<section class='msa-chart-card'><div class='msa-chart-heading'><h3>%s</h3>%s</div>%s</section>"%(escape(str(title)),subtitle_html,svg)
 
 
-def _msa_subject_grade_coverage(cur, school_id, rows, grading_rules):
+def _msa_subject_grade_coverage(cur, school_id, rows, grading_rules, selected_exam_count=None):
     """Grade each learner's mean selected-exam subject result and include the historical cohort."""
     grouped={}
+    exam_count=max(1,int(selected_exam_count or len({int(row["exam_id"]) for row in rows or []}) or 1))
     for row in rows or []:
         try:
             subject_id=int(row["subject_id"]); student_id=int(row["student_id"])
@@ -20605,7 +20606,7 @@ def _msa_subject_grade_coverage(cur, school_id, rows, grading_rules):
         cohort=set(roster.get("student_ids",set())) | set(student_scores)
         counts={}
         for student_id,scores in student_scores.items():
-            mean=sum(scores)/len(scores) if scores else 0.0
+            mean=sum(scores)/exam_count if scores else 0.0
             grade,_,_=_subject_grade_details(cur,school_id,subject_id,mean,grading_rules,100)
             label=str(grade or "").strip()
             if not label or label in ("—","-"):
@@ -20737,7 +20738,7 @@ def _msa_workspace_page(request, section):
                 label=str(rule["grade"] or "—").strip() or "—"
                 if label not in workspace_grade_order and label!="—":
                     workspace_grade_order.append(label)
-        grade_headers,grade_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,scoped,workspace_grading_rules)
+        grade_headers,grade_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,scoped,workspace_grading_rules,len(exam_ids))
         grade_total=sum(int(row[-4] or 0) for row in grade_rows)
         grade_distribution_html=(
             "<section class='msa-grade-distribution'><div class='msa-grade-heading'>"
@@ -21190,7 +21191,7 @@ def class_marksheet_analysis(
             vals = [x["average"] for sid2, x in view_data["summaries"].items() if view_data["students"].get(sid2, {}).get("class_name") == name]
             class_summary.append([name, "%.2f%%" % (sum(vals) / len(vals) if vals else 0), len(vals)])
         subject_table = _msa_html_table(["Subject", "Students sat", "Mean %", "Highest %", "Lowest %"], subject_rows)
-        grade_headers,grade_coverage_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,view_rows,view_data["grading_rules"])
+        grade_headers,grade_coverage_rows,grade_percent_headers,grade_percent_rows=_msa_subject_grade_coverage(cur,sid,view_rows,view_data["grading_rules"],len(selected_exam_ids))
         grade_table=(
             "<h3>Grade distribution and assessment coverage by subject</h3>"
             +_msa_html_table(grade_headers,grade_coverage_rows,"No subject cohorts or recorded results are available.")
