@@ -21934,46 +21934,28 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     f"{current_rank}/{total_groups}"
                 )
 
-        # OVERALL RANK: combine the different subjects into one mean for each
-        # class/stream. Use the subjects common to all compared groups so a
-        # group is not advantaged by having a longer subject list. Within each
-        # group, each eligible learner averages only subjects actually sat;
-        # learners with no eligible result are excluded from that group mean.
-        subjects_by_rank_group = {}
-        for group_key, subject_id in rank_group_subject_students:
-            subjects_by_rank_group.setdefault(group_key, set()).add(subject_id)
-        common_rank_subjects = (
-            set.intersection(*subjects_by_rank_group.values())
-            if subjects_by_rank_group else set()
+        # OVERALL RANK: rank every assessed class/stream + subject result
+        # together in one school-wide list. The ranking value is the mean of
+        # learner subject means for that class/stream and subject. Therefore,
+        # five subjects assessed by five class/stream groups produce 25 entries.
+        overall_subject_entries = sorted(
+            class_rank_means.items(),
+            key=lambda entry: (
+                -entry[1], entry[0][0][0].casefold(),
+                entry[0][0][1].casefold(), subjects.get(entry[0][1], "").casefold()
+            )
         )
-        overall_group_student_values = {}
-        for (group_key, subject_id, student_id), mean_value in rank_student_subject_means.items():
-            if subject_id in common_rank_subjects:
-                overall_group_student_values.setdefault(group_key, {}).setdefault(
-                    student_id, []
-                ).append(mean_value)
-        overall_group_means = {}
-        for group_key, learner_subject_values in overall_group_student_values.items():
-            learner_means = [
-                sum(values) / len(values)
-                for values in learner_subject_values.values() if values
-            ]
-            if learner_means:
-                overall_group_means[group_key] = sum(learner_means) / len(learner_means)
-
-        ranked_overall_groups = sorted(
-            overall_group_means.items(),
-            key=lambda entry: (-entry[1], entry[0][0].casefold(), entry[0][1].casefold())
-        )
-        overall_group_ranks = {}
-        total_assessed_groups = len(ranked_overall_groups)
+        overall_subject_rank_values = {}
+        total_overall_subject_entries = len(overall_subject_entries)
         previous_mean = None
         current_rank = 0
-        for index, (group_key, mean_value) in enumerate(ranked_overall_groups, 1):
+        for index, ((group_key, subject_id), mean_value) in enumerate(overall_subject_entries, 1):
             if previous_mean is None or abs(mean_value - previous_mean) > 0.000001:
                 current_rank = index
                 previous_mean = mean_value
-            overall_group_ranks[group_key] = f"{current_rank}/{total_assessed_groups}"
+            overall_subject_rank_values[(group_key, subject_id)] = (
+                f"{current_rank}/{total_overall_subject_entries}"
+            )
 
         # Preserve the existing subject-specific ranks for the other analysis
         # sections; their ranking scope and display remain unchanged.
@@ -22071,7 +22053,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     ("%.2f%%" % benchmark) if benchmark is not None else "—",
                     ("%+.2f pp" % gap) if gap is not None else "—", signal,
                     class_rank_values.get((group_key, subject_id), "—"),
-                    overall_group_ranks.get(group_key, "—"),
+                    overall_subject_rank_values.get((group_key, subject_id), "—"),
                     ("%.2f%%" % highest) if highest is not None else "—",
                     ("%.2f%%" % lowest) if lowest is not None else "—"
                 ]
@@ -22090,7 +22072,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             grade_w = doc.width*.28/max(1, len(grade_columns))
             outcome_widths = [doc.width*.05, doc.width*.05, doc.width*.04, doc.width*.05]
             teacher_metrics = [doc.width*.06, doc.width*.055,
-                               doc.width*.07, doc.width*.035, doc.width*.035,
+                               doc.width*.07, doc.width*.035, doc.width*.055,
                                doc.width*.06, doc.width*.06]
             grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + teacher_metrics
         else:
