@@ -21216,9 +21216,7 @@ def class_marksheet_analysis(
             ranking_rows, "No eligible class results are available for the selected examinations."
         )
         stream_groups = {}
-        for row in all_rows:
-            if class_name and row["class_name"] != class_name:
-                continue
+        for row in view_rows:
             key = (row["class_name"], row["stream"] or "No stream")
             stream_groups.setdefault(key, {}).setdefault(row["student_id"], [])
             stream_groups[key][row["student_id"]].append(row["percentage"])
@@ -21230,6 +21228,63 @@ def class_marksheet_analysis(
                 "%.2f%%" % (sum(averages) / len(averages) if averages else 0),
                 "%.2f%%" % (max(averages) if averages else 0),
             ])
+        class_table=_msa_html_table(["Class","Mean learner average","Learners assessed"],class_summary)
+        gender_groups={}
+        for learner_id,summary in view_data["summaries"].items():
+            info=view_data["students"].get(learner_id,{})
+            raw_gender=str(info.get("gender") or "").strip().casefold()
+            if raw_gender in ("m","male","boy","boys"): gender_label="Male"
+            elif raw_gender in ("f","female","girl","girls"): gender_label="Female"
+            else: gender_label="Not specified"
+            gender_groups.setdefault(gender_label,[]).append(float(summary.get("average") or 0))
+        gender_rows=[]
+        for gender_label,scores in sorted(gender_groups.items()):
+            gender_rows.append([gender_label,len(scores),"%.2f%%"%(sum(scores)/len(scores) if scores else 0),
+                                "%.2f%%"%(max(scores) if scores else 0),"%.2f%%"%(min(scores) if scores else 0)])
+        gender_table=_msa_html_table(["Gender","Learners","Mean","Highest","Lowest"],gender_rows)
+        learner_scores=[float(item.get("average") or 0) for item in view_data["summaries"].values()]
+        performance_bands=[("0–39%",0,40),("40–49%",40,50),("50–59%",50,60),
+                           ("60–69%",60,70),("70–79%",70,80),("80–100%",80,101)]
+        distribution_rows=[]
+        distribution_labels=[]; distribution_shares=[]
+        for label,lower,upper in performance_bands:
+            count=sum(1 for score in learner_scores if lower<=score<upper)
+            share=(count*100/len(learner_scores)) if learner_scores else 0.0
+            distribution_rows.append([label,count,"%.1f%%"%share])
+            distribution_labels.append(label); distribution_shares.append(share)
+        performance_distribution_html=(
+            "<h3>Learner performance distribution</h3>"
+            "<p class='msa-analysis-note'>Descriptive percentage bands only; these are not pass/fail decisions and do not replace configured grading rules.</p>"
+            +_msa_html_table(["Average percentage band","Learners","Share of assessed learners"],distribution_rows,
+                             "No learner averages are available.")
+        )
+        heatmap_subject_ids=sorted(view_data["subjects"],key=lambda value:str(view_data["subjects"][value]).casefold())
+        heatmap_groups={}
+        for (learner_id,subject_id),result in view_data["aggregated"].items():
+            info=view_data["students"].get(learner_id,{})
+            group_key=(str(info.get("class_name") or "Unassigned"),str(info.get("stream") or "No stream"))
+            heatmap_groups.setdefault(group_key,{}).setdefault(subject_id,[]).append(float(result.get("percentage") or 0))
+        heatmap_head="<tr><th>Class / stream</th>"+ "".join("<th>%s</th>"%escape(str(view_data["subjects"].get(subject_id,"Subject"))) for subject_id in heatmap_subject_ids)+"</tr>"
+        heatmap_body=[]
+        for group_key,subject_values in sorted(heatmap_groups.items(),key=lambda item:(item[0][0].casefold(),item[0][1].casefold())):
+            cells=[]
+            for subject_id in heatmap_subject_ids:
+                scores=subject_values.get(subject_id,[])
+                if not scores:
+                    cells.append("<td class='msa-heat-empty'>—</td>")
+                else:
+                    mean=sum(scores)/len(scores)
+                    band="strong" if mean>=75 else "good" if mean>=60 else "mid" if mean>=50 else "low" if mean>=40 else "critical"
+                    cells.append("<td class='msa-heat-%s'><strong>%.1f%%</strong></td>"%(band,mean))
+            heatmap_body.append("<tr><th>%s<br><small>%s</small></th>%s</tr>"%(
+                escape(group_key[0]),escape(group_key[1]),"".join(cells)))
+        heatmap_html=(
+            "<section class='msa-heatmap-panel'><div class='msa-heatmap-heading'><div><h3>Class and stream subject heatmap</h3>"
+            "<p>Each cell is the average learner percentage for that subject within the class and stream.</p></div>"
+            "<div class='msa-heatmap-legend'><span class='msa-heat-strong'>75–100</span><span class='msa-heat-good'>60–74</span>"
+            "<span class='msa-heat-mid'>50–59</span><span class='msa-heat-low'>40–49</span><span class='msa-heat-critical'>0–39</span></div></div>"
+            "<div class='msa-heatmap-scroll'><table class='msa-heatmap'><thead>%s</thead><tbody>%s</tbody></table></div></section>"
+        )%(heatmap_head,"".join(heatmap_body) or "<tr><td colspan='99'>No class-subject results are available.</td></tr>")
         # Actionable subject insights replace the old examination-trends view.
         # Only subjects with recorded results contribute to subject means.
         insight_items = []
@@ -21416,8 +21471,33 @@ def class_marksheet_analysis(
             "Assessment coverage by subject",coverage_labels,coverage_values,"bar",
             "Assessed learners as a share of the historical cohort"
         )
+        class_chart=_msa_svg_chart(
+            "Class performance comparison",[row[0] for row in class_summary],
+            [float(str(row[1]).replace("%","") or 0) for row in class_summary],"bar",
+            "Mean learner average by class"
+        )
+        stream_chart=_msa_svg_chart(
+            "Stream performance comparison",["%s · %s"%(row[0],row[1]) for row in stream_rows],
+            [float(str(row[3]).replace("%","") or 0) for row in stream_rows],"bar",
+            "Mean learner average by class and stream"
+        )
+        gender_chart=_msa_svg_chart(
+            "Gender performance comparison",[row[0] for row in gender_rows],
+            [float(str(row[2]).replace("%","") or 0) for row in gender_rows],"bar",
+            "Mean learner average; groups with no recorded gender are shown separately"
+        )
+        distribution_chart=_msa_svg_chart(
+            "Learner performance distribution",distribution_labels,distribution_shares,"bar",
+            "Share of assessed learners in each descriptive percentage band"
+        )
+        ranking_chart=_msa_svg_chart(
+            "Class ranking by mean",[str(item["class_name"]) for item in ranking],
+            [float(item["mean"]) for item in ranking],"bar",
+            "Class mean percentages using the existing common-subject ranking method"
+        )
         whole_school_charts=(
-            "<div class='msa-chart-grid'>"+whole_subject_chart+whole_exam_chart+whole_coverage_chart+"</div>"
+            "<div class='msa-chart-grid'>"+whole_subject_chart+whole_exam_chart+whole_coverage_chart
+            +class_chart+stream_chart+gender_chart+distribution_chart+ranking_chart+"</div>"
         )
         def _msa_compact_section(title, html, opened=False):
             html = re.sub(r"<h2>.*?</h2>", "", html, count=1, flags=re.S)
@@ -21432,6 +21512,10 @@ def class_marksheet_analysis(
             summary_cards
             + whole_school_charts
             + _msa_compact_section("Subject Performance", subject_table, True)
+            + _msa_compact_section("Class Performance Overview", class_table)
+            + _msa_compact_section("Class and Stream Subject Heatmap", heatmap_html, True)
+            + _msa_compact_section("Gender Performance Analysis", "<h2>Gender Performance Analysis</h2>"+gender_table)
+            + _msa_compact_section("Learner Performance Distribution", performance_distribution_html)
             + _msa_compact_section("Individual Student Performance", content_by_view["students"])
             + _msa_compact_section("Stream Comparison", content_by_view["streams"])
             + _msa_compact_section("School-wide Class Rankings", content_by_view["rankings"])
@@ -21779,7 +21863,26 @@ def class_marksheet_analysis(
 .msa-chart-line{fill:none;stroke:#247447;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .msa-chart-point{fill:#fff;stroke:#247447;stroke-width:3}
 .msa-chart-empty{color:#718176;font-size:12px}
-@media(max-width:760px){.msa-chart-grid{grid-template-columns:1fr}.msa-chart-card{padding:12px}}
+.msa-analysis-note{margin:6px 0 12px;color:#718176;font-size:11px;line-height:1.5}
+.msa-heatmap-panel{margin:14px 0;padding:15px;border:1px solid #dce8df;border-radius:12px;background:#fff}
+.msa-heatmap-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:12px}
+.msa-heatmap-heading h3{margin:0;color:#214b32;font-size:15px}
+.msa-heatmap-heading p{margin:5px 0 0;color:#718176;font-size:11px}
+.msa-heatmap-legend{display:flex;flex-wrap:wrap;gap:5px}
+.msa-heatmap-legend span{padding:5px 7px;border-radius:5px;font-size:9px;font-weight:800;color:#244631}
+.msa-heatmap-scroll{overflow:auto}
+.msa-heatmap{width:100%;min-width:620px;border-collapse:separate;border-spacing:3px}
+.msa-heatmap th{padding:9px 8px;background:#f5f9f5;color:#315342;font-size:10px;text-align:center;white-space:nowrap}
+.msa-heatmap tbody th{text-align:left;min-width:130px}
+.msa-heatmap tbody th small{color:#718176;font-weight:500}
+.msa-heatmap td{min-width:65px;padding:10px 7px;border-radius:6px;text-align:center;font-size:11px}
+.msa-heat-strong{background:#ccebd5!important;color:#14532d!important}
+.msa-heat-good{background:#e1f2e5!important;color:#205b35!important}
+.msa-heat-mid{background:#f2f4d8!important;color:#65651f!important}
+.msa-heat-low{background:#ffebc7!important;color:#8a4b12!important}
+.msa-heat-critical{background:#fbd9d9!important;color:#922b2b!important}
+.msa-heat-empty{background:#f1f5f2!important;color:#94a39a!important}
+@media(max-width:760px){.msa-chart-grid{grid-template-columns:1fr}.msa-chart-card{padding:12px}.msa-heatmap-heading{flex-direction:column}}
 </style>"""
         )
         return _school_page(request, page_heading, body)
