@@ -21495,7 +21495,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             clean = clean[:10]
             def axis_label_lines(raw_label):
                 # Break long category names into two compact, readable lines.
-                tokens = [part for part in re.split(r"[\\s·,/]+", str(raw_label)) if part]
+                tokens = [part for part in re.split(r"[\s·,/]+", str(raw_label)) if part]
                 if not tokens:
                     return ("", "")
                 first = tokens[0]
