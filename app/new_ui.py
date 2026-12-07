@@ -20589,7 +20589,7 @@ def _msa_workspace_page(request, section):
             <label>Stream<select name="stream">%s</select></label>
             <label>Teacher<select name="teacher_id">%s</select></label>
             <label>Subject<select name="subject_id">%s</select></label>
-          </div></form>"""%(exam_picker_label,exam_options,class_options,stream_options,teacher_options,subject_options,escape(exam_label or "No examination selected"))
+          </div></form>"""%(exam_picker_label,exam_options,class_options,stream_options,teacher_options,subject_options)
         subject_names={int(x["id"]):str(x["name"] or "") for x in subject_rows}
         class_names={int(x["id"]):str(x["name"] or "") for x in class_rows}
         grouped={}
