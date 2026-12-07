@@ -20670,6 +20670,51 @@ def _msa_svg_boxplot_chart(title, distributions, subtitle=""):
     return "<section class='msa-chart-card'><div class='msa-chart-heading'><h3>%s</h3>%s</div>%s</section>"%(escape(str(title)),subtitle_html,svg)
 
 
+def _msa_svg_multi_line_chart(title, x_labels, series, subtitle=""):
+    """Render several subject trend lines in one responsive SVG chart."""
+    palette=["#247447","#4779b8","#d18a32","#8056a8","#0d8b8b","#bd5b67"]
+    usable=[]
+    for label,values in (series or [])[:6]:
+        cleaned=[]
+        for value in list(values or [])[:len(x_labels or [])]:
+            try: cleaned.append(max(0.0,min(100.0,float(value))) if value is not None else None)
+            except (TypeError,ValueError): cleaned.append(None)
+        if any(value is not None for value in cleaned):
+            usable.append((str(label),cleaned))
+    if not x_labels or not usable:
+        return "<section class='msa-chart-card'><h3>%s</h3><p class='msa-chart-empty'>No subject trends are available for this selection.</p></section>"%escape(str(title))
+    width,height=760,330; left,right,top,bottom=54,18,24,76
+    plot_w=width-left-right; plot_h=height-top-bottom
+    def xpos(index): return left+(plot_w*index/(len(x_labels)-1 if len(x_labels)>1 else 1))
+    def ypos(value): return top+plot_h-(value/100.0)*plot_h
+    parts=[]
+    for tick in (0,25,50,75,100):
+        y=ypos(tick)
+        parts.append("<line x1='%s' y1='%.1f' x2='%s' y2='%.1f' class='msa-chart-gridline'/>"%(left,y,width-right,y))
+        parts.append("<text x='%s' y='%.1f' text-anchor='end' class='msa-chart-axis'>%s</text>"%(left-9,y+4,tick))
+    for index,label in enumerate(x_labels):
+        parts.append("<text x='%.1f' y='%s' text-anchor='middle' class='msa-chart-label'>%s</text>"%(xpos(index),height-48,escape(str(label)[:14])))
+    legend=[]
+    for series_index,(label,values) in enumerate(usable):
+        color=palette[series_index%len(palette)]
+        segments=[]; current=[]
+        for index,value in enumerate(values):
+            if value is None:
+                if current: segments.append(current); current=[]
+                continue
+            current.append((xpos(index),ypos(value),index,value))
+        if current: segments.append(current)
+        for segment in segments:
+            path=" ".join(("M" if i==0 else "L")+" %.1f %.1f"%(point[0],point[1]) for i,point in enumerate(segment))
+            parts.append("<path d='%s' fill='none' stroke='%s' stroke-width='2.7' stroke-linecap='round' stroke-linejoin='round'/>"%(path,color))
+            for x,y,index,value in segment:
+                parts.append("<circle cx='%.1f' cy='%.1f' r='3.8' fill='%s'><title>%s · %s: %.2f%%</title></circle>"%(x,y,color,escape(label),escape(str(x_labels[index])),value))
+        legend.append("<span><i style='background:%s'></i>%s</span>"%(color,escape(label)))
+    subtitle_html=("<p>%s</p>"%escape(str(subtitle))) if subtitle else ""
+    svg="<svg class='msa-chart-svg' viewBox='0 0 %s %s' role='img' aria-label='%s'>%s</svg>"%(width,height,escape(str(title)),"".join(parts))
+    return "<section class='msa-chart-card'><div class='msa-chart-heading'><h3>%s</h3>%s</div>%s<div class='msa-chart-legend'>%s</div></section>"%(escape(str(title)),subtitle_html,svg,"".join(legend))
+
+
 def _msa_workspace_page(request, section):
     sid=_school_session(request)
     if not sid: return RedirectResponse("/",status_code=303)
@@ -20862,6 +20907,42 @@ def _msa_workspace_page(request, section):
             ["Examination","Learners","Subject results","Mean recorded mark","Highest","Lowest"],
             exam_profile_rows,"No examination results match the selected filters."
         )
+        comparison_exams=sorted(
+            [exam for exam in exams if int(exam["id"]) in exam_ids],
+            key=lambda exam:(str(exam["year"] or ""),str(exam["term"] or ""),int(exam["id"]))
+        )
+        comparison_exam_labels=["%s %s"%(str(exam["name"] or ""),str(exam["year"] or "")) for exam in comparison_exams]
+        subject_exam_scores={}
+        for item in scoped:
+            subject_exam_scores.setdefault(int(item["subject_id"]),{}).setdefault(int(item["exam_id"]),[]).append(float(item["percentage"]))
+        subject_exam_rows=[]; subject_line_series=[]
+        subject_overall_means=[]
+        for subject_id,exam_map in subject_exam_scores.items():
+            observed=[sum(values)/len(values) for values in exam_map.values() if values]
+            subject_overall_means.append((subject_id,sum(observed)/len(observed) if observed else 0.0))
+        for subject_id,_overall in sorted(subject_overall_means,key=lambda item:subject_names.get(item[0],"").casefold()):
+            values=[(sum(subject_exam_scores[subject_id][int(exam["id"])])/len(subject_exam_scores[subject_id][int(exam["id"])])
+                     if subject_exam_scores.get(subject_id,{}).get(int(exam["id"])) else None) for exam in comparison_exams]
+            observed=[value for value in values if value is not None]
+            change=(observed[-1]-observed[0]) if len(observed)>1 else None
+            subject_exam_rows.append([subject_names.get(subject_id,"Unknown subject")]
+                +[("%.2f%%"%value) if value is not None else "—" for value in values]
+                +[("%+.2f pp"%change) if change is not None else "—"])
+        top_subject_ids=[item[0] for item in sorted(subject_overall_means,key=lambda item:item[1],reverse=True)[:6]]
+        for subject_id in top_subject_ids:
+            values=[(sum(subject_exam_scores[subject_id][int(exam["id"])])/len(subject_exam_scores[subject_id][int(exam["id"])])
+                     if subject_exam_scores.get(subject_id,{}).get(int(exam["id"])) else None) for exam in comparison_exams]
+            subject_line_series.append((subject_names.get(subject_id,"Unknown subject"),values))
+        subject_exam_matrix_html=(
+            "<h3>Subject-by-examination comparison</h3>"
+            "<p class='msa-analysis-note'>Each cell is the mean of recorded marks for that subject in that examination. The final column shows the first-to-last change where at least two examinations contain results.</p>"
+            +_msa_workspace_table(["Subject"]+comparison_exam_labels+["Change (pp)"],subject_exam_rows,
+                                  "No subject-by-examination comparisons are available.")
+        )
+        workspace_subject_trend_chart=_msa_svg_multi_line_chart(
+            "Subject performance trends",comparison_exam_labels,subject_line_series,
+            "Up to six subject trends; gaps indicate no recorded results for that subject in that examination"
+        )
         chart_subject_rows=sorted(table_rows,key=lambda row:float(str(row[-3]).replace("%","") or 0),reverse=True)[:10]
         chart_subject_labels=[" · ".join(str(v) for v in row[:3]) for row in chart_subject_rows]
         chart_subject_values=[float(str(row[-3]).replace("%","") or 0) for row in chart_subject_rows]
@@ -20874,6 +20955,7 @@ def _msa_workspace_page(request, section):
             +_msa_svg_chart("Performance by analysis group",chart_subject_labels,chart_subject_values,"bar","Mean percentage; highest-performing groups shown first")
             +_msa_svg_chart("Examination performance trend",chart_exam_labels,chart_exam_values,"line","Mean recorded mark for each selected examination")
             +_msa_svg_chart("Assessment coverage by subject",chart_coverage_labels,chart_coverage_values,"bar","Percentage of the historical cohort with recorded subject results")
+            +workspace_subject_trend_chart
             +"</div>"
         )
         export_query="&".join("%s=%s"%(key,quote(str(value),safe="")) for key,value in [
@@ -21011,7 +21093,7 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-table thead th{background:#f7fbf7!important;border-bottom-color:#dce8df!important;color:#315342!important}
 </style>"""
         for replacement in (escape(title), escape(intro), workspace_exports, nav, filters, kpis,
-                            escape(title + " results"), results_table, workspace_charts_html, grade_distribution_html + exam_profile_html, override_form, attribution_note):
+                            escape(title + " results"), results_table, workspace_charts_html, grade_distribution_html + exam_profile_html + subject_exam_matrix_html, override_form, attribution_note):
 
             body = body.replace("%s", str(replacement), 1)
         return _school_page(request,title,body)
@@ -21478,13 +21560,14 @@ def class_marksheet_analysis(
                     item["subject_name"], "%.1f" % item["mark"], "%.2f%%" % item["percentage"],
                     grade, "%.1f" % float(points or 0), comment or ""
                 ])
-            for exam_id in selected_exam_ids:
+            for exam in sorted([item for item in filtered_exams if int(item["id"]) in selected_exam_ids],
+                               key=lambda item:(str(item["year"] or ""),str(item["term"] or ""),int(item["id"]))):
+                exam_id=int(exam["id"])
                 per_subject = {}
                 for mark_row in view_rows:
                     if mark_row["student_id"] == selected_student and mark_row["exam_id"] == exam_id:
                         per_subject.setdefault(mark_row["subject_id"], []).append(mark_row["percentage"])
                 subject_means = [sum(vals) / len(vals) for vals in per_subject.values() if vals]
-                exam = next((item for item in filtered_exams if int(item["id"]) == exam_id), None)
                 if subject_means:
                     individual_trend_rows.append([
                         (str(exam["name"] or "") + " " + str(exam["year"] or "")) if exam else str(exam_id),
@@ -21517,6 +21600,48 @@ def class_marksheet_analysis(
             )
         else:
             individual_head = "<p>Select a learner with recorded marks to see subject strengths and weaknesses.</p>"
+        learner_exam_scores={}
+        for mark_row in view_rows:
+            learner_exam_scores.setdefault(int(mark_row["student_id"]),{}).setdefault(int(mark_row["exam_id"]),[]).append(float(mark_row["percentage"]))
+        learner_progress_rows=[]; progress_counts={"Improving":0,"Stable":0,"Declining":0,"Insufficient history":0}
+        for learner_id,exam_map in learner_exam_scores.items():
+            sequence=[]
+            for exam in sorted([item for item in filtered_exams if int(item["id"]) in selected_exam_ids],
+                               key=lambda item:(str(item["year"] or ""),str(item["term"] or ""),int(item["id"]))):
+                values=exam_map.get(int(exam["id"]),[])
+                if values: sequence.append((exam,sum(values)/len(values)))
+            if not sequence: continue
+            first_exam,first_mean=sequence[0]; last_exam,last_mean=sequence[-1]
+            change=last_mean-first_mean if len(sequence)>1 else None
+            status=("Improving" if change>1.0 else "Declining" if change< -1.0 else "Stable") if change is not None else "Insufficient history"
+            progress_counts[status]+=1
+            info=view_data["students"].get(learner_id,{})
+            learner_progress_rows.append([
+                info.get("name","Unknown learner"),info.get("admission_no",""),
+                info.get("class_name",""),info.get("stream",""),
+                len(sequence),"%.2f%%"%first_mean,"%.2f%%"%last_mean,
+                ("%+.2f pp"%change) if change is not None else "—",status
+            ])
+        learner_progress_rows.sort(key=lambda row:({"Declining":0,"Improving":1,"Stable":2,"Insufficient history":3}.get(row[-1],4),str(row[0]).casefold()))
+        learner_progress_html=(
+            "<div class='msa-progress-summary'>"
+            +"".join("<div><small>%s</small><strong>%d</strong></div>"%(escape(label),count) for label,count in progress_counts.items())
+            +"</div><p class='msa-analysis-note'>Progress compares the first and last selected examinations with recorded results. Changes within ±1 percentage point are treated as stable; this is a descriptive indicator, not a causal judgement.</p>"
+            +_msa_html_table(["Learner","Admission No.","Class","Stream","Exams with results","First mean","Latest mean","Change","Progress"],
+                             learner_progress_rows,"No learner progression records are available.")
+        )
+        individual_trend_chart=_msa_svg_chart(
+            "Selected learner progress",
+            [row[0] for row in individual_trend_rows],
+            [float(str(row[2]).replace("%","") or 0) for row in individual_trend_rows],
+            "line","Mean recorded percentage across examinations, shown chronologically"
+        )
+        individual_subject_chart=_msa_svg_chart(
+            "Selected learner subject profile",
+            [row[0] for row in individual_rows],
+            [float(str(row[2]).replace("%","") or 0) for row in individual_rows],
+            "bar","Mean selected-exam percentage by subject"
+        )
         insights_css = """<style>
         .msa-insight-intro{color:#536274;max-width:850px;line-height:1.6;margin:0 0 18px}
         .msa-insight-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin:18px 0 22px}
@@ -21564,7 +21689,8 @@ def class_marksheet_analysis(
                         "<input type='hidden' name='year' value='%s'><input type='hidden' name='term' value='%s'>" % (escape(year), escape(term)) +
                         "<input type='hidden' name='class_name' value='%s'><input type='hidden' name='stream' value='%s'>" % (escape(class_name), escape(stream)) +
                         "<label>Student<select name='student_id'>%s</select></label><button class='msa-button'>View student</button></form>" % "".join(student_options) +
-                        individual_head + _msa_html_table(["Subject", "Mean mark", "Percentage", "Grade", "Points", "Performance comment"], individual_rows) +
+                        individual_head + "<div class='msa-chart-grid'>" + individual_trend_chart + individual_subject_chart + "</div>" +
+                        _msa_html_table(["Subject", "Mean mark", "Percentage", "Grade", "Points", "Performance comment"], individual_rows) +
                         "<h3>Progress across selected examinations</h3>" +
                         _msa_html_table(["Examination", "Subjects sat", "Average percentage"], individual_trend_rows),
             "streams": "<h2>Stream Comparison</h2>" + _msa_html_table(["Class", "Stream", "Students assessed", "Mean", "Highest learner mean"], stream_rows),
@@ -21654,6 +21780,7 @@ def class_marksheet_analysis(
             + _msa_compact_section("Class and Stream Subject Heatmap", heatmap_html, True)
             + _msa_compact_section("Gender Performance Analysis", "<h2>Gender Performance Analysis</h2>"+gender_table)
             + _msa_compact_section("Learner Performance Distribution", performance_distribution_html)
+            + _msa_compact_section("Learner Progress Monitoring", learner_progress_html)
             + _msa_compact_section("Individual Student Performance", content_by_view["students"])
             + _msa_compact_section("Stream Comparison", content_by_view["streams"])
             + _msa_compact_section("School-wide Class Rankings", content_by_view["rankings"])
@@ -22003,7 +22130,14 @@ def class_marksheet_analysis(
 .msa-box-whisker,.msa-box-cap{stroke:#4f8060;stroke-width:2}
 .msa-box-range{fill:#cfe9d5;stroke:#4f8060;stroke-width:1.5}
 .msa-box-median{stroke:#174b2b;stroke-width:3}
-.msa-chart-empty{color:#718176;font-size:12px}
+ .msa-chart-empty{color:#718176;font-size:12px}
+.msa-chart-legend{display:flex;flex-wrap:wrap;gap:9px;margin-top:8px}
+.msa-chart-legend span{display:inline-flex;align-items:center;gap:5px;color:#607466;font-size:10px;font-weight:650}
+.msa-chart-legend i{display:inline-block;width:9px;height:9px;border-radius:50%}
+.msa-progress-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:12px 0}
+.msa-progress-summary>div{padding:12px;border:1px solid #dce8df;border-radius:9px;background:#f8fbf8}
+.msa-progress-summary small{display:block;color:#718176;font-size:10px;font-weight:700}
+.msa-progress-summary strong{display:block;margin-top:5px;color:#245b36;font-size:21px}
 .msa-analysis-note{margin:6px 0 12px;color:#718176;font-size:11px;line-height:1.5}
 .msa-heatmap-panel{margin:14px 0;padding:15px;border:1px solid #dce8df;border-radius:12px;background:#fff}
 .msa-heatmap-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:12px}
