@@ -20782,7 +20782,28 @@ def _msa_workspace_page(request, section):
         @media(max-width:1100px){.msa-workspace-page .msa-workspace-filter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
         @media(max-width:760px){.msa-workspace-page .msa-workspace-hero{align-items:flex-start;flex-direction:column;padding:18px}.msa-workspace-page .msa-hero-actions{justify-content:flex-start}.msa-workspace-page .msa-workspace-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.msa-workspace-page .msa-override-panel form{grid-template-columns:repeat(2,minmax(0,1fr))}}
         @media(max-width:520px){.msa-workspace-page .msa-workspace-nav{flex-wrap:nowrap;overflow-x:auto}.msa-workspace-page .msa-workspace-filter-grid,.msa-workspace-page .msa-override-panel form{grid-template-columns:1fr}.msa-workspace-page .msa-workspace-filter-top{align-items:flex-start;flex-direction:column}.msa-workspace-page .msa-workspace-apply{width:100%}.msa-workspace-page .msa-workspace-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.msa-workspace-page .msa-workspace-kpis>div{padding:12px}.msa-workspace-page .msa-workspace-kpis strong{font-size:20px}.msa-workspace-page .msa-workspace-results{padding:14px 12px}.msa-workspace-page .msa-workspace-filters{padding:15px 13px}}
-        @media print{.msa-workspace-page .msa-workspace-nav,.msa-workspace-page .msa-workspace-filters,.msa-workspace-page .msa-hero-actions,.msa-workspace-page .msa-override-panel{display:none!important}.msa-workspace-page{max-width:none!important}.msa-workspace-page .msa-workspace-hero,.msa-workspace-page .msa-workspace-results,.msa-workspace-page .msa-workspace-kpis>div{box-shadow:none!important;break-inside:avoid}}        </style>"""
+        @media print{.msa-workspace-page .msa-workspace-nav,.msa-workspace-page .msa-workspace-filters,.msa-workspace-page .msa-hero-actions,.msa-workspace-page .msa-override-panel{display:none!important}.msa-workspace-page{max-width:none!important}.msa-workspace-page .msa-workspace-hero,.msa-workspace-page .msa-workspace-results,.msa-workspace-page .msa-workspace-kpis>div{box-shadow:none!important;break-inside:avoid}}        
+        /* Match the system's established soft green gradient page theme. */
+        .msa-workspace-page{--msa-ink:#214b32;--msa-muted:#64796a;--msa-line:#dce8df;--msa-accent:#176b3d;color:var(--msa-ink)!important}
+        .msa-workspace-page .msa-workspace-hero{background:linear-gradient(120deg,#e5f2e8,#f8fbf8 62%,#d9eddf)!important;border:1px solid #d4e5d8!important;box-shadow:0 5px 18px rgba(37,75,50,.06)!important;color:#214b32!important}
+        .msa-workspace-page .msa-workspace-hero h1{color:#183f2a!important}
+        .msa-workspace-page .msa-workspace-hero p{color:#5d7464!important}
+        .msa-workspace-page .msa-eyebrow,.msa-workspace-page .msa-section-kicker{color:#397452!important}
+        .msa-workspace-page .msa-workspace-nav{border-bottom-color:#dce8df!important}
+        .msa-workspace-page .msa-workspace-nav a{color:#315342!important;border-radius:8px 8px 0 0!important}
+        .msa-workspace-page .msa-workspace-nav a:hover{background:#edf6ef!important;color:#176b3d!important}
+        .msa-workspace-page .msa-workspace-nav a.active{border-bottom-color:#176b3d!important;color:#176b3d!important;background:#edf6ef!important}
+        .msa-workspace-page .msa-workspace-exports a{background:linear-gradient(120deg,#176b3d,#287b49)!important;border-color:#176b3d!important;color:#fff!important}
+        .msa-workspace-page .msa-workspace-exports button{color:#315342!important;border-color:#d5e5d7!important}
+        .msa-workspace-page .msa-workspace-filter-top h2,.msa-workspace-page .msa-results-heading h2,.msa-workspace-page .msa-grade-heading h3{color:#214b32!important}
+        .msa-workspace-page .msa-workspace-apply,.msa-workspace-page .msa-override-panel button{background:linear-gradient(120deg,#176b3d,#287b49)!important;border-color:#176b3d!important}
+        .msa-workspace-page .msa-exam-picker summary strong,.msa-workspace-page .msa-override-panel summary{color:#176b3d!important}
+        .msa-workspace-page .msa-workspace-kpis strong,.msa-workspace-page .msa-grade-heading>strong{color:#245b36!important}
+        .msa-workspace-page .msa-workspace-kpis>div{border-color:#dce8df!important}
+        .msa-workspace-page .msa-workspace-filters,.msa-workspace-page .msa-workspace-results,.msa-workspace-page .msa-override-panel{border-color:#dce8df!important}
+        .msa-workspace-page .msa-table-wrap{border-color:#dce8df!important}
+        .msa-workspace-page .msa-table thead th{background:#f7fbf7!important;border-bottom-color:#dce8df!important;color:#315342!important}
+</style>"""
         for replacement in (escape(title), escape(intro), workspace_exports, nav, filters, kpis,
                             escape(title + " results"), results_table, grade_distribution_html, override_form, attribution_note):
 
