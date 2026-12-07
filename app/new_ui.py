@@ -21831,8 +21831,58 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             overall_group_ranks[group_key] = (
                 f"{current_rank}/{total_assessed_groups}" if total_assessed_groups else "—"
             )
+        # Rank each teacher-report class/stream against every class/stream
+        # that sat the same subject in the selected examinations. This source
+        # deliberately uses all_attributed_rows captured before UI filters, so
+        # the denominator is examination-wide rather than teacher-sheet-wide.
+        exam_wide_subject_student_scores = {}
+        for item in all_attributed_rows:
+            try:
+                group_key = (
+                    str(item.get("class_name") or classes.get(int(item["class_id"]), "Unassigned")),
+                    str(item.get("stream") or "No stream")
+                )
+                subject_id = int(item["subject_id"])
+                student_id = int(item["student_id"])
+                percentage = float(item.get("percentage") or 0)
+            except (KeyError, TypeError, ValueError):
+                continue
+            exam_wide_subject_student_scores.setdefault(
+                (subject_id, group_key), {}
+            ).setdefault(student_id, []).append(percentage)
+
+        exam_wide_subject_group_means = {}
+        for (subject_id, group_key), student_scores in exam_wide_subject_student_scores.items():
+            learner_means = [
+                sum(scores) / max(1, len(exam_ids))
+                for scores in student_scores.values() if scores
+            ]
+            if learner_means:
+                exam_wide_subject_group_means[(subject_id, group_key)] = (
+                    sum(learner_means) / len(learner_means)
+                )
+
+        exam_wide_subject_group_ranks = {}
+        exam_wide_groups_by_subject = {}
+        for (subject_id, group_key), mean_value in exam_wide_subject_group_means.items():
+            exam_wide_groups_by_subject.setdefault(subject_id, []).append((group_key, mean_value))
+        for subject_id, ranked_groups in exam_wide_groups_by_subject.items():
+            ranked_groups.sort(
+                key=lambda item: (-item[1], item[0][0].casefold(), item[0][1].casefold())
+            )
+            total_subject_classes = len(ranked_groups)
+            previous_mean = None
+            current_rank = 0
+            for index, (group_key, mean_value) in enumerate(ranked_groups, 1):
+                if previous_mean is None or abs(mean_value - previous_mean) > 0.000001:
+                    current_rank = index
+                    previous_mean = mean_value
+                exam_wide_subject_group_ranks[(group_key, subject_id)] = (
+                    f"{current_rank}/{total_subject_classes}"
+                )
+
         # Preserve the existing subject-specific ranks for the other analysis
-        # sections; only the teacher export uses overall class/stream ranks.
+        # sections; their ranking scope and display remain unchanged.
         subject_group_ranks = {}
         if section != "teacher":
             subject_group_means = {}
@@ -21926,7 +21976,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 base_row += [
                     ("%.2f%%" % benchmark) if benchmark is not None else "—",
                     ("%+.2f pp" % gap) if gap is not None else "—", signal,
-                    overall_group_ranks.get(group_key, "—"),
+                    exam_wide_subject_group_ranks.get((group_key, subject_id), "—"),
                     ("%.2f%%" % highest) if highest is not None else "—",
                     ("%.2f%%" % lowest) if lowest is not None else "—"
                 ]
