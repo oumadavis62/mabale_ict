@@ -21256,7 +21256,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
         from reportlab.lib.units import mm
         from reportlab.platypus import (
-            SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, KeepTogether
+            SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, KeepTogether,
+            KeepInFrame
         )
         from reportlab.graphics.shapes import Drawing, Line, Rect, String, Circle
 
@@ -21273,6 +21274,11 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         styles.add(ParagraphStyle(
             name="MSAExportSub", parent=styles["Normal"], alignment=1,
             fontSize=7.5, leading=9, textColor=colors.HexColor("#617468")
+        ))
+        styles.add(ParagraphStyle(
+            name="MSAExportExamDetails", parent=styles["Normal"], alignment=1,
+            fontName="Helvetica-Bold", fontSize=8.4, leading=10,
+            textColor=colors.HexColor("#315342")
         ))
         styles.add(ParagraphStyle(
             name="MSAExportTeacherSubtitle", parent=styles["Normal"], alignment=1,
@@ -21331,13 +21337,24 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             filter_parts.append("Subject: " + subjects.get(int(subject_filter), subject_filter))
         scope_label = " · ".join(filter_parts) if filter_parts else "All available groups"
         story.append(Paragraph(
-            escape(report_subtitle),
+            ("<u>" + escape(report_subtitle) + "</u>") if section == "teacher" else escape(report_subtitle),
             styles["MSAExportTeacherSubtitle"] if section == "teacher" else styles["MSAExportSub"]
         ))
         story.append(Spacer(1, 2*mm))
+        if section == "teacher" and teacher_filter:
+            selected_teacher_name = teacher_names.get(int(teacher_filter), teacher_filter)
+            scope_label = scope_label.replace(
+                "Teacher: " + selected_teacher_name,
+                "Teacher: <b>" + escape(selected_teacher_name) + "</b>"
+            )
+        exam_details_text = (
+            "<b>EXAMINATION DETAILS</b>  "
+            "<b>Examinations:</b> " + escape(exam_label) +
+            "  |  <b>Scope:</b> " + (scope_label if section == "teacher" else escape(scope_label))
+        )
         story.append(Paragraph(
-            escape("Selected examinations: " + exam_label + " | Scope: " + scope_label),
-            styles["MSAExportSub"]
+            exam_details_text,
+            styles["MSAExportExamDetails"] if section == "teacher" else styles["MSAExportSub"]
         ))
         story.append(Spacer(1, 4*mm))
 
@@ -21845,8 +21862,25 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             styles["MSAExportCell"]
         ))
 
+        school_logo_data = str(school["logo_data"] or "") if school and "logo_data" in school.keys() else ""
         def draw_footer(canvas, document):
             canvas.saveState()
+            if section == "teacher" and school_logo_data:
+                try:
+                    import base64
+                    from reportlab.lib.utils import ImageReader
+                    raw_logo = school_logo_data.split(",", 1)[1] if school_logo_data.startswith("data:") and "," in school_logo_data else school_logo_data
+                    logo_reader = ImageReader(BytesIO(base64.b64decode(raw_logo)))
+                    page_width, page_height = landscape(A4)
+                    logo_size = 15*mm
+                    logo_y = page_height - 19*mm
+                    canvas.drawImage(logo_reader, 11*mm, logo_y, width=logo_size, height=logo_size,
+                                     preserveAspectRatio=True, anchor="c", mask="auto")
+                    canvas.drawImage(logo_reader, page_width-11*mm-logo_size, logo_y,
+                                     width=logo_size, height=logo_size,
+                                     preserveAspectRatio=True, anchor="c", mask="auto")
+                except Exception as logo_exc:
+                    print("MABALE_ICT TEACHER ANALYSIS LOGO WARNING:", repr(logo_exc), flush=True)
             canvas.setStrokeColor(colors.HexColor("#d7e3d9"))
             canvas.setLineWidth(.45)
             canvas.line(11*mm, 11*mm, landscape(A4)[0]-11*mm, 11*mm)
@@ -21857,7 +21891,14 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             canvas.drawRightString(landscape(A4)[0]-11*mm, 7*mm, "Page %s" % document.page)
             canvas.restoreState()
 
-        doc.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
+        if section == "teacher":
+            # Keep the complete teacher report on one landscape page. If a
+            # large class/subject register exceeds the available height, scale
+            # the assembled content uniformly rather than creating page two.
+            one_page_report = KeepInFrame(doc.width, doc.height, story, mode="shrink", hAlign="CENTER", vAlign="TOP")
+            doc.build([one_page_report], onFirstPage=draw_footer, onLaterPages=draw_footer)
+        else:
+            doc.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
         filename = "Mabale_ICT_%s_Analysis.pdf" % section.title()
         return Response(
             content=buffer.getvalue(), media_type="application/pdf",
