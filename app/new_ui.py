@@ -20732,30 +20732,80 @@ def _msa_workspace_page(request, section):
             elif section=="stream": key=(x["class_id"],str(x["stream"] or "No stream"),x["subject_id"])
             else: key=(x["subject_id"],x["teacher_id"],x["class_id"],str(x["stream"] or "No stream"))
             grouped.setdefault(key,[]).append(x)
+        def _msa_student_subject_means(source_rows):
+            grouped_scores={}
+            for item in source_rows:
+                try:
+                    key=(int(item["subject_id"]),int(item["student_id"]))
+                    grouped_scores.setdefault(key,[]).append(float(item["percentage"]))
+                except (KeyError,TypeError,ValueError): continue
+            return {key:sum(values)/max(1,len(exam_ids)) for key,values in grouped_scores.items()}
+        school_subject_means={}
+        class_subject_means={}
+        for (subject_id,learner_id),score in _msa_student_subject_means(attributed).items():
+            school_subject_means.setdefault(subject_id,[]).append(score)
+        for item in attributed:
+            try:
+                class_subject_means.setdefault((int(item["class_id"]),int(item["subject_id"])),{}).setdefault(int(item["student_id"]),[]).append(float(item["percentage"]))
+            except (KeyError,TypeError,ValueError): continue
+        school_subject_mean={subject_id:(sum(values)/len(values) if values else 0.0) for subject_id,values in school_subject_means.items()}
+        class_subject_mean={}
+        for key,learner_scores in class_subject_means.items():
+            learner_means=[sum(values)/max(1,len(exam_ids)) for values in learner_scores.values()]
+            class_subject_mean[key]=sum(learner_means)/len(learner_means) if learner_means else 0.0
         table_rows=[]
         for key,items in grouped.items():
-            scores=[float(x["percentage"]) for x in items]
-            mean=sum(scores)/len(scores) if scores else 0.0
+            by_student={}
+            for item in items:
+                by_student.setdefault(int(item["student_id"]),[]).append(float(item["percentage"]))
+            learner_means=[sum(values)/max(1,len(exam_ids)) for values in by_student.values()]
+            mean=sum(learner_means)/len(learner_means) if learner_means else 0.0
+            high=max(learner_means) if learner_means else 0.0
+            low=min(learner_means) if learner_means else 0.0
             if section=="teacher":
                 teacher_id,subject_id,class_id,stream_name=key
                 labels=[teacher_names.get(teacher_id,"Unassigned"),subject_names.get(subject_id,"Unknown subject"),class_names.get(class_id,"Unknown class"),stream_name]
+                baseline=school_subject_mean.get(subject_id,0.0)
+                comparison=["%.2f%%"%baseline,"%+.2f pp"%(mean-baseline)]
+                comparison_headers=["School subject mean","Vs school mean"]
             elif section=="stream":
                 class_id,stream_name,subject_id=key
                 labels=[class_names.get(class_id,"Unknown class"),stream_name,subject_names.get(subject_id,"Unknown subject")]
+                baseline=class_subject_mean.get((class_id,subject_id),0.0)
+                comparison=["%.2f%%"%baseline,"%+.2f pp"%(mean-baseline)]
+                comparison_headers=["Class subject mean","Vs class mean"]
             else:
                 subject_id,teacher_id,class_id,stream_name=key
                 labels=[subject_names.get(subject_id,"Unknown subject"),teacher_names.get(teacher_id,"Unassigned"),class_names.get(class_id,"Unknown class"),stream_name]
-            table_rows.append(labels+[len({int(x["student_id"]) for x in items}),"%.2f%%"%mean,"%.2f%%"%max(scores),"%.2f%%"%min(scores)])
-        table_rows.sort(key=lambda x:tuple(str(v).casefold() for v in x[:2])+(-float(str(x[-3]).replace("%","")),))
+                baseline=school_subject_mean.get(subject_id,0.0)
+                comparison=["%.2f%%"%baseline,"%+.2f pp"%(mean-baseline)]
+                comparison_headers=["School subject mean","Vs school mean"]
+            chronological=sorted(
+                [exam for exam in exams if int(exam["id"]) in exam_ids],
+                key=lambda exam:(str(exam["year"] or ""),str(exam["term"] or ""),int(exam["id"]))
+            )
+            exam_means=[]
+            learner_count=max(1,len(by_student))
+            for exam in chronological:
+                exam_id=int(exam["id"])
+                exam_scores=[float(item["percentage"]) for item in items if int(item["exam_id"])==exam_id]
+                if exam_scores:
+                    exam_means.append(sum(exam_scores)/learner_count)
+            change=(exam_means[-1]-exam_means[0]) if len(exam_means)>1 else None
+            comparison.append(("%+.2f pp"%change) if change is not None else "—")
+            comparison_headers.append("Change across selected exams")
+            table_rows.append(labels+comparison+[len(by_student),"%.2f%%"%mean,"%.2f%%"%high,"%.2f%%"%low])
+        mean_column=-3
+        table_rows.sort(key=lambda row:tuple(str(v).casefold() for v in row[:2])+(-float(str(row[mean_column]).replace("%","")),))
         if section=="teacher":
-            headers=["Teacher","Subject","Class","Stream","Learners assessed","Mean","Highest","Lowest"]
-            intro="Review each teacher’s subject results, including class and stream breakdowns. Attribution prefers manual overrides, then historical allocations, and only then current allocations."
+            headers=["Teacher","Subject","Class","Stream","School subject mean","Vs school mean","Change across selected exams","Learners assessed","Mean","Highest","Lowest"]
+            intro="Review teacher-subject results against the school-wide mean for the same subject, with learner-level averages, attribution coverage and change across selected examinations. Results describe recorded learner outcomes and are not a standalone measure of teaching effectiveness."
         elif section=="stream":
-            headers=["Class","Stream","Subject","Learners assessed","Mean","Highest","Lowest"]
-            intro="See subject performance within each stream. Subjects appear only when saved marks exist in the selected examinations."
+            headers=["Class","Stream","Subject","Class subject mean","Vs class mean","Change across selected exams","Learners assessed","Mean","Highest","Lowest"]
+            intro="Compare each stream with the class-wide mean for the same subject, including performance gaps, learner-level averages and change across selected examinations."
         else:
-            headers=["Subject","Teacher","Class","Stream","Learners assessed","Mean","Highest","Lowest"]
-            intro="Compare teachers teaching the same subject and examine how results vary across classes and streams."
+            headers=["Subject","Teacher","Class","Stream","School subject mean","Vs school mean","Change across selected exams","Learners assessed","Mean","Highest","Lowest"]
+            intro="Compare teachers teaching the same subject against the school subject mean, including class context and changes across the selected examinations."
         results_table=_msa_workspace_table(headers,table_rows)
         # Show the grade spread for the exact same filtered result set. Each
         # saved learner-subject result is counted once, using its subject's
@@ -20834,7 +20884,8 @@ def _msa_workspace_page(request, section):
         if export_query: export_url += "?"+export_query
         workspace_exports="<div class='msa-export msa-workspace-exports'><a href='%s'>Download CSV</a><button type='button' onclick='window.print()'>Print analysis</button></div>"%escape(export_url,quote=True)
         assessed=len({int(x["student_id"]) for x in scoped})
-        overall_scores=[float(x["percentage"]) for x in scoped]
+        scoped_subject_scores=_msa_student_subject_means(scoped)
+        overall_scores=list(scoped_subject_scores.values())
         mean_score=sum(overall_scores)/len(overall_scores) if overall_scores else 0.0
         subject_count=len({int(x["subject_id"]) for x in scoped})
         classes_count=len({int(x["class_id"]) for x in scoped})
