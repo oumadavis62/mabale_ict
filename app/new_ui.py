@@ -21554,7 +21554,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     x = x0+slot*index+(slot-bar_w)/2
                     bar_h = plot_h*max(0,min(ceiling,value))/ceiling
                     drawing.add(Rect(x,y0,bar_w,bar_h,fillColor=green,strokeColor=green))
-                    value_label = str(int(round(value))) if abs(value-round(value)) < 0.05 else ("%.1f" % value)
+                    value_number = str(int(round(value))) if abs(value-round(value)) < 0.05 else ("%.1f" % value)
+                    value_label = value_number + " students"
                     drawing.add(String(x+bar_w/2, min(height-24, y0+bar_h+4), value_label,
                                        fontName="Helvetica-Bold", fontSize=5.8,
                                        fillColor=ink, textAnchor="middle"))
@@ -21759,17 +21760,19 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + ["Pass Rate %", "Fail Rate %", "Entries", "Mean %"]
         if section == "teacher":
             grade_distribution_headers += ["School mean", "Gap", "Signal", "Highest %", "Lowest %"]
-            fixed = [doc.width*.065, doc.width*.05, doc.width*.085]
-            grade_w = doc.width*.25/max(1, len(grade_columns))
+            # Give the grade distribution table the full printable width.
+            # Subject is deliberately compact because the displayed value is an initial.
+            fixed = [doc.width*.065, doc.width*.05, doc.width*.055]
+            grade_w = doc.width*.30/max(1, len(grade_columns))
             outcome_widths = [doc.width*.055, doc.width*.055, doc.width*.045, doc.width*.045]
-            teacher_metrics = [doc.width*.055, doc.width*.05,
-                               doc.width*.07, doc.width*.055, doc.width*.06]
+            teacher_metrics = [doc.width*.06, doc.width*.055,
+                               doc.width*.075, doc.width*.06, doc.width*.08]
             grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + teacher_metrics
         else:
             grade_distribution_widths = ([doc.width*.10, doc.width*.08, doc.width*.13]
                 + [doc.width*.34/max(1, len(grade_columns)) for _ in grade_columns]
                 + [doc.width*.075, doc.width*.075, doc.width*.06, doc.width*.06])
-        add_table("Grade Distribution by Class, Stream and Subject",
+        add_table("Grade Distribution Analysis",
                   grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
         grade_totals = {
             grade: sum(int(row[3+index] or 0) for row in grade_distribution_rows)
@@ -21873,7 +21876,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     logo_reader = ImageReader(BytesIO(base64.b64decode(raw_logo)))
                     page_width, page_height = landscape(A4)
                     logo_size = 15*mm
-                    logo_y = page_height - 19*mm
+                    logo_y = page_height - 21*mm
                     canvas.drawImage(logo_reader, 11*mm, logo_y, width=logo_size, height=logo_size,
                                      preserveAspectRatio=True, anchor="c", mask="auto")
                     canvas.drawImage(logo_reader, page_width-11*mm-logo_size, logo_y,
