@@ -21878,6 +21878,46 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     f"{current_rank}/{total_subject_classes}"
                 )
 
+        # Overall Rank compares each class's combined subject mean against
+        # every class-by-examination subject mean in the selected examination
+        # scope (for example, 5 classes across 5 exams gives 25 comparison results).
+        exam_wide_subject_exam_student_scores = {}
+        for item in all_attributed_rows:
+            try:
+                class_name = str(item.get("class_name") or classes.get(int(item["class_id"]), "Unassigned"))
+                subject_id = int(item["subject_id"])
+                exam_id = int(item["exam_id"])
+                student_id = int(item["student_id"])
+                percentage = float(item.get("percentage") or 0)
+            except (KeyError, TypeError, ValueError):
+                continue
+            exam_wide_subject_exam_student_scores.setdefault(
+                (subject_id, exam_id, class_name), {}
+            ).setdefault(student_id, []).append(percentage)
+
+        exam_wide_subject_exam_means = {}
+        for key, student_scores in exam_wide_subject_exam_student_scores.items():
+            learner_means = [sum(scores) / len(scores) for scores in student_scores.values() if scores]
+            if learner_means:
+                exam_wide_subject_exam_means[key] = sum(learner_means) / len(learner_means)
+
+        exam_wide_subject_overall_ranks = {}
+        for (subject_id, class_name), mean_value in exam_wide_subject_group_means.items():
+            comparison_means = [
+                exam_mean for (exam_subject_id, _exam_id, _exam_class), exam_mean
+                in exam_wide_subject_exam_means.items()
+                if exam_subject_id == subject_id
+            ]
+            total_subject_exam_results = len(comparison_means)
+            higher_results = sum(
+                1 for exam_mean in comparison_means
+                if exam_mean > mean_value + 0.000001
+            )
+            exam_wide_subject_overall_ranks[(class_name, subject_id)] = (
+                f"{higher_results + 1}/{total_subject_exam_results}"
+                if total_subject_exam_results else "—"
+            )
+
         # Preserve the existing subject-specific ranks for the other analysis
         # sections; their ranking scope and display remain unchanged.
         subject_group_ranks = {}
@@ -21974,6 +22014,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     ("%.2f%%" % benchmark) if benchmark is not None else "—",
                     ("%+.2f pp" % gap) if gap is not None else "—", signal,
                     exam_wide_subject_group_ranks.get((group_key[0], subject_id), "—"),
+                    exam_wide_subject_overall_ranks.get((group_key[0], subject_id), "—"),
                     ("%.2f%%" % highest) if highest is not None else "—",
                     ("%.2f%%" % lowest) if lowest is not None else "—"
                 ]
@@ -21984,15 +22025,16 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         if section == "teacher":
             grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + [
                 "Pass Rate %", "Fail Rate %", "Entries", "Mean %",
-                "School mean", "Gap", "Signal", "Rank", "Highest %", "Lowest %"
+                "School mean", "Gap", "Signal", "Class Rank", "Overall Rank", "Highest %", "Lowest %"
             ]
             # Give the grade distribution table the full printable width.
             # Subject is deliberately compact because the displayed value is an initial.
             fixed = [doc.width*.05, doc.width*.04, doc.width*.045]
-            grade_w = doc.width*.30/max(1, len(grade_columns))
-            outcome_widths = [doc.width*.055, doc.width*.055, doc.width*.045, doc.width*.045]
-            teacher_metrics = [doc.width*.06, doc.width*.055,
-                               doc.width*.075, doc.width*.045, doc.width*.06, doc.width*.08]
+            grade_w = doc.width*.28/max(1, len(grade_columns))
+            outcome_widths = [doc.width*.05, doc.width*.05, doc.width*.04, doc.width*.05]
+            teacher_metrics = [doc.width*.055, doc.width*.05,
+                               doc.width*.065, doc.width*.055, doc.width*.055,
+                               doc.width*.055, doc.width*.055]
             grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + teacher_metrics
         else:
             grade_distribution_widths = ([doc.width*.035, doc.width*.09, doc.width*.08, doc.width*.12]
