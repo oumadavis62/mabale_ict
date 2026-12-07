@@ -22042,7 +22042,9 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             headers={"Content-Disposition": 'attachment; filename="%s"' % filename}
         )
     except Exception as exc:
+        import traceback
         print("MABALE_ICT EXAM ANALYSIS WORKSPACE PDF FAILED:", repr(exc), flush=True)
+        traceback.print_exc()
         return HTMLResponse("Unable to export analysis PDF: " + escape(str(exc))[:350], status_code=500)
     finally:
         con.close()
