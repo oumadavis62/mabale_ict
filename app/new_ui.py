@@ -21474,6 +21474,11 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             story.append(table)
             story.append(Spacer(1, 2*mm))
 
+        # Promote the detailed grade distribution (formerly buried later in the
+        # report) so the most informative second-page content leads the report.
+        add_table("Grade Distribution by Class, Stream and Subject",
+                  grade_distribution_headers, grade_distribution_rows)
+
         def chart(title, labels, values, kind="bar", width=doc.width/2-4, height=145, maximum=100):
             drawing = Drawing(width, height)
             ink = colors.HexColor("#315342")
@@ -21527,12 +21532,88 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 exam_labels.append("%s %s" % (str(exam["name"] or ""), str(exam["year"] or "")))
                 exam_values.append(sum(scores)/len(scores))
         grade_rules = _msa_load_grading_rules_readonly(cur, sid)
-        grade_headers, grade_rows, grade_percent_headers, grade_percent_rows = _msa_subject_grade_coverage(
-            cur, sid, rows, grade_rules, len(exam_ids)
+        # Match the exact MarkSheet overall grade distribution order. Every band
+        # remains visible even when its count is zero.
+        marksheet_grade_order = ["E.E1", "E.E2", "M.E1", "M.E2", "A.E1", "A.E2", "B.E1", "B.E2", "X"]
+        grade_aliases = {
+            "EE1":"E.E1", "E1":"E.E1", "EE2":"E.E2", "E2":"E.E2",
+            "ME1":"M.E1", "M1":"M.E1", "ME2":"M.E2", "M2":"M.E2",
+            "AE1":"A.E1", "A1":"A.E1", "AE2":"A.E2", "A2":"A.E2",
+            "BE1":"B.E1", "B1":"B.E1", "BE2":"B.E2", "B2":"B.E2", "X":"X"
+        }
+        def normalize_marksheet_grade(value):
+            raw = str(value or "").strip().upper()
+            compact = re.sub(r"[^A-Z0-9]+", "", raw)
+            if compact.startswith("GRADE"):
+                compact = compact[5:]
+            return grade_aliases.get(compact, raw if raw and raw not in ("—", "-") else "Unclassified")
+
+        extra_grade_order = []
+        for subject_rules in grade_rules.values():
+            for rule in subject_rules:
+                label = normalize_marksheet_grade(rule["grade"])
+                if label not in marksheet_grade_order and label not in extra_grade_order and label != "Unclassified":
+                    extra_grade_order.append(label)
+        if any(normalize_marksheet_grade(rule["grade"]) == "Unclassified"
+               for subject_rules in grade_rules.values() for rule in subject_rules):
+            extra_grade_order.append("Unclassified")
+        grade_columns = marksheet_grade_order[:-1] + extra_grade_order + ["X"]
+
+        # Build one row for every class + stream + subject combination in the
+        # selected scope. Historical rosters make learners without marks count
+        # as X, while each configured grade column is initialized to zero.
+        grade_roster = _msa_historical_roster(cur, sid, rows)
+        roster_by_group = grade_roster.get("by_group", {})
+        subject_group_scores = {}
+        subject_group_labels = {}
+        for item in rows:
+            try:
+                group_key = (str(item.get("class_name") or classes.get(int(item["class_id"]), "Unassigned")),
+                             str(item.get("stream") or "No stream"))
+                subject_id = int(item["subject_id"])
+                student_id = int(item["student_id"])
+                percentage = float(item.get("percentage") or 0)
+            except (KeyError, TypeError, ValueError):
+                continue
+            subject_group_labels[(group_key, subject_id)] = subjects.get(subject_id, "Unknown subject")
+            subject_group_scores.setdefault((group_key, subject_id), {}).setdefault(student_id, []).append(percentage)
+
+        grade_distribution_rows = []
+        for (group_key, subject_id), student_scores in sorted(
+            subject_group_scores.items(),
+            key=lambda item: (item[0][0][0].casefold(), item[0][0][1].casefold(),
+                              subjects.get(item[0][1], "").casefold())
+        ):
+            cohort = set(roster_by_group.get(group_key, set())) | set(student_scores)
+            counts = {grade: 0 for grade in grade_columns}
+            learner_means = []
+            assessed_count = 0
+            for student_id in cohort:
+                scores = student_scores.get(student_id)
+                if not scores:
+                    counts["X"] += 1
+                    continue
+                learner_mean = sum(scores) / max(1, len(exam_ids))
+                learner_means.append(learner_mean)
+                assessed_count += 1
+                grade, _, _ = _subject_grade_details(
+                    cur, sid, subject_id, learner_mean, grade_rules, 100
+                )
+                normalized_grade = normalize_marksheet_grade(grade)
+                if normalized_grade not in counts:
+                    normalized_grade = "Unclassified" if "Unclassified" in counts else "X"
+                counts[normalized_grade] += 1
+            mean_value = sum(learner_means) / len(learner_means) if learner_means else None
+            grade_distribution_rows.append([
+                group_key[0], group_key[1], subjects.get(subject_id, "Unknown subject")
+            ] + [counts.get(grade, 0) for grade in grade_columns] + [
+                assessed_count, len(cohort), ("%.2f%%" % mean_value) if mean_value is not None else "—"
+            ])
+        grade_distribution_headers = (
+            ["Class", "Stream", "Subject"] + grade_columns + ["Assessed", "Entries", "Mean %"]
         )
-        grade_columns = grade_headers[1:-4]
         grade_totals = {
-            grade: sum(int(row[index+1] or 0) for row in grade_rows)
+            grade: sum(int(row[3+index] or 0) for row in grade_distribution_rows)
             for index, grade in enumerate(grade_columns)
         }
         grade_chart_labels = list(grade_totals.keys())
@@ -21589,8 +21670,6 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             table_widths = [doc.width*.13,doc.width*.13,doc.width*.10,doc.width*.10,doc.width*.07,
                             doc.width*.09,doc.width*.10,doc.width*.08,doc.width*.10,doc.width*.10]
             add_table("Teacher and subject performance register", columns, values, table_widths)
-            add_table("Teacher attribution coverage", ["Attribution source", "Recorded subject results"],
-                      [[key, value] for key,value in sorted(attribution_counts.items())])
         elif section == "stream":
             columns = ["Class", "Stream", "Subject", "Learners", "Mean %", "Class subject mean %", "Gap (pp)", "Highest %", "Lowest %"]
             values = [[item["class"],item["stream"],item["subject"],item["learners"],
@@ -21599,21 +21678,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             table_widths = [doc.width*.12,doc.width*.12,doc.width*.15,doc.width*.08,
                             doc.width*.10,doc.width*.14,doc.width*.08,doc.width*.10,doc.width*.10]
             add_table("Stream-by-subject performance register", columns, values, table_widths)
-            # Highlight each stream's best and priority subject using the same filtered results.
-            stream_subjects = {}
-            for item in report_rows:
-                key = (item["class"], item["stream"])
-                stream_subjects.setdefault(key, []).append(item)
-            diagnostic = []
-            for key, items in sorted(stream_subjects.items()):
-                best = max(items, key=lambda item:item["mean"])
-                weakest = min(items, key=lambda item:item["mean"])
-                diagnostic.append([key[0],key[1],best["subject"],"%.2f%%"%best["mean"],
-                                   weakest["subject"],"%.2f%%"%weakest["mean"],
-                                   "%.2f pp"%(best["mean"]-weakest["mean"])])
-            add_table("Stream strengths and improvement priorities",
-                      ["Class","Stream","Strongest subject","Mean","Priority subject","Mean","Subject gap"],
-                      diagnostic)
+
         else:
             columns = ["Subject", "Teacher", "Class", "Stream", "Learners", "Mean %", "School mean %", "Gap (pp)", "Highest %", "Lowest %"]
             values = [[item["subject"],item.get("teacher",""),item["class"],item["stream"],item["learners"],
@@ -21621,37 +21686,27 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                        "%.2f%%"%item["high"],"%.2f%%"%item["low"]] for item in report_rows]
             table_widths = [doc.width*.13,doc.width*.13,doc.width*.10,doc.width*.10,doc.width*.07,
                             doc.width*.09,doc.width*.10,doc.width*.08,doc.width*.10,doc.width*.10]
-            add_table("Teacher comparisons within each subject", columns, values, table_widths)
             subject_comparisons = {}
             for item in report_rows:
                 subject_comparisons.setdefault(item["subject"], []).append(item)
-            winner_rows = []
-            for subject, items in sorted(subject_comparisons.items()):
+            comparative_rank = {}
+            for subject, items in subject_comparisons.items():
                 ranked = sorted(items, key=lambda item:(-item["mean"], item.get("teacher","").casefold()))
                 for rank, item in enumerate(ranked, 1):
-                    winner_rows.append([subject, rank, item.get("teacher",""), item["class"], item["stream"],
-                                        item["learners"], "%.2f%%"%item["mean"], "%+.2f pp"%item["gap"]])
-            add_table("Within-subject teacher ranking and benchmark gaps",
-                      ["Subject","Rank","Teacher","Class","Stream","Learners","Mean %","Vs school mean"],
-                      winner_rows)
-
-        add_table("Configured grade distribution by subject", grade_headers, grade_rows)
-        add_table("Grade share within each subject", grade_percent_headers, grade_percent_rows)
-        exam_summary = []
-        for exam in selected_exams:
-            exam_id = int(exam["id"])
-            exam_items = [item for item in rows if int(item.get("exam_id") or 0) == exam_id]
-            scores = [float(item.get("percentage") or 0) for item in exam_items]
-            exam_summary.append([
-                str(exam["name"] or ""), str(exam["year"] or ""), str(exam["term"] or ""),
-                len({int(item["student_id"]) for item in exam_items}), len(exam_items),
-                ("%.2f%%"%(sum(scores)/len(scores))) if scores else "—",
-                ("%.2f%%"%max(scores)) if scores else "—",
-                ("%.2f%%"%min(scores)) if scores else "—"
-            ])
-        add_table("Examination participation and performance summary",
-                  ["Examination","Year","Term","Learners","Subject results","Mean mark","Highest","Lowest"],
-                  exam_summary)
+                    comparative_rank[id(item)] = rank
+            comparative_headers = ["Subject", "Rank", "Teacher", "Class", "Stream", "Learners",
+                                   "Mean %", "School mean %", "Gap (pp)", "Highest %", "Lowest %"]
+            comparative_values = [[
+                item["subject"], comparative_rank.get(id(item), "—"), item.get("teacher",""),
+                item["class"], item["stream"], item["learners"], "%.2f%%"%item["mean"],
+                "%.2f%%"%item["benchmark"], "%+.2f"%item["gap"], "%.2f%%"%item["high"],
+                "%.2f%%"%item["low"]
+            ] for item in report_rows]
+            comparative_widths = [doc.width*.12,doc.width*.05,doc.width*.12,doc.width*.09,
+                                  doc.width*.09,doc.width*.07,doc.width*.09,doc.width*.10,
+                                  doc.width*.08,doc.width*.09,doc.width*.10]
+            add_table("Teacher comparisons and within-subject ranking",
+                      comparative_headers, comparative_values, comparative_widths)
         story.append(Spacer(1, 2*mm))
         story.append(Paragraph(
             "Interpretation: means describe recorded learner outcomes within the selected scope. "
