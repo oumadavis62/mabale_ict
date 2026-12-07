@@ -21831,6 +21831,31 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             overall_group_ranks[group_key] = (
                 f"{current_rank}/{total_assessed_groups}" if total_assessed_groups else "—"
             )
+        # Preserve the existing subject-specific ranks for the other analysis
+        # sections; only the teacher export uses overall class/stream ranks.
+        subject_group_ranks = {}
+        if section != "teacher":
+            subject_group_means = {}
+            for (group_key, subject_id), student_scores in subject_group_scores.items():
+                cohort = set(roster_by_group.get(group_key, set())) | set(student_scores)
+                learner_means = [
+                    sum(student_scores[student_id]) / max(1, len(exam_ids))
+                    for student_id in cohort if student_scores.get(student_id)
+                ]
+                if learner_means:
+                    subject_group_means[(group_key, subject_id)] = sum(learner_means) / len(learner_means)
+            means_by_subject = {}
+            for (group_key, subject_id), mean_value in subject_group_means.items():
+                means_by_subject.setdefault(subject_id, []).append((group_key, mean_value))
+            for subject_id, ranked_groups in means_by_subject.items():
+                ranked_groups.sort(key=lambda item: (-item[1], item[0][0].casefold(), item[0][1].casefold()))
+                previous_mean = None
+                current_rank = 0
+                for index, (group_key, mean_value) in enumerate(ranked_groups, 1):
+                    if previous_mean is None or abs(mean_value - previous_mean) > 0.000001:
+                        current_rank = index
+                        previous_mean = mean_value
+                    subject_group_ranks[(group_key, subject_id)] = current_rank
 
         grade_distribution_rows = []
         for (group_key, subject_id), student_scores in sorted(
