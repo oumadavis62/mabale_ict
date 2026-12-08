@@ -21544,6 +21544,11 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             textColor=colors.HexColor("#205a36"), spaceAfter=2
         ))
         styles.add(ParagraphStyle(
+            name="MSAExportStreamDetails", parent=styles["Normal"], alignment=1,
+            fontSize=8.2, leading=11, textColor=colors.HexColor("#315342"),
+            spaceAfter=2
+        ))
+        styles.add(ParagraphStyle(
             name="MSAExportSection", parent=styles["Heading2"],
             fontSize=10.5, leading=13, textColor=colors.HexColor("#205a36"),
             spaceBefore=7, spaceAfter=5
@@ -21614,33 +21619,19 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             styles["MSAExportTeacherSubtitle"] if section in ("teacher", "stream") else styles["MSAExportSub"]
         ))
         story.append(Spacer(1, 2*mm))
-        if section in ("teacher", "stream"):
-            # Keep examination metadata in one tidy, left-to-right strip.
-            exam_meta_label = Paragraph(
-                "<b>EXAMINATIONS;</b>", styles["MSAExportExamDetails"]
+        if section == "stream":
+            # Put metadata as plain lines directly beneath the class/stream
+            # heading; these are details, not a second tabulated section.
+            stream_details = (
+                "<b>Examination:</b> " + escape(exam_label) +
+                "  ◆  <b>Class Teacher:</b> " + escape(scope_label.replace("CLASS TEACHER: ", "", 1))
             )
-            exam_meta_value = Paragraph(
-                escape(exam_label) + (
-                    "  ◆  <b>Scope:</b> " + escape(scope_label)
-                    if section == "stream" else ""
-                ), styles["MSAExportSub"]
-            )
-            exam_meta_table = Table(
-                [[exam_meta_label, exam_meta_value]],
-                colWidths=[34*mm, doc.width - 34*mm],
-                hAlign="LEFT"
-            )
-            exam_meta_table.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f1f6f2")),
-                ("BOX", (0, 0), (-1, -1), 0.45, colors.HexColor("#d5e3d8")),
-                ("LINEBEFORE", (1, 0), (1, -1), 0.6, colors.HexColor("#c7d9cc")),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                ("TOPPADDING", (0, 0), (-1, -1), 5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ]))
-            story.append(exam_meta_table)
+            story.append(Paragraph(stream_details, styles["MSAExportStreamDetails"]))
+        elif section == "teacher":
+            story.append(Paragraph(
+                "<b>EXAMINATIONS;</b> " + escape(exam_label),
+                styles["MSAExportExamDetails"]
+            ))
         else:
             exam_details_text = (
                 "<b>EXAMINATION DETAILS</b>  "
@@ -22161,17 +22152,23 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 # repeating those two fields on every subject row.
                 base_row = [base_row[2]] + base_row[3:]
                 stream_subject = subjects.get(subject_id, "Unknown subject")
-                stream_item = next((item for item in report_rows
-                    if item["class"] == group_key[0] and item["stream"] == group_key[1]
-                    and item["subject"] == stream_subject), None)
+                # Resolve the class mean directly from the school-wide
+                # class/subject benchmark map, rather than looking up a
+                # display row by text labels (which can vary in formatting).
+                stream_class_id = next(
+                    (int(cid) for cid, name in classes.items()
+                     if str(name) == str(group_key[0])),
+                    int(class_filter) if class_filter.isdigit() else None
+                )
                 benchmark = (
-                    float(stream_item["benchmark"])
-                    if stream_item is not None and stream_item.get("benchmark") is not None
+                    float(class_benchmarks[(stream_class_id, subject_id)])
+                    if stream_class_id is not None
+                    and (stream_class_id, subject_id) in class_benchmarks
                     else None
                 )
                 gap = (mean - benchmark) if benchmark is not None else None
-                highest = stream_item.get("high") if stream_item else None
-                lowest = stream_item.get("low") if stream_item else None
+                highest = max(learner_means.values()) if learner_means else None
+                lowest = min(learner_means.values()) if learner_means else None
                 base_row += [
                     ("%.2f%%" % benchmark) if benchmark is not None else "—",
                     ("%+.2f pp" % gap) if gap is not None else "—",
@@ -22203,12 +22200,15 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 "Class mean", "Gap", "Overall Rank", "Highest %", "Lowest %"
             ]
             fixed = [doc.width*.045]
-            # Allocate the remaining 40.5% to grade bands so the stream
-            # register reaches the same full printable width as the other sheets.
-            grade_w = doc.width*.405/max(1, len(grade_columns))
-            outcome_widths = [doc.width*.055, doc.width*.055, doc.width*.05, doc.width*.06]
-            stream_metrics = [doc.width*.075, doc.width*.06, doc.width*.075,
-                              doc.width*.06, doc.width*.06]
+            # Give Entries, Mean, Class mean and Gap enough room for values
+            # without crowding adjacent cells; grade bands use the remaining width.
+            outcome_widths = [doc.width*.055, doc.width*.055, doc.width*.065, doc.width*.065]
+            stream_metrics = [doc.width*.075, doc.width*.065, doc.width*.075,
+                              doc.width*.065, doc.width*.065]
+            remaining_grade_fraction = 1.0 - .045 - sum(
+                width / doc.width for width in outcome_widths + stream_metrics
+            )
+            grade_w = doc.width*max(.01, remaining_grade_fraction)/max(1, len(grade_columns))
             grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + stream_metrics
         else:
             grade_distribution_widths = ([doc.width*.035, doc.width*.09, doc.width*.08, doc.width*.12]
