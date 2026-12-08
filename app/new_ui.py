@@ -22052,7 +22052,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             # Give the grade distribution table the full printable width.
             # Subject is deliberately compact because the displayed value is an initial.
             fixed = [doc.width*.05, doc.width*.04, doc.width*.045]
-            grade_w = doc.width*.28/max(1, len(grade_columns))
+            grade_w = doc.width*.295/max(1, len(grade_columns))
             outcome_widths = [doc.width*.05, doc.width*.05, doc.width*.04, doc.width*.05]
             teacher_metrics = [doc.width*.06, doc.width*.055,
                                doc.width*.07, doc.width*.075,
