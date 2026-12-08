@@ -21535,27 +21535,38 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             filter_parts.append("Class: " + class_label)
         if stream_filter:
             filter_parts.append("Stream: " + stream_filter)
-        if teacher_filter:
+        if teacher_filter and section != "teacher":
             filter_parts.append("Teacher: " + teacher_names.get(int(teacher_filter), teacher_filter))
         if subject_filter:
             filter_parts.append("Subject: " + subjects.get(int(subject_filter), subject_filter))
-        scope_label = " · ".join(filter_parts) if filter_parts else "All available groups"
+        scope_label = " ◆ ".join(filter_parts) if filter_parts else "All available groups"
         story.append(Paragraph(
             ("<u>" + escape(report_subtitle) + "</u>") if section == "teacher" else escape(report_subtitle),
             styles["MSAExportTeacherSubtitle"] if section == "teacher" else styles["MSAExportSub"]
         ))
         story.append(Spacer(1, 2*mm))
-        if section == "teacher" and teacher_filter:
-            selected_teacher_name = teacher_names.get(int(teacher_filter), teacher_filter)
-            scope_label = scope_label.replace(
-                "Teacher: " + selected_teacher_name,
-                "Teacher: <b>" + escape(selected_teacher_name) + "</b>"
+        if section == "teacher":
+            # The teacher's name is already the main heading above. Keep this
+            # compact metadata strip focused on the selected exam and teaching scope.
+            scope_fields = []
+            if class_filter:
+                scope_fields.append("<b>CLASS</b>  " + escape(class_label))
+            if stream_filter:
+                scope_fields.append("<b>STREAM</b>  " + escape(stream_filter))
+            if subject_filter:
+                scope_fields.append("<b>SUBJECT</b>  " + escape(subjects.get(int(subject_filter), subject_filter)))
+            if not scope_fields:
+                scope_fields.append("<b>SCOPE</b>  All assigned classes and subjects")
+            exam_details_text = (
+                "<b>EXAMINATIONS</b>  " + escape(exam_label) +
+                "   ◆   " + "   ◆   ".join(scope_fields)
             )
-        exam_details_text = (
-            "<b>EXAMINATION DETAILS</b>  "
-            "<b>Examinations:</b> " + escape(exam_label) +
-            "  |  <b>Scope:</b> " + (scope_label if section == "teacher" else escape(scope_label))
-        )
+        else:
+            exam_details_text = (
+                "<b>EXAMINATION DETAILS</b>  "
+                "<b>Examinations:</b> " + escape(exam_label) +
+                "  ◆  <b>Scope:</b> " + escape(scope_label)
+            )
         story.append(Paragraph(
             exam_details_text,
             styles["MSAExportExamDetails"] if section == "teacher" else styles["MSAExportSub"]
