@@ -20713,7 +20713,7 @@ def _msa_workspace_subject_means(source_rows, selected_exam_ids):
         for key, values in class_students.items()
     }
     return {"group_students": group_students, "group_means": group_means,
-            "class_means": class_means}
+            "class_students": class_students, "class_means": class_means}
 
 
 def _msa_svg_chart(title, labels, values, chart_type="bar", subtitle=""):
