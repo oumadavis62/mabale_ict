@@ -21484,6 +21484,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             class_teacher_by_class = {}
             if section == "stream":
                 _ensure_class_teacher_assignments_table(cur)
+                _ensure_teacher_assignment_history_tables(cur)
                 assignment_rows = cur.execute(
                     """SELECT a.class_id,a.teacher_id,t.name AS teacher_name
                        FROM class_teacher_assignments a
@@ -21491,11 +21492,48 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                        WHERE a.school_id=? ORDER BY a.id DESC""",
                     (sid,)
                 ).fetchall()
+                current_class_teachers = {}
                 for assignment in assignment_rows:
-                    class_teacher_by_class.setdefault(
+                    current_class_teachers.setdefault(
                         int(assignment["class_id"]),
                         str(assignment["teacher_name"] or "Not assigned")
                     )
+                historical_class_teachers = {}
+                history_rows = cur.execute(
+                    """SELECT class_id,cycle_year,teacher_name,teacher_id
+                       FROM class_teacher_assignment_history
+                       WHERE school_id=? ORDER BY cycle_year DESC,id DESC""",
+                    (sid,)
+                ).fetchall()
+                for assignment in history_rows:
+                    try:
+                        history_key = (int(assignment["class_id"]), int(assignment["cycle_year"]))
+                    except (TypeError, ValueError, KeyError):
+                        continue
+                    historical_class_teachers.setdefault(
+                        history_key, str(assignment["teacher_name"] or "Not assigned")
+                    )
+                selected_years = sorted({
+                    int(str(item["year"] or "").strip())
+                    for item in selected_exams
+                    if str(item["year"] or "").strip().isdigit()
+                })
+                latest_selected_year = max(selected_years) if selected_years else None
+                class_teacher_by_class = {
+                    class_id: {
+                        year: historical_class_teachers.get(
+                            (class_id, year),
+                            current_class_teachers.get(class_id, "Not assigned")
+                            if year == latest_selected_year else "Not assigned"
+                        )
+                        for year in selected_years
+                    }
+                    for class_id in set(current_class_teachers) |
+                        {class_id for class_id, _year in historical_class_teachers}
+                }
+                class_teacher_by_class["_current"] = current_class_teachers
+                class_teacher_by_class["_years"] = selected_years
+                class_teacher_by_class["_latest_year"] = latest_selected_year
             teacher_pdf_metadata = {
                 "school": school, "subjects": subjects, "classes": classes,
                 "selected_exams": selected_exams,
@@ -21608,9 +21646,20 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         if subject_filter:
             filter_parts.append("Subject: " + subjects.get(int(subject_filter), subject_filter))
         if section == "stream":
-            scope_label = "CLASS TEACHER: " + class_teacher_by_class.get(
-                int(class_filter), "Not assigned"
-            ) if class_filter.isdigit() else "CLASS TEACHER: Not assigned"
+            class_id_for_teacher = int(class_filter) if class_filter.isdigit() else None
+            teacher_by_year = class_teacher_by_class.get(class_id_for_teacher, {}) if class_id_for_teacher is not None else {}
+            teacher_years = class_teacher_by_class.get("_years", [])
+            teacher_details = []
+            for year in teacher_years:
+                teacher_name_for_year = teacher_by_year.get(year, "Not assigned")
+                if teacher_name_for_year and teacher_name_for_year != "Not assigned":
+                    teacher_details.append("%s: %s" % (year, teacher_name_for_year))
+            if not teacher_details and class_id_for_teacher is not None:
+                latest_year = class_teacher_by_class.get("_latest_year")
+                current_teacher = class_teacher_by_class.get("_current", {}).get(class_id_for_teacher)
+                if latest_year is not None and current_teacher:
+                    teacher_details.append("%s: %s" % (latest_year, current_teacher))
+            scope_label = "CLASS TEACHER: " + (" ◆ ".join(teacher_details) if teacher_details else "Not assigned")
         else:
             scope_label = " ◆ ".join(filter_parts) if filter_parts else "All available groups"
         story.append(Paragraph(
@@ -21661,14 +21710,23 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 continue
 
         def learner_means(source):
+            # Deduplicate a learner's subject result within each examination.
+            # Attribution can produce multiple rows for the same learner/exam;
+            # average those first, then apply the selected-exam denominator.
             by_student = {}
             for item in source:
                 try:
-                    by_student.setdefault(int(item["student_id"]), []).append(float(item.get("percentage") or 0))
+                    student_id = int(item["student_id"])
+                    exam_id = int(item["exam_id"])
+                    percentage = float(item.get("percentage") or 0)
+                    by_student.setdefault(student_id, {}).setdefault(exam_id, []).append(percentage)
                 except (KeyError, TypeError, ValueError):
                     continue
             divisor = max(1, len(exam_ids))
-            return {student: sum(values)/divisor for student, values in by_student.items() if values}
+            return {
+                student: sum(sum(values) / len(values) for values in exam_scores.values() if values) / divisor
+                for student, exam_scores in by_student.items() if exam_scores
+            }
 
         teacher_pdf_benchmarks = shared_workspace.get("teacher_pdf_benchmarks")
         if teacher_pdf_benchmarks is None:
@@ -21680,17 +21738,24 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     subject_id = int(item["subject_id"])
                     class_id = int(item["class_id"])
                     student_id = int(item["student_id"])
-                    all_subject_scores.setdefault(subject_id, {}).setdefault(student_id, []).append(score)
-                    all_class_subject_scores.setdefault((class_id, subject_id), {}).setdefault(student_id, []).append(score)
+                    exam_id = int(item["exam_id"])
+                    all_subject_scores.setdefault(subject_id, {}).setdefault(student_id, {}).setdefault(exam_id, []).append(score)
+                    all_class_subject_scores.setdefault((class_id, subject_id), {}).setdefault(student_id, {}).setdefault(exam_id, []).append(score)
                 except (KeyError, TypeError, ValueError):
                     continue
+            def _benchmark_learner_means(student_exam_scores):
+                divisor = max(1, len(exam_ids))
+                return [
+                    sum(sum(exam_values) / len(exam_values) for exam_values in exam_scores.values() if exam_values) / divisor
+                    for exam_scores in student_exam_scores.values() if exam_scores
+                ]
             school_benchmarks = {}
             for subject_id, students in all_subject_scores.items():
-                values = [sum(scores)/max(1, len(exam_ids)) for scores in students.values() if scores]
+                values = _benchmark_learner_means(students)
                 school_benchmarks[subject_id] = sum(values)/len(values) if values else 0.0
             class_benchmarks = {}
             for key, students in all_class_subject_scores.items():
-                values = [sum(scores)/max(1, len(exam_ids)) for scores in students.values() if scores]
+                values = _benchmark_learner_means(students)
                 class_benchmarks[key] = sum(values)/len(values) if values else 0.0
             teacher_pdf_benchmarks = {"school": school_benchmarks, "class": class_benchmarks}
             shared_workspace["teacher_pdf_benchmarks"] = teacher_pdf_benchmarks
@@ -21774,6 +21839,13 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             ])
             if not values:
                 table_data.append([Paragraph("No recorded results match the selected filters.", styles["MSAExportCell"])] + [""]*(len(headers)-1))
+            if widths:
+                requested_widths = [float(value) for value in widths]
+                requested_total = sum(requested_widths)
+                if requested_total > 0:
+                    widths = [value * doc.width / requested_total for value in requested_widths]
+            else:
+                widths = [doc.width / max(1, len(headers))] * len(headers)
             table = Table(table_data, colWidths=widths, repeatRows=1, hAlign="LEFT", splitByRow=1)
             cell_pad = 7 if section == "teacher" else 4
             table.setStyle(TableStyle([
@@ -22115,7 +22187,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             ] + [counts.get(grade, 0) for grade in grade_columns] + [
                 ("%.1f%%" % pass_rate) if pass_rate is not None else "—",
                 ("%.1f%%" % fail_rate) if fail_rate is not None else "—",
-                len(cohort), ("%.2f%%" % mean_value) if mean_value is not None else "—"
+                assessed_count, ("%.2f%%" % mean_value) if mean_value is not None else "—"
             ]
             if section == "teacher":
                 subject_name = subjects.get(subject_id, "Unknown subject")
@@ -22155,10 +22227,14 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 # Resolve the class mean directly from the school-wide
                 # class/subject benchmark map, rather than looking up a
                 # display row by text labels (which can vary in formatting).
-                stream_class_id = next(
-                    (int(cid) for cid, name in classes.items()
-                     if str(name) == str(group_key[0])),
-                    int(class_filter) if class_filter.isdigit() else None
+                stream_class_id = (
+                    int(class_filter) if class_filter.isdigit()
+                    else next(
+                        (int(item.get("class_id")) for item in rows
+                         if str(item.get("class_name") or "") == str(group_key[0])
+                         and item.get("class_id") is not None),
+                        None
+                    )
                 )
                 benchmark = (
                     float(class_benchmarks[(stream_class_id, subject_id)])
@@ -22166,7 +22242,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     and (stream_class_id, subject_id) in class_benchmarks
                     else None
                 )
-                gap = (mean - benchmark) if benchmark is not None else None
+                gap = (mean_value - benchmark) if benchmark is not None and mean_value is not None else None
                 highest = max(learner_means) if learner_means else None
                 lowest = min(learner_means) if learner_means else None
                 base_row += [
@@ -22331,9 +22407,13 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                                      preserveAspectRatio=True, anchor="c", mask="auto")
                 except Exception as logo_exc:
                     print("MABALE_ICT TEACHER ANALYSIS LOGO WARNING:", repr(logo_exc), flush=True)
+            canvas.setStrokeColor(colors.HexColor("#9aab9e"))
+            canvas.setLineWidth(.65)
+            page_width, page_height = landscape(A4)
+            canvas.rect(6*mm, 6*mm, page_width-12*mm, page_height-12*mm, stroke=1, fill=0)
             canvas.setStrokeColor(colors.HexColor("#d7e3d9"))
             canvas.setLineWidth(.45)
-            canvas.line(11*mm, 11*mm, landscape(A4)[0]-11*mm, 11*mm)
+            canvas.line(11*mm, 11*mm, page_width-11*mm, 11*mm)
             canvas.setFont("Helvetica", 7)
             canvas.setFillColor(colors.HexColor("#617468"))
             canvas.drawString(11*mm, 7*mm, "Mabale_ICT Software · Generated " +
