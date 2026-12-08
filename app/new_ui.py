@@ -21548,13 +21548,20 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         if section == "teacher":
             # The teacher's name is already the main heading above. Keep this
             # compact metadata strip focused on the selected exam and teaching scope.
-            scope_fields = []
-            if class_filter:
-                scope_fields.append("<b>CLASS</b>  " + escape(class_label))
-            if stream_filter:
-                scope_fields.append("<b>STREAM</b>  " + escape(stream_filter))
-            if not scope_fields:
-                scope_fields.append("<b>SCOPE</b>  All assigned classes and subjects")
+            selected_terms = list(dict.fromkeys(
+                str(item["term"] or "").strip() for item in selected_exams
+                if str(item["term"] or "").strip()
+            ))
+            selected_years = list(dict.fromkeys(
+                str(item["year"] or "").strip() for item in selected_exams
+                if str(item["year"] or "").strip()
+            ))
+            term_label = ", ".join(selected_terms) if selected_terms else "—"
+            year_label = ", ".join(selected_years) if selected_years else "—"
+            scope_fields = [
+                "<b>TERM</b>  " + escape(term_label),
+                "<b>YEAR</b>  " + escape(year_label),
+            ]
             exam_details_text = (
                 "<b>EXAMINATIONS</b>  " + escape(exam_label) +
                 "   ◆   " + "   ◆   ".join(scope_fields)
