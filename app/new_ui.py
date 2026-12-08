@@ -21381,25 +21381,28 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             # All-teacher exports are a packet of independent, one-page teacher
             # reports. Restrict the packet to genuine teaching designations
             # with teaching assignments, never every staff row in teachers.
-            eligible = cur.execute(
-                """SELECT DISTINCT t.id
-                   FROM teachers t
-                   WHERE t.school_id=?
-                     AND LOWER(TRIM(COALESCE(t.role,''))) IN
-                         ('teacher','class teacher','deputy teacher','head of department','head teacher','principal')
-                     AND EXISTS (
-                         SELECT 1 FROM teacher_allocations ts
-                         WHERE ts.teacher_id=t.id AND ts.school_id=t.school_id
-                     )
-                   ORDER BY t.id""",(sid,)
-            ).fetchall()
-            eligible_ids = [str(int(item["id"])) for item in eligible]
-            assigned_ids = {
-                str(int(item.get("teacher_id") or 0))
-                for item in all_attributed_rows
-                if item.get("teacher_id") is not None
-            }
-            teacher_ids = [value for value in eligible_ids if value in assigned_ids]
+            teacher_ids = shared_workspace.get("teacher_pdf_ids")
+            if teacher_ids is None:
+                eligible = cur.execute(
+                    """SELECT DISTINCT t.id
+                       FROM teachers t
+                       WHERE t.school_id=?
+                         AND LOWER(TRIM(COALESCE(t.role,''))) IN
+                             ('teacher','class teacher','deputy teacher','head of department','head teacher','principal')
+                         AND EXISTS (
+                             SELECT 1 FROM teacher_allocations ts
+                             WHERE ts.teacher_id=t.id AND ts.school_id=t.school_id
+                         )
+                       ORDER BY t.id""",(sid,)
+                ).fetchall()
+                eligible_ids = [str(int(item["id"])) for item in eligible]
+                assigned_ids = {
+                    str(int(item.get("teacher_id") or 0))
+                    for item in all_attributed_rows
+                    if item.get("teacher_id") is not None
+                }
+                teacher_ids = [value for value in eligible_ids if value in assigned_ids]
+                shared_workspace["teacher_pdf_ids"] = teacher_ids
             if teacher_ids:
                 from io import BytesIO
                 from urllib.parse import parse_qsl, urlencode
@@ -21424,19 +21427,31 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     content=packet.getvalue(), media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="Mabale_ICT_Teacher_Analysis_All_Teachers.pdf"'}
                 )
-        school = cur.execute("SELECT * FROM schools WHERE id=?", (sid,)).fetchone()
-        subjects = {
-            int(item["id"]): str(item["name"] or "Unknown subject")
-            for item in cur.execute("SELECT id,name FROM subjects WHERE school_id=?", (sid,)).fetchall()
-        }
-        classes = {
-            int(item["id"]): str(item["name"] or "Unknown class")
-            for item in cur.execute("SELECT id,name FROM classes WHERE school_id=?", (sid,)).fetchall()
-        }
-        selected_exams = sorted(
-            [item for item in exams if int(item["id"]) in set(exam_ids)],
-            key=lambda item: (str(item["year"] or ""), str(item["term"] or ""), int(item["id"]))
-        )
+        teacher_pdf_metadata = shared_workspace.get("teacher_pdf_metadata")
+        if teacher_pdf_metadata is None:
+            school = cur.execute("SELECT * FROM schools WHERE id=?", (sid,)).fetchone()
+            subjects = {
+                int(item["id"]): str(item["name"] or "Unknown subject")
+                for item in cur.execute("SELECT id,name FROM subjects WHERE school_id=?", (sid,)).fetchall()
+            }
+            classes = {
+                int(item["id"]): str(item["name"] or "Unknown class")
+                for item in cur.execute("SELECT id,name FROM classes WHERE school_id=?", (sid,)).fetchall()
+            }
+            selected_exam_ids = set(exam_ids)
+            selected_exams = sorted(
+                [item for item in exams if int(item["id"]) in selected_exam_ids],
+                key=lambda item: (str(item["year"] or ""), str(item["term"] or ""), int(item["id"]))
+            )
+            teacher_pdf_metadata = {
+                "school": school, "subjects": subjects, "classes": classes,
+                "selected_exams": selected_exams,
+            }
+            shared_workspace["teacher_pdf_metadata"] = teacher_pdf_metadata
+        school = teacher_pdf_metadata["school"]
+        subjects = teacher_pdf_metadata["subjects"]
+        classes = teacher_pdf_metadata["classes"]
+        selected_exams = teacher_pdf_metadata["selected_exams"]
 
         from io import BytesIO
         from reportlab.lib import colors
@@ -21574,26 +21589,32 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             divisor = max(1, len(exam_ids))
             return {student: sum(values)/divisor for student, values in by_student.items() if values}
 
-        all_subject_scores = {}
-        all_class_subject_scores = {}
-        for item in all_attributed_rows:
-            try:
-                score = float(item.get("percentage") or 0)
-                subject_id = int(item["subject_id"])
-                class_id = int(item["class_id"])
-                student_id = int(item["student_id"])
-                all_subject_scores.setdefault(subject_id, {}).setdefault(student_id, []).append(score)
-                all_class_subject_scores.setdefault((class_id, subject_id), {}).setdefault(student_id, []).append(score)
-            except (KeyError, TypeError, ValueError):
-                continue
-        school_benchmarks = {}
-        for subject_id, students in all_subject_scores.items():
-            values = [sum(scores)/max(1, len(exam_ids)) for scores in students.values() if scores]
-            school_benchmarks[subject_id] = sum(values)/len(values) if values else 0.0
-        class_benchmarks = {}
-        for key, students in all_class_subject_scores.items():
-            values = [sum(scores)/max(1, len(exam_ids)) for scores in students.values() if scores]
-            class_benchmarks[key] = sum(values)/len(values) if values else 0.0
+        teacher_pdf_benchmarks = shared_workspace.get("teacher_pdf_benchmarks")
+        if teacher_pdf_benchmarks is None:
+            all_subject_scores = {}
+            all_class_subject_scores = {}
+            for item in all_attributed_rows:
+                try:
+                    score = float(item.get("percentage") or 0)
+                    subject_id = int(item["subject_id"])
+                    class_id = int(item["class_id"])
+                    student_id = int(item["student_id"])
+                    all_subject_scores.setdefault(subject_id, {}).setdefault(student_id, []).append(score)
+                    all_class_subject_scores.setdefault((class_id, subject_id), {}).setdefault(student_id, []).append(score)
+                except (KeyError, TypeError, ValueError):
+                    continue
+            school_benchmarks = {}
+            for subject_id, students in all_subject_scores.items():
+                values = [sum(scores)/max(1, len(exam_ids)) for scores in students.values() if scores]
+                school_benchmarks[subject_id] = sum(values)/len(values) if values else 0.0
+            class_benchmarks = {}
+            for key, students in all_class_subject_scores.items():
+                values = [sum(scores)/max(1, len(exam_ids)) for scores in students.values() if scores]
+                class_benchmarks[key] = sum(values)/len(values) if values else 0.0
+            teacher_pdf_benchmarks = {"school": school_benchmarks, "class": class_benchmarks}
+            shared_workspace["teacher_pdf_benchmarks"] = teacher_pdf_benchmarks
+        school_benchmarks = teacher_pdf_benchmarks["school"]
+        class_benchmarks = teacher_pdf_benchmarks["class"]
 
         report_rows = []
         for key, items in grouped.items():
