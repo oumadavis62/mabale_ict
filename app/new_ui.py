@@ -27180,7 +27180,7 @@ def _admission_ui_enhancements():
         show('export','Export admission letters',selection.ids.size+' selected learner(s). Choose an export action.',"<div class='adm-export-options'><button type='button' class='adm-export-option' data-export='print'><strong>Print selected letters</strong><span>Open all selected letters together in print preview.</span></button><button type='button' class='adm-export-option' data-export='pdf'><strong>Download combined PDF</strong><span>Use Save as PDF in the print dialog to save one combined file.</span></button></div>",'Close');
       }
       function runExport(){
-        const urls=[...selection.ids].map(id=>selection.urls[id]).filter(url=>typeof url==='string'&&/^\/app\/admission-letters\/-?\d+$/.test(url));
+        const urls=[...selection.ids].map(id=>selection.urls[id]).filter(url=>typeof url==='string'&&/^\\/app\\/admission-letters\\/-?\\d+$/.test(url));
         if(!urls.length){show('notice','No letters available','The selected letters could not be found. Please select the learners again.','','Close');return;}
         // Keep this change confined to the Print Selected action. Open the
         // preview synchronously, then render each existing letter's own
