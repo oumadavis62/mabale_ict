@@ -21856,10 +21856,19 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             shared_workspace["teacher_pdf_benchmarks"] = teacher_pdf_benchmarks
         school_benchmarks = teacher_pdf_benchmarks["school"]
         class_benchmarks = teacher_pdf_benchmarks["class"]
+        # Stream screen and PDF must share one canonical learner/class calculation.
+        canonical_stream_metrics = (
+            _msa_workspace_subject_means(all_attributed_rows, exam_ids)
+            if section == "stream" else None
+        )
+        if canonical_stream_metrics is not None:
+            class_benchmarks = canonical_stream_metrics["class_means"]
 
         report_rows = []
         for key, items in grouped.items():
             means = learner_means(items)
+            if section == "stream" and canonical_stream_metrics is not None:
+                means = dict(canonical_stream_metrics["group_students"].get(key, means))
             if not means:
                 continue
             mean = sum(means.values())/len(means)
@@ -22074,10 +22083,21 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         exam_labels, exam_values = [], []
         for exam in chronological:
             exam_id = int(exam["id"])
-            scores = [float(item.get("percentage") or 0) for item in rows if int(item.get("exam_id") or 0) == exam_id]
-            if scores:
+            exam_student_scores = {}
+            for item in rows:
+                try:
+                    if int(item.get("exam_id") or 0) != exam_id:
+                        continue
+                    student_id = int(item["student_id"])
+                    exam_student_scores.setdefault(student_id, []).append(float(item.get("percentage") or 0))
+                except (KeyError, TypeError, ValueError):
+                    continue
+            learner_exam_means = [
+                sum(values) / len(values) for values in exam_student_scores.values() if values
+            ]
+            if learner_exam_means:
                 exam_labels.append("%s %s" % (str(exam["name"] or ""), str(exam["year"] or "")))
-                exam_values.append(sum(scores)/len(scores))
+                exam_values.append(sum(learner_exam_means) / len(learner_exam_means))
         grade_rules = _msa_load_grading_rules_readonly(cur, sid)
         # Match the exact MarkSheet overall grade distribution order. Every band
         # remains visible even when its count is zero.
@@ -22119,6 +22139,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         subject_group_scores = {}
         subject_group_exam_scores = {}
         subject_group_labels = {}
+        subject_group_class_ids = {}
         for item in rows:
             try:
                 group_key = (str(item.get("class_name") or classes.get(int(item["class_id"]), "Unassigned")),
@@ -22130,6 +22151,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             except (KeyError, TypeError, ValueError):
                 continue
             subject_group_labels[(group_key, subject_id)] = subjects.get(subject_id, "Unknown subject")
+            subject_group_class_ids.setdefault((group_key, subject_id), set()).add(int(item["class_id"]))
             subject_group_scores.setdefault((group_key, subject_id), {}).setdefault(student_id, []).append(percentage)
             subject_group_exam_scores.setdefault((group_key, subject_id), {}).setdefault(student_id, {}).setdefault(exam_id, []).append(percentage)
 
@@ -22333,20 +22355,20 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 # Resolve the class mean directly from the school-wide
                 # class/subject benchmark map, rather than looking up a
                 # display row by text labels (which can vary in formatting).
-                matching_class_ids = {
-                    int(item["class_id"]) for item in rows
-                    if str(item.get("class_name") or "") == str(group_key[0])
-                    and str(item.get("stream") or "No stream") == str(group_key[1])
-                    and int(item.get("subject_id") or 0) == int(subject_id)
-                    and item.get("class_id") is not None
-                }
-                stream_class_id = (
-                    int(class_filter) if class_filter.isdigit()
-                    else (next(iter(matching_class_ids)) if len(matching_class_ids) == 1 else None)
-                )
+                matching_class_ids = subject_group_class_ids.get((group_key, subject_id), set())
+                # Historical records may share a display label. Combine their
+                # unique learner means instead of dropping the class benchmark.
+                benchmark_learners = {}
+                if canonical_stream_metrics is not None:
+                    for matching_class_id in matching_class_ids:
+                        benchmark_learners.update(
+                            canonical_stream_metrics["class_students"].get(
+                                (int(matching_class_id), int(subject_id)), {}
+                            )
+                        )
                 benchmark = (
-                    class_benchmarks.get((stream_class_id, subject_id))
-                    if stream_class_id is not None else None
+                    sum(benchmark_learners.values()) / len(benchmark_learners)
+                    if benchmark_learners else None
                 )
                 gap = (mean_value - benchmark) if benchmark is not None and mean_value is not None else None
                 highest = max(learner_means) if learner_means else None
