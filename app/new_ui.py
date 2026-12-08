@@ -24018,7 +24018,6 @@ def class_marksheet_analysis_csv(
         con.close()
 
 
-@router.get("/app/academics/marksheet-analysis/pdf")
 @router.get("/app/academics/marksheet-analysis/executive-pdf")
 def class_marksheet_analysis_executive_pdf(
     request: Request, exam_ids: str = "", year: str = "", term: str = "",
@@ -24269,6 +24268,7 @@ def class_marksheet_analysis_executive_pdf(
         con.close()
 
 
+@router.get("/app/academics/marksheet-analysis/pdf")
 def class_marksheet_analysis_pdf(
     request: Request, exam_ids: str = "", year: str = "", term: str = "",
     class_name: str = "", stream: str = ""
