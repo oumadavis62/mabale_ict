@@ -21594,7 +21594,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         if section not in ("teacher", "stream"):
             story.append(Paragraph(report_title, styles["MSAExportSchool"]))
         exam_label = "; ".join(
-            "%s · %s · %s" % (str(item["name"] or ""), str(item["year"] or ""), str(item["term"] or ""))
+            "%s ◆ %s ◆ %s" % (str(item["name"] or ""), str(item["year"] or ""), str(item["term"] or ""))
             for item in selected_exams
         ) or "No examination selected"
         filter_parts = []
