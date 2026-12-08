@@ -21553,8 +21553,6 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 scope_fields.append("<b>CLASS</b>  " + escape(class_label))
             if stream_filter:
                 scope_fields.append("<b>STREAM</b>  " + escape(stream_filter))
-            if subject_filter:
-                scope_fields.append("<b>SUBJECT</b>  " + escape(subjects.get(int(subject_filter), subject_filter)))
             if not scope_fields:
                 scope_fields.append("<b>SCOPE</b>  All assigned classes and subjects")
             exam_details_text = (
