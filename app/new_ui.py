@@ -21373,7 +21373,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             item for item in rows
             if (not class_filter or str(item.get("class_id") or "") == class_filter
                 or str(item.get("class_name") or "").strip() == class_filter)
-            and (not stream_filter or str(item.get("stream") or "") == stream_filter)
+            and (not stream_filter or str(item.get("stream") or "") == stream_filter
+                 or (stream_filter == "No stream" and not str(item.get("stream") or "").strip()))
             and (not teacher_filter or str(item.get("teacher_id") or "") == teacher_filter)
             and (not subject_filter or str(item.get("subject_id")) == subject_filter)
         ]
@@ -21783,7 +21784,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             raw_ceiling = max(1.0, float(maximum or 100))
             # Count charts use a clean integer axis whose final tick contains
             # the largest grade count shown in the distribution table.
-            step = max(1, int(math.ceil(raw_ceiling / 4.0)))
+            step = max(1, int((raw_ceiling + 3.999999) // 4))
             ceiling = float(step * 4)
             for tick in range(5):
                 value = ceiling*tick/4
