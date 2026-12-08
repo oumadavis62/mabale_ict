@@ -22124,7 +22124,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 "Class mean", "Gap", "Subject Rank", "Overall Rank", "Highest %", "Lowest %"
             ]
             fixed = [doc.width*.05, doc.width*.04, doc.width*.04]
-            grade_w = doc.width*.25/max(1, len(grade_columns))
+            grade_w = doc.width*.305/max(1, len(grade_columns))
             outcome_widths = [doc.width*.05, doc.width*.05, doc.width*.045, doc.width*.055]
             stream_metrics = [doc.width*.07, doc.width*.055, doc.width*.055,
                               doc.width*.07, doc.width*.055, doc.width*.055]
@@ -22136,7 +22136,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         add_table("Assigned Class, Stream and Subject Outcomes",
                   grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
         grade_totals = {
-            grade: sum(int(row[(3 if section == "teacher" else 4)+index] or 0) for row in grade_distribution_rows)
+            grade: sum(int(row[(3 if section in ("teacher", "stream") else 4)+index] or 0) for row in grade_distribution_rows)
             for index, grade in enumerate(grade_columns)
         }
         grade_chart_labels = list(grade_totals.keys())
@@ -22216,8 +22216,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         story.append(Spacer(1, 2*mm))
         story.append(Paragraph(
             "Interpretation: means describe recorded learner outcomes within the selected scope. "
-            "Teacher comparisons are contextual performance indicators, not standalone measures of teaching effectiveness. "
-            "Grade bands are applied using each subject's configured grading rules. Learners without recorded marks are "
+            "Benchmarks and rankings are contextual indicators based on the applicable class and school comparison groups. "
+            "Grade bands use each subject's configured grading rules. Learners without recorded marks are "
             "reported separately as not assessed in the grade coverage tables.",
             styles["MSAExportCell"]
         ))
