@@ -20653,6 +20653,60 @@ def _msa_workspace_table(headers, rows, empty="No recorded results match these s
     return _msa_html_table(headers, rows, empty)
 
 
+def _msa_workspace_subject_means(source_rows, selected_exam_ids):
+    """Return canonical learner, stream and class subject means for selected exams.
+
+    Duplicate mark/attribution rows are averaged within each learner, subject and
+    examination before the selected-exam average is calculated. Missing selected
+    examinations retain the established zero-in-denominator convention.
+    """
+    exam_ids = [int(value) for value in (selected_exam_ids or [])]
+    divisor = max(1, len(exam_ids))
+    by_group_student_exam = {}
+    for item in source_rows or []:
+        try:
+            class_id = int(item["class_id"])
+            subject_id = int(item["subject_id"])
+            student_id = int(item["student_id"])
+            exam_id = int(item["exam_id"])
+            if exam_ids and exam_id not in set(exam_ids):
+                continue
+            stream = str(item.get("stream") or "No stream")
+            score = float(item.get("percentage"))
+            if not math.isfinite(score):
+                continue
+        except (KeyError, TypeError, ValueError):
+            continue
+        key = (class_id, stream, subject_id, student_id)
+        by_group_student_exam.setdefault(key, {}).setdefault(exam_id, []).append(score)
+
+    group_students = {}
+    class_students = {}
+    for (class_id, stream, subject_id, student_id), exam_scores in by_group_student_exam.items():
+        exam_means = [
+            sum(values) / len(values)
+            for exam_id, values in exam_scores.items()
+            if values
+        ]
+        if not exam_means:
+            continue
+        learner_mean = sum(exam_means) / divisor
+        group_key = (class_id, stream, subject_id)
+        group_students.setdefault(group_key, {})[student_id] = learner_mean
+        class_students.setdefault((class_id, subject_id), {})[student_id] = learner_mean
+
+    group_means = {
+        key: (sum(values.values()) / len(values) if values else None)
+        for key, values in group_students.items()
+    }
+    class_means = {
+        key: (sum(values.values()) / len(values) if values else None)
+        for key, values in class_students.items()
+    }
+    return {"group_students": group_students, "group_means": group_means,
+            "class_means": class_means}
+
+
 def _msa_svg_chart(title, labels, values, chart_type="bar", subtitle=""):
     """Render a responsive, accessible SVG chart without a client-side chart dependency."""
     points=[]
@@ -20947,36 +21001,45 @@ def _msa_workspace_page(request, section):
             elif section=="stream": key=(x["class_id"],str(x["stream"] or "No stream"),x["subject_id"])
             else: key=(x["subject_id"],x["teacher_id"],x["class_id"],str(x["stream"] or "No stream"))
             grouped.setdefault(key,[]).append(x)
-        def _msa_student_subject_means(source_rows):
-            grouped_scores={}
-            for item in source_rows:
-                try:
-                    key=(int(item["subject_id"]),int(item["student_id"]))
-                    grouped_scores.setdefault(key,[]).append(float(item["percentage"]))
-                except (KeyError,TypeError,ValueError): continue
-            return {key:sum(values)/max(1,len(exam_ids)) for key,values in grouped_scores.items()}
-        school_subject_means={}
-        class_subject_means={}
-        for (subject_id,learner_id),score in _msa_student_subject_means(attributed).items():
-            school_subject_means.setdefault(subject_id,[]).append(score)
-        for item in attributed:
-            try:
-                class_subject_means.setdefault((int(item["class_id"]),int(item["subject_id"])),{}).setdefault(int(item["student_id"]),[]).append(float(item["percentage"]))
-            except (KeyError,TypeError,ValueError): continue
-        school_subject_mean={subject_id:(sum(values)/len(values) if values else 0.0) for subject_id,values in school_subject_means.items()}
-        class_subject_mean={}
-        for key,learner_scores in class_subject_means.items():
-            learner_means=[sum(values)/max(1,len(exam_ids)) for values in learner_scores.values()]
-            class_subject_mean[key]=sum(learner_means)/len(learner_means) if learner_means else 0.0
+        canonical_subject_means = _msa_workspace_subject_means(attributed, exam_ids)
+        class_subject_mean = canonical_subject_means["class_means"]
+        group_subject_students = canonical_subject_means["group_students"]
+        school_subject_student_scores = {}
+        for (class_id, stream_name, subject_id), learner_values in group_subject_students.items():
+            for learner_id, score in learner_values.items():
+                school_subject_student_scores.setdefault((subject_id, learner_id), []).append(score)
+        school_subject_mean = {}
+        for (subject_id, _learner_id), values in school_subject_student_scores.items():
+            school_subject_mean.setdefault(subject_id, []).extend(values)
+        school_subject_mean = {
+            subject_id: (sum(values) / len(values) if values else None)
+            for subject_id, values in school_subject_mean.items()
+        }
         table_rows=[]
         for key,items in grouped.items():
             by_student={}
-            for item in items:
-                by_student.setdefault(int(item["student_id"]),[]).append(float(item["percentage"]))
-            learner_means=[sum(values)/max(1,len(exam_ids)) for values in by_student.values()]
-            mean=sum(learner_means)/len(learner_means) if learner_means else 0.0
-            high=max(learner_means) if learner_means else 0.0
-            low=min(learner_means) if learner_means else 0.0
+            if section == "stream":
+                class_id, stream_name, subject_id = key
+                by_student = dict(group_subject_students.get(
+                    (int(class_id), str(stream_name), int(subject_id)), {}
+                ))
+            else:
+                exam_scores_by_student = {}
+                for item in items:
+                    try:
+                        exam_scores_by_student.setdefault(int(item["student_id"]), {}).setdefault(
+                            int(item["exam_id"]), []
+                        ).append(float(item["percentage"]))
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                for learner_id, exam_scores in exam_scores_by_student.items():
+                    exam_means = [sum(values)/len(values) for values in exam_scores.values() if values]
+                    if exam_means:
+                        by_student[learner_id] = sum(exam_means)/max(1, len(exam_ids))
+            learner_means=list(by_student.values())
+            mean=sum(learner_means)/len(learner_means) if learner_means else None
+            high=max(learner_means) if learner_means else None
+            low=min(learner_means) if learner_means else None
             if section=="teacher":
                 teacher_id,subject_id,class_id,stream_name=key
                 labels=[teacher_names.get(teacher_id,"Unassigned"),subject_names.get(subject_id,"Unknown subject"),class_names.get(class_id,"Unknown class"),stream_name]
@@ -20986,8 +21049,11 @@ def _msa_workspace_page(request, section):
             elif section=="stream":
                 class_id,stream_name,subject_id=key
                 labels=[class_names.get(class_id,"Unknown class"),stream_name,subject_names.get(subject_id,"Unknown subject")]
-                baseline=class_subject_mean.get((class_id,subject_id),0.0)
-                comparison=["%.2f%%"%baseline,"%+.2f pp"%(mean-baseline)]
+                baseline=class_subject_mean.get((int(class_id),int(subject_id)))
+                comparison=[
+                    ("%.2f%%"%baseline) if baseline is not None else "—",
+                    ("%+.2f pp"%(mean-baseline)) if mean is not None and baseline is not None else "—"
+                ]
                 comparison_headers=["Class subject mean","Vs class mean"]
             else:
                 subject_id,teacher_id,class_id,stream_name=key
@@ -21009,7 +21075,10 @@ def _msa_workspace_page(request, section):
             change=(exam_means[-1]-exam_means[0]) if len(exam_means)>1 else None
             comparison.append(("%+.2f pp"%change) if change is not None else "—")
             comparison_headers.append("Change across selected exams")
-            table_rows.append(labels+comparison+[len(by_student),"%.2f%%"%mean,"%.2f%%"%high,"%.2f%%"%low])
+            table_rows.append(labels+comparison+[len(by_student),
+                ("%.2f%%"%mean) if mean is not None else "—",
+                ("%.2f%%"%high) if high is not None else "—",
+                ("%.2f%%"%low) if low is not None else "—"])
         mean_column=-3
         table_rows.sort(key=lambda row:tuple(str(v).casefold() for v in row[:2])+(-float(str(row[mean_column]).replace("%","")),))
         if section=="teacher":
@@ -21785,12 +21854,13 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             elif section == "stream":
                 class_id, stream_name, subject_id = key
                 subject = subjects.get(subject_id, "Unknown subject")
-                benchmark = class_benchmarks.get((class_id, subject_id), 0.0)
+                benchmark = class_benchmarks.get((class_id, subject_id))
                 report_rows.append({
                     "label": classes.get(class_id, "Unknown class") + " · " + stream_name + " · " + subject,
                     "class": classes.get(class_id, "Unknown class"), "stream": stream_name,
                     "subject": subject, "learners": len(means), "mean": mean,
-                    "high": high, "low": low, "benchmark": benchmark, "gap": mean-benchmark
+                    "high": high, "low": low, "benchmark": benchmark,
+                    "gap": (mean-benchmark) if benchmark is not None else None
                 })
             else:
                 subject_id, teacher_id, class_id, stream_name = key
@@ -22237,20 +22307,20 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 # Resolve the class mean directly from the school-wide
                 # class/subject benchmark map, rather than looking up a
                 # display row by text labels (which can vary in formatting).
+                matching_class_ids = {
+                    int(item["class_id"]) for item in rows
+                    if str(item.get("class_name") or "") == str(group_key[0])
+                    and str(item.get("stream") or "No stream") == str(group_key[1])
+                    and int(item.get("subject_id") or 0) == int(subject_id)
+                    and item.get("class_id") is not None
+                }
                 stream_class_id = (
                     int(class_filter) if class_filter.isdigit()
-                    else next(
-                        (int(item.get("class_id")) for item in rows
-                         if str(item.get("class_name") or "") == str(group_key[0])
-                         and item.get("class_id") is not None),
-                        None
-                    )
+                    else (next(iter(matching_class_ids)) if len(matching_class_ids) == 1 else None)
                 )
                 benchmark = (
-                    float(class_benchmarks[(stream_class_id, subject_id)])
-                    if stream_class_id is not None
-                    and (stream_class_id, subject_id) in class_benchmarks
-                    else None
+                    class_benchmarks.get((stream_class_id, subject_id))
+                    if stream_class_id is not None else None
                 )
                 gap = (mean_value - benchmark) if benchmark is not None and mean_value is not None else None
                 highest = max(learner_means) if learner_means else None
@@ -22294,8 +22364,15 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             remaining_grade_fraction = 1.0 - .045 - sum(
                 width / doc.width for width in outcome_widths + stream_metrics
             )
-            grade_w = doc.width*max(.01, remaining_grade_fraction)/max(1, len(grade_columns))
+            grade_w = doc.width*max(0.0, remaining_grade_fraction)/max(1, len(grade_columns))
             grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + stream_metrics
+            # Normalize the column plan to the exact document width so this
+            # register aligns with the full-width tables and chart row below.
+            width_total = sum(grade_distribution_widths)
+            if width_total:
+                grade_distribution_widths = [
+                    width * doc.width / width_total for width in grade_distribution_widths
+                ]
         else:
             grade_distribution_widths = ([doc.width*.035, doc.width*.09, doc.width*.08, doc.width*.12]
                 + [doc.width*.34/max(1, len(grade_columns)) for _ in grade_columns]
