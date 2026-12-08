@@ -22203,7 +22203,9 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 "Class mean", "Gap", "Overall Rank", "Highest %", "Lowest %"
             ]
             fixed = [doc.width*.045]
-            grade_w = doc.width*.34/max(1, len(grade_columns))
+            # Allocate the remaining 40.5% to grade bands so the stream
+            # register reaches the same full printable width as the other sheets.
+            grade_w = doc.width*.405/max(1, len(grade_columns))
             outcome_widths = [doc.width*.055, doc.width*.055, doc.width*.05, doc.width*.06]
             stream_metrics = [doc.width*.075, doc.width*.06, doc.width*.075,
                               doc.width*.06, doc.width*.06]
