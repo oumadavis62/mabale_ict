@@ -21075,12 +21075,23 @@ def _msa_workspace_page(request, section):
                 key=lambda exam:(str(exam["year"] or ""),str(exam["term"] or ""),int(exam["id"]))
             )
             exam_means=[]
-            learner_count=max(1,len(by_student))
+            exam_scores_by_learner={}
+            for item in items:
+                try:
+                    exam_scores_by_learner.setdefault(int(item["student_id"]), {}).setdefault(
+                        int(item["exam_id"]), []
+                    ).append(float(item["percentage"]))
+                except (KeyError, TypeError, ValueError):
+                    continue
             for exam in chronological:
                 exam_id=int(exam["id"])
-                exam_scores=[float(item["percentage"]) for item in items if int(item["exam_id"])==exam_id]
-                if exam_scores:
-                    exam_means.append(sum(exam_scores)/learner_count)
+                learner_exam_values=[
+                    sum(exam_map[exam_id])/len(exam_map[exam_id])
+                    for exam_map in exam_scores_by_learner.values()
+                    if exam_map.get(exam_id)
+                ]
+                if learner_exam_values:
+                    exam_means.append(sum(learner_exam_values)/len(learner_exam_values))
             change=(exam_means[-1]-exam_means[0]) if len(exam_means)>1 else None
             comparison.append(("%+.2f pp"%change) if change is not None else "—")
             comparison_headers.append("Change across selected exams")
@@ -21089,7 +21100,12 @@ def _msa_workspace_page(request, section):
                 ("%.2f%%"%high) if high is not None else "—",
                 ("%.2f%%"%low) if low is not None else "—"])
         mean_column=-3
-        table_rows.sort(key=lambda row:tuple(str(v).casefold() for v in row[:2])+(-float(str(row[mean_column]).replace("%","")),))
+        def _msa_workspace_sort_mean(row):
+            try:
+                return float(str(row[mean_column]).replace("%", "").replace("pp", "").strip())
+            except (TypeError, ValueError):
+                return float("-inf")
+        table_rows.sort(key=lambda row:tuple(str(v).casefold() for v in row[:2])+(-_msa_workspace_sort_mean(row),))
         if section=="teacher":
             headers=["Teacher","Subject","Class","Stream","School subject mean","Vs school mean","Change across selected exams","Learners assessed","Mean","Highest","Lowest"]
             intro="Review teacher-subject results against the school-wide mean for the same subject, with learner-level averages, attribution coverage and change across selected examinations. Results describe recorded learner outcomes and are not a standalone measure of teaching effectiveness."
@@ -21353,7 +21369,8 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-grade-heading>strong{color:var(--msa-accent)!important;font-size:12px;white-space:nowrap}
         .msa-workspace-page .msa-grade-footnote{margin:9px 0 0;color:var(--msa-muted)!important;font-size:10px;line-height:1.5}
         .msa-workspace-page .msa-table-wrap{width:100%;max-height:440px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px}
-        .msa-workspace-page .msa-table{width:100%;min-width:680px;border-collapse:collapse;background:#fff!important}
+        .msa-workspace-page .msa-table{width:100%;min-width:680px;table-layout:fixed;border-collapse:collapse;background:#fff!important}
+        .msa-workspace-page .msa-table th,.msa-workspace-page .msa-table td{overflow-wrap:anywhere}
         .msa-workspace-page .msa-table thead th{padding:11px 12px;background:#fff!important;color:#475569!important;border-bottom:1px solid #cbd5e1!important;font-size:10px;font-weight:800;letter-spacing:.045em;text-align:left;text-transform:uppercase;white-space:nowrap}
         .msa-workspace-page .msa-table tbody td{padding:11px 12px;background:#fff!important;color:#334155!important;border-bottom:1px solid #edf1f5!important;font-size:12px;vertical-align:middle}
         .msa-workspace-page .msa-table tbody tr:last-child td{border-bottom:0!important}
