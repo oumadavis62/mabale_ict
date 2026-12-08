@@ -22047,7 +22047,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         if section == "teacher":
             grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + [
                 "Pass Rate %", "Fail Rate %", "Entries", "Mean %",
-                "School mean", "Gap", "Signal", "Overall Subject Rank", "Highest %", "Lowest %"
+                "School mean", "Gap", "Signal", "Overall Rank", "Highest %", "Lowest %"
             ]
             # Give the grade distribution table the full printable width.
             # Subject is deliberately compact because the displayed value is an initial.
