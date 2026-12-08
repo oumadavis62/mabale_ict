@@ -21546,11 +21546,29 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         ))
         story.append(Spacer(1, 2*mm))
         if section == "teacher":
-            # The teacher's name is already the main heading above. Keep this
-            # compact metadata strip focused on the selected exam and teaching scope.
-            exam_details_text = (
-                "<b>EXAMINATIONS;</b>  " + escape(exam_label)
+            # Keep examination metadata in one tidy, left-to-right strip.
+            exam_meta_label = Paragraph(
+                "<b>EXAMINATIONS;</b>", styles["MSAExportExamDetails"]
             )
+            exam_meta_value = Paragraph(
+                escape(exam_label), styles["MSAExportSub"]
+            )
+            exam_meta_table = Table(
+                [[exam_meta_label, exam_meta_value]],
+                colWidths=[34*mm, doc.width - 34*mm],
+                hAlign="LEFT"
+            )
+            exam_meta_table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f1f6f2")),
+                ("BOX", (0, 0), (-1, -1), 0.45, colors.HexColor("#d5e3d8")),
+                ("LINEBEFORE", (1, 0), (1, -1), 0.6, colors.HexColor("#c7d9cc")),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ]))
+            story.append(exam_meta_table)
         else:
             exam_details_text = (
                 "<b>EXAMINATION DETAILS</b>  "
