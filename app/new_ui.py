@@ -21427,6 +21427,43 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     content=packet.getvalue(), media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="Mabale_ICT_Teacher_Analysis_All_Teachers.pdf"'}
                 )
+        if section == "stream" and not (class_filter and stream_filter):
+            # All-stream exports are packets of independent sheets, one per
+            # class + stream combination (stream names may repeat across classes).
+            stream_groups = sorted({
+                (str(item.get("class_id") or ""), str(item.get("class_name") or ""),
+                 str(item.get("stream") or "No stream"))
+                for item in rows
+                if item.get("class_id") is not None
+            }, key=lambda value: (value[1].casefold(), value[2].casefold(), value[0]))
+            if stream_groups:
+                from io import BytesIO
+                from urllib.parse import parse_qsl, urlencode
+                from pypdf import PdfReader, PdfWriter
+                writer = PdfWriter()
+                original_query = parse_qsl(request.scope.get("query_string", b"").decode(), keep_blank_values=True)
+                for group_class_id, group_class_name, group_stream in stream_groups:
+                    stream_query = [
+                        (key, value) for key, value in original_query
+                        if key not in ("class_id", "stream")
+                    ]
+                    stream_query.extend([("class_id", group_class_id), ("stream", group_stream)])
+                    stream_scope = dict(request.scope)
+                    stream_scope["query_string"] = urlencode(stream_query).encode()
+                    stream_request = Request(stream_scope)
+                    stream_response = exam_analysis_workspace_pdf(stream_request, "stream")
+                    if not isinstance(stream_response, Response) or stream_response.status_code != 200:
+                        return stream_response
+                    stream_reader = PdfReader(BytesIO(stream_response.body))
+                    for page in stream_reader.pages:
+                        writer.add_page(page)
+                packet = BytesIO()
+                writer.write(packet)
+                return Response(
+                    content=packet.getvalue(), media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="Mabale_ICT_Stream_Analysis_All_Streams.pdf"'}
+                )
+
         teacher_pdf_metadata = shared_workspace.get("teacher_pdf_metadata")
         if teacher_pdf_metadata is None:
             school = cur.execute("SELECT * FROM schools WHERE id=?", (sid,)).fetchone()
@@ -21539,7 +21576,12 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             filter_parts.append("Teacher: " + teacher_names.get(int(teacher_filter), teacher_filter))
         if subject_filter:
             filter_parts.append("Subject: " + subjects.get(int(subject_filter), subject_filter))
-        scope_label = " ◆ ".join(filter_parts) if filter_parts else "All available groups"
+        if section == "stream":
+            stream_class_label = classes.get(int(class_filter), class_filter) if class_filter.isdigit() else class_filter
+            stream_display = stream_filter or "No stream"
+            scope_label = "CLASS: " + (stream_class_label or "Unknown class") + "  ◆  STREAM: " + stream_display
+        else:
+            scope_label = " ◆ ".join(filter_parts) if filter_parts else "All available groups"
         story.append(Paragraph(
             ("<u>" + escape(report_subtitle) + "</u>")
             if section in ("teacher", "stream") else escape(report_subtitle),
@@ -21738,7 +21780,11 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             # Reserve a dedicated x-axis label band and keep labels centered
             # on their data positions rather than offset from the bar edge.
             x0, y0, plot_w, plot_h = 27, 34, width-38, height-57
-            ceiling = max(10.0, float(maximum or 100))
+            raw_ceiling = max(1.0, float(maximum or 100))
+            # Count charts use a clean integer axis whose final tick contains
+            # the largest grade count shown in the distribution table.
+            step = max(1, int(math.ceil(raw_ceiling / 4.0)))
+            ceiling = float(step * 4)
             for tick in range(5):
                 value = ceiling*tick/4
                 y = y0+plot_h*tick/4
@@ -21750,7 +21796,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     clean.append((str(label), float(value)))
                 except (TypeError, ValueError):
                     continue
-            clean = clean[:10]
+            # Keep every grade band represented in the distribution table.
+            clean = clean[:len(labels or [])]
             def axis_label_lines(raw_label):
                 # Break long category names into two compact, readable lines.
                 tokens = [part for part in re.split(r"[\s·,/]+", str(raw_label)) if part]
@@ -21787,9 +21834,9 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     bar_h = plot_h*max(0,min(ceiling,value))/ceiling
                     drawing.add(Rect(x,y0,bar_w,bar_h,fillColor=green,strokeColor=green))
                     value_number = str(int(round(value))) if abs(value-round(value)) < 0.05 else ("%.1f" % value)
-                    value_label = value_number + " students"
+                    value_label = value_number
                     drawing.add(String(x+bar_w/2, min(height-24, y0+bar_h+4), value_label,
-                                       fontName="Helvetica-Bold", fontSize=5.8,
+                                       fontName="Helvetica-Bold", fontSize=6.4,
                                        fillColor=ink, textAnchor="middle"))
                     first_label, second_label = axis_label_lines(label)
                     drawing.add(String(x+bar_w/2,13,first_label,fontSize=4.5,fillColor=ink,
@@ -22084,6 +22131,9 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     ("%.2f%%" % lowest) if lowest is not None else "—"
                 ]
             elif section == "stream":
+                # The sheet header identifies the class + stream; avoid
+                # repeating those two fields on every subject row.
+                base_row = [base_row[2]] + base_row[3:]
                 stream_subject = subjects.get(subject_id, "Unknown subject")
                 stream_item = next((item for item in report_rows
                     if item["class"] == group_key[0] and item["stream"] == group_key[1]
@@ -22119,15 +22169,15 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                                doc.width*.06, doc.width*.06]
             grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + teacher_metrics
         elif section == "stream":
-            grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + [
+            grade_distribution_headers = ["Subject"] + grade_columns + [
                 "Pass Rate %", "Fail Rate %", "Entries", "Mean %",
                 "Class mean", "Gap", "Subject Rank", "Overall Rank", "Highest %", "Lowest %"
             ]
-            fixed = [doc.width*.05, doc.width*.04, doc.width*.04]
-            grade_w = doc.width*.305/max(1, len(grade_columns))
-            outcome_widths = [doc.width*.05, doc.width*.05, doc.width*.045, doc.width*.055]
-            stream_metrics = [doc.width*.07, doc.width*.055, doc.width*.055,
-                              doc.width*.07, doc.width*.055, doc.width*.055]
+            fixed = [doc.width*.045]
+            grade_w = doc.width*.34/max(1, len(grade_columns))
+            outcome_widths = [doc.width*.055, doc.width*.055, doc.width*.05, doc.width*.06]
+            stream_metrics = [doc.width*.075, doc.width*.06, doc.width*.06,
+                              doc.width*.075, doc.width*.06, doc.width*.06]
             grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + stream_metrics
         else:
             grade_distribution_widths = ([doc.width*.035, doc.width*.09, doc.width*.08, doc.width*.12]
@@ -22135,10 +22185,16 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 + [doc.width*.075, doc.width*.075, doc.width*.06, doc.width*.06])
         add_table("Assigned Class, Stream and Subject Outcomes",
                   grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
-        grade_totals = {
-            grade: sum(int(row[(3 if section in ("teacher", "stream") else 4)+index] or 0) for row in grade_distribution_rows)
-            for index, grade in enumerate(grade_columns)
-        }
+        grade_start_index = 3 if section == "teacher" else (1 if section == "stream" else 4)
+        grade_totals = {}
+        for index, grade in enumerate(grade_columns):
+            total = 0
+            for row in grade_distribution_rows:
+                try:
+                    total += int(row[grade_start_index + index] or 0)
+                except (IndexError, TypeError, ValueError):
+                    continue
+            grade_totals[grade] = total
         grade_chart_labels = list(grade_totals.keys())
         grade_chart_values = [grade_totals[key] for key in grade_chart_labels]
         if section in ("teacher", "stream"):
