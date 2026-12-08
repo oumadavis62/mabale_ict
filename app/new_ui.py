@@ -21481,15 +21481,32 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 [item for item in exams if int(item["id"]) in selected_exam_ids],
                 key=lambda item: (str(item["year"] or ""), str(item["term"] or ""), int(item["id"]))
             )
+            class_teacher_by_class = {}
+            if section == "stream":
+                _ensure_class_teacher_assignments_table(cur)
+                assignment_rows = cur.execute(
+                    """SELECT a.class_id,a.teacher_id,t.name AS teacher_name
+                       FROM class_teacher_assignments a
+                       LEFT JOIN teachers t ON t.id=a.teacher_id AND t.school_id=a.school_id
+                       WHERE a.school_id=? ORDER BY a.id DESC""",
+                    (sid,)
+                ).fetchall()
+                for assignment in assignment_rows:
+                    class_teacher_by_class.setdefault(
+                        int(assignment["class_id"]),
+                        str(assignment["teacher_name"] or "Not assigned")
+                    )
             teacher_pdf_metadata = {
                 "school": school, "subjects": subjects, "classes": classes,
                 "selected_exams": selected_exams,
+                "class_teacher_by_class": class_teacher_by_class,
             }
             shared_workspace["teacher_pdf_metadata"] = teacher_pdf_metadata
         school = teacher_pdf_metadata["school"]
         subjects = teacher_pdf_metadata["subjects"]
         classes = teacher_pdf_metadata["classes"]
         selected_exams = teacher_pdf_metadata["selected_exams"]
+        class_teacher_by_class = teacher_pdf_metadata.get("class_teacher_by_class", {})
 
         from io import BytesIO
         from reportlab.lib import colors
@@ -21555,9 +21572,17 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             story.append(Paragraph(escape(" · ".join(contact_parts)), styles["MSAExportSub"]))
         story.append(Spacer(1, 2*mm))
 
+        stream_class_label = (
+            classes.get(int(class_filter), class_filter)
+            if class_filter.isdigit() else (class_filter or "Unknown class")
+        )
+        stream_display = stream_filter or "No stream"
+        stream_heading = stream_class_label + (
+            " " + stream_display if stream_display.casefold() not in ("no stream", "none", "unstreamed") else ""
+        )
         titles = {
             "teacher": ("TEACHER PERFORMANCE ANALYSIS", ("Teacher: " + teacher_names.get(int(teacher_filter), "Teacher") if teacher_filter.isdigit() else "Teacher")),
-            "stream": ("STREAM PERFORMANCE ANALYSIS", "Stream-level subject outcomes and class benchmarks"),
+            "stream": ("STREAM PERFORMANCE ANALYSIS", stream_heading),
             "comparative": ("COMPARATIVE PERFORMANCE ANALYSIS", "Teacher comparisons within subject, class and stream context"),
         }
         report_title, report_subtitle = titles[section]
@@ -21578,9 +21603,9 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         if subject_filter:
             filter_parts.append("Subject: " + subjects.get(int(subject_filter), subject_filter))
         if section == "stream":
-            stream_class_label = classes.get(int(class_filter), class_filter) if class_filter.isdigit() else class_filter
-            stream_display = stream_filter or "No stream"
-            scope_label = "CLASS: " + (stream_class_label or "Unknown class") + "  ◆  STREAM: " + stream_display
+            scope_label = "CLASS TEACHER: " + class_teacher_by_class.get(
+                int(class_filter), "Not assigned"
+            ) if class_filter.isdigit() else "CLASS TEACHER: Not assigned"
         else:
             scope_label = " ◆ ".join(filter_parts) if filter_parts else "All available groups"
         story.append(Paragraph(
@@ -22139,14 +22164,17 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 stream_item = next((item for item in report_rows
                     if item["class"] == group_key[0] and item["stream"] == group_key[1]
                     and item["subject"] == stream_subject), None)
-                benchmark = float(stream_item.get("benchmark") or 0) if stream_item else None
-                gap = float(stream_item.get("gap") or 0) if stream_item else None
+                benchmark = (
+                    float(stream_item["benchmark"])
+                    if stream_item is not None and stream_item.get("benchmark") is not None
+                    else None
+                )
+                gap = (mean - benchmark) if benchmark is not None else None
                 highest = stream_item.get("high") if stream_item else None
                 lowest = stream_item.get("low") if stream_item else None
                 base_row += [
                     ("%.2f%%" % benchmark) if benchmark is not None else "—",
                     ("%+.2f pp" % gap) if gap is not None else "—",
-                    subject_group_ranks.get((group_key, subject_id), "—"),
                     overall_subject_rank_values.get((group_key, subject_id), "—"),
                     ("%.2f%%" % float(highest)) if highest is not None else "—",
                     ("%.2f%%" % float(lowest)) if lowest is not None else "—"
@@ -22172,20 +22200,23 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         elif section == "stream":
             grade_distribution_headers = ["Subject"] + grade_columns + [
                 "Pass Rate %", "Fail Rate %", "Entries", "Mean %",
-                "Class mean", "Gap", "Subject Rank", "Overall Rank", "Highest %", "Lowest %"
+                "Class mean", "Gap", "Overall Rank", "Highest %", "Lowest %"
             ]
             fixed = [doc.width*.045]
             grade_w = doc.width*.34/max(1, len(grade_columns))
             outcome_widths = [doc.width*.055, doc.width*.055, doc.width*.05, doc.width*.06]
-            stream_metrics = [doc.width*.075, doc.width*.06, doc.width*.06,
-                              doc.width*.075, doc.width*.06, doc.width*.06]
+            stream_metrics = [doc.width*.075, doc.width*.06, doc.width*.075,
+                              doc.width*.06, doc.width*.06]
             grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + stream_metrics
         else:
             grade_distribution_widths = ([doc.width*.035, doc.width*.09, doc.width*.08, doc.width*.12]
                 + [doc.width*.34/max(1, len(grade_columns)) for _ in grade_columns]
                 + [doc.width*.075, doc.width*.075, doc.width*.06, doc.width*.06])
-        add_table("Assigned Class, Stream and Subject Outcomes",
-                  grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
+        table_title = (
+            "Grade Distribution Analysis per Subject"
+            if section == "stream" else "Assigned Class, Stream and Subject Outcomes"
+        )
+        add_table(table_title, grade_distribution_headers, grade_distribution_rows, grade_distribution_widths)
         grade_start_index = 3 if section == "teacher" else (1 if section == "stream" else 4)
         grade_totals = {}
         for index, grade in enumerate(grade_columns):
