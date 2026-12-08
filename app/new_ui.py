@@ -21918,22 +21918,6 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 class_rank_means[(group_key, subject_id)] = mean_value
                 class_rank_groups_by_subject.setdefault(subject_id, []).append((group_key, mean_value))
 
-        class_rank_values = {}
-        for subject_id, ranked_groups in class_rank_groups_by_subject.items():
-            ranked_groups.sort(key=lambda entry: (
-                -entry[1], entry[0][0].casefold(), entry[0][1].casefold()
-            ))
-            total_groups = len(ranked_groups)
-            previous_mean = None
-            current_rank = 0
-            for index, (group_key, mean_value) in enumerate(ranked_groups, 1):
-                if previous_mean is None or abs(mean_value - previous_mean) > 0.000001:
-                    current_rank = index
-                    previous_mean = mean_value
-                class_rank_values[(group_key, subject_id)] = (
-                    f"{current_rank}/{total_groups}"
-                )
-
         # OVERALL RANK: rank every assessed class/stream + subject result
         # together in one school-wide list. The ranking value is the mean of
         # learner subject means for that class/stream and subject. Therefore,
@@ -22052,7 +22036,6 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 base_row += [
                     ("%.2f%%" % benchmark) if benchmark is not None else "—",
                     ("%+.2f pp" % gap) if gap is not None else "—", signal,
-                    class_rank_values.get((group_key, subject_id), "—"),
                     overall_subject_rank_values.get((group_key, subject_id), "—"),
                     ("%.2f%%" % highest) if highest is not None else "—",
                     ("%.2f%%" % lowest) if lowest is not None else "—"
@@ -22064,7 +22047,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         if section == "teacher":
             grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + [
                 "Pass Rate %", "Fail Rate %", "Entries", "Mean %",
-                "School mean", "Gap", "Signal", "Class Rank", "Overall Rank", "Highest %", "Lowest %"
+                "School mean", "Gap", "Signal", "Overall Subject Rank", "Highest %", "Lowest %"
             ]
             # Give the grade distribution table the full printable width.
             # Subject is deliberately compact because the displayed value is an initial.
@@ -22072,7 +22055,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             grade_w = doc.width*.28/max(1, len(grade_columns))
             outcome_widths = [doc.width*.05, doc.width*.05, doc.width*.04, doc.width*.05]
             teacher_metrics = [doc.width*.06, doc.width*.055,
-                               doc.width*.07, doc.width*.035, doc.width*.055,
+                               doc.width*.07, doc.width*.075,
                                doc.width*.06, doc.width*.06]
             grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + teacher_metrics
         else:
