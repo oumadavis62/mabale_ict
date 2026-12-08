@@ -21575,10 +21575,9 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 "<b>Examinations:</b> " + escape(exam_label) +
                 "  ◆  <b>Scope:</b> " + escape(scope_label)
             )
-        story.append(Paragraph(
-            exam_details_text,
-            styles["MSAExportExamDetails"] if section == "teacher" else styles["MSAExportSub"]
-        ))
+            story.append(Paragraph(
+                exam_details_text, styles["MSAExportSub"]
+            ))
         story.append(Spacer(1, 4*mm))
 
         # Use the same learner-level grouping and selected-exam denominator as the on-screen workspaces.
