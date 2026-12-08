@@ -21523,7 +21523,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             "comparative": ("COMPARATIVE PERFORMANCE ANALYSIS", "Teacher comparisons within subject, class and stream context"),
         }
         report_title, report_subtitle = titles[section]
-        if section != "teacher":
+        if section not in ("teacher", "stream"):
             story.append(Paragraph(report_title, styles["MSAExportSchool"]))
         exam_label = "; ".join(
             "%s · %s · %s" % (str(item["name"] or ""), str(item["year"] or ""), str(item["term"] or ""))
@@ -21541,17 +21541,21 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             filter_parts.append("Subject: " + subjects.get(int(subject_filter), subject_filter))
         scope_label = " ◆ ".join(filter_parts) if filter_parts else "All available groups"
         story.append(Paragraph(
-            ("<u>" + escape(report_subtitle) + "</u>") if section == "teacher" else escape(report_subtitle),
-            styles["MSAExportTeacherSubtitle"] if section == "teacher" else styles["MSAExportSub"]
+            ("<u>" + escape(report_subtitle) + "</u>")
+            if section in ("teacher", "stream") else escape(report_subtitle),
+            styles["MSAExportTeacherSubtitle"] if section in ("teacher", "stream") else styles["MSAExportSub"]
         ))
         story.append(Spacer(1, 2*mm))
-        if section == "teacher":
+        if section in ("teacher", "stream"):
             # Keep examination metadata in one tidy, left-to-right strip.
             exam_meta_label = Paragraph(
                 "<b>EXAMINATIONS;</b>", styles["MSAExportExamDetails"]
             )
             exam_meta_value = Paragraph(
-                escape(exam_label), styles["MSAExportSub"]
+                escape(exam_label) + (
+                    "  ◆  <b>Scope:</b> " + escape(scope_label)
+                    if section == "stream" else ""
+                ), styles["MSAExportSub"]
             )
             exam_meta_table = Table(
                 [[exam_meta_label, exam_meta_value]],
@@ -22079,6 +22083,23 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     ("%.2f%%" % highest) if highest is not None else "—",
                     ("%.2f%%" % lowest) if lowest is not None else "—"
                 ]
+            elif section == "stream":
+                stream_subject = subjects.get(subject_id, "Unknown subject")
+                stream_item = next((item for item in report_rows
+                    if item["class"] == group_key[0] and item["stream"] == group_key[1]
+                    and item["subject"] == stream_subject), None)
+                benchmark = float(stream_item.get("benchmark") or 0) if stream_item else None
+                gap = float(stream_item.get("gap") or 0) if stream_item else None
+                highest = stream_item.get("high") if stream_item else None
+                lowest = stream_item.get("low") if stream_item else None
+                base_row += [
+                    ("%.2f%%" % benchmark) if benchmark is not None else "—",
+                    ("%+.2f pp" % gap) if gap is not None else "—",
+                    subject_group_ranks.get((group_key, subject_id), "—"),
+                    overall_subject_rank_values.get((group_key, subject_id), "—"),
+                    ("%.2f%%" % float(highest)) if highest is not None else "—",
+                    ("%.2f%%" % float(lowest)) if lowest is not None else "—"
+                ]
             else:
                 base_row.insert(0, subject_group_ranks.get((group_key, subject_id), "—"))
             grade_distribution_rows.append(base_row)
@@ -22097,6 +22118,17 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                                doc.width*.07, doc.width*.075,
                                doc.width*.06, doc.width*.06]
             grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + teacher_metrics
+        elif section == "stream":
+            grade_distribution_headers = ["Class", "Stream", "Subject"] + grade_columns + [
+                "Pass Rate %", "Fail Rate %", "Entries", "Mean %",
+                "Class mean", "Gap", "Subject Rank", "Overall Rank", "Highest %", "Lowest %"
+            ]
+            fixed = [doc.width*.05, doc.width*.04, doc.width*.04]
+            grade_w = doc.width*.25/max(1, len(grade_columns))
+            outcome_widths = [doc.width*.05, doc.width*.05, doc.width*.045, doc.width*.055]
+            stream_metrics = [doc.width*.07, doc.width*.055, doc.width*.055,
+                              doc.width*.07, doc.width*.055, doc.width*.055]
+            grade_distribution_widths = fixed + [grade_w for _ in grade_columns] + outcome_widths + stream_metrics
         else:
             grade_distribution_widths = ([doc.width*.035, doc.width*.09, doc.width*.08, doc.width*.12]
                 + [doc.width*.34/max(1, len(grade_columns)) for _ in grade_columns]
@@ -22109,8 +22141,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         }
         grade_chart_labels = list(grade_totals.keys())
         grade_chart_values = [grade_totals[key] for key in grade_chart_labels]
-        if section == "teacher":
-            # Keep the teacher report's visual dashboard to two clear charts:
+        if section in ("teacher", "stream"):
+            # Keep teacher and stream reports to two clear charts:
             # grade entries by band and the selected-examination trend.
             chart_row = Table([[
                 chart("Grade entries across assessed subjects", grade_chart_labels, grade_chart_values,
@@ -22148,13 +22180,9 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             story.append(grade_chart_row)
 
         if section == "stream":
-            columns = ["Class", "Stream", "Subject", "Learners", "Mean %", "Class subject mean %", "Gap (pp)", "Highest %", "Lowest %"]
-            values = [[item["class"],item["stream"],item["subject"],item["learners"],
-                       "%.2f%%"%item["mean"],"%.2f%%"%item["benchmark"],"%+.2f"%item["gap"],
-                       "%.2f%%"%item["high"],"%.2f%%"%item["low"]] for item in report_rows]
-            table_widths = [doc.width*.12,doc.width*.12,doc.width*.15,doc.width*.08,
-                            doc.width*.10,doc.width*.14,doc.width*.08,doc.width*.10,doc.width*.10]
-            add_table("Stream-by-subject performance register", columns, values, table_widths)
+            # The grade distribution register above is the single comprehensive
+            # stream-by-subject table; do not repeat the same outcomes in a second table.
+            pass
 
         else:
             columns = ["Subject", "Teacher", "Class", "Stream", "Learners", "Mean %", "School mean %", "Gap (pp)", "Highest %", "Lowest %"]
@@ -22197,7 +22225,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         school_logo_data = str(school["logo_data"] or "") if school and "logo_data" in school.keys() else ""
         def draw_footer(canvas, document):
             canvas.saveState()
-            if section == "teacher" and school_logo_data:
+            if section in ("teacher", "stream") and school_logo_data:
                 try:
                     import base64
                     from reportlab.lib.utils import ImageReader
@@ -22223,10 +22251,9 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             canvas.drawRightString(landscape(A4)[0]-11*mm, 7*mm, "Page %s" % document.page)
             canvas.restoreState()
 
-        if section == "teacher":
-            # Keep the complete teacher report on one landscape page. If a
-            # large class/subject register exceeds the available height, scale
-            # the assembled content uniformly rather than creating page two.
+        if section in ("teacher", "stream"):
+            # Keep teacher and stream reports to one landscape sheet. Shrink the
+            # complete composition proportionally when the selected scope is large.
             one_page_report = KeepInFrame(doc.width, doc.height, story, mode="shrink", hAlign="CENTER", vAlign="TOP")
             doc.build([one_page_report], onFirstPage=draw_footer, onLaterPages=draw_footer)
         else:
