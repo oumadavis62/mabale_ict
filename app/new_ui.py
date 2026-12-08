@@ -22021,6 +22021,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         grade_roster = _msa_historical_roster(cur, sid, rows)
         roster_by_group = grade_roster.get("by_group", {})
         subject_group_scores = {}
+        subject_group_exam_scores = {}
         subject_group_labels = {}
         for item in rows:
             try:
@@ -22028,11 +22029,13 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                              str(item.get("stream") or "No stream"))
                 subject_id = int(item["subject_id"])
                 student_id = int(item["student_id"])
+                exam_id = int(item["exam_id"])
                 percentage = float(item.get("percentage") or 0)
             except (KeyError, TypeError, ValueError):
                 continue
             subject_group_labels[(group_key, subject_id)] = subjects.get(subject_id, "Unknown subject")
             subject_group_scores.setdefault((group_key, subject_id), {}).setdefault(student_id, []).append(percentage)
+            subject_group_exam_scores.setdefault((group_key, subject_id), {}).setdefault(student_id, {}).setdefault(exam_id, []).append(percentage)
 
 
         teacher_group_lookup = {}
@@ -22158,12 +22161,19 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             assessed_count = 0
             pass_count = 0
             fail_count = 0
+            exam_scores_by_student = subject_group_exam_scores.get((group_key, subject_id), {})
             for student_id in cohort:
-                scores = student_scores.get(student_id)
-                if not scores:
+                exam_scores = exam_scores_by_student.get(student_id)
+                if not exam_scores:
                     counts["X"] += 1
                     continue
-                learner_mean = sum(scores) / max(1, len(exam_ids))
+                # Average duplicate attribution rows within each exam, then
+                # divide by the complete selected-exam count (missing exams
+                # remain zero, matching the workspace's existing convention).
+                learner_mean = sum(
+                    sum(values) / len(values)
+                    for values in exam_scores.values() if values
+                ) / max(1, len(exam_ids))
                 learner_means.append(learner_mean)
                 assessed_count += 1
                 grade, _, _ = _subject_grade_details(
