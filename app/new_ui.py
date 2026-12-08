@@ -22167,8 +22167,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     else None
                 )
                 gap = (mean - benchmark) if benchmark is not None else None
-                highest = max(learner_means.values()) if learner_means else None
-                lowest = min(learner_means.values()) if learner_means else None
+                highest = max(learner_means) if learner_means else None
+                lowest = min(learner_means) if learner_means else None
                 base_row += [
                     ("%.2f%%" % benchmark) if benchmark is not None else "—",
                     ("%+.2f pp" % gap) if gap is not None else "—",
