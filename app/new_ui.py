@@ -20662,30 +20662,34 @@ def _msa_workspace_subject_means(source_rows, selected_exam_ids):
     """
     exam_ids = [int(value) for value in (selected_exam_ids or [])]
     divisor = max(1, len(exam_ids))
+    selected_exam_set = set(exam_ids)
     by_group_student_exam = {}
+    by_class_student_exam = {}
     for item in source_rows or []:
         try:
             class_id = int(item["class_id"])
             subject_id = int(item["subject_id"])
             student_id = int(item["student_id"])
             exam_id = int(item["exam_id"])
-            if exam_ids and exam_id not in set(exam_ids):
+            if selected_exam_set and exam_id not in selected_exam_set:
                 continue
             stream = str(item.get("stream") or "No stream")
             score = float(item.get("percentage"))
-            if not math.isfinite(score):
+            if score != score or score in (float("inf"), float("-inf")):
                 continue
         except (KeyError, TypeError, ValueError):
             continue
         key = (class_id, stream, subject_id, student_id)
         by_group_student_exam.setdefault(key, {}).setdefault(exam_id, []).append(score)
+        class_key = (class_id, subject_id, student_id)
+        by_class_student_exam.setdefault(class_key, {}).setdefault(exam_id, []).append(score)
 
     group_students = {}
     class_students = {}
     for (class_id, stream, subject_id, student_id), exam_scores in by_group_student_exam.items():
         exam_means = [
             sum(values) / len(values)
-            for exam_id, values in exam_scores.items()
+            for values in exam_scores.values()
             if values
         ]
         if not exam_means:
@@ -20693,7 +20697,12 @@ def _msa_workspace_subject_means(source_rows, selected_exam_ids):
         learner_mean = sum(exam_means) / divisor
         group_key = (class_id, stream, subject_id)
         group_students.setdefault(group_key, {})[student_id] = learner_mean
-        class_students.setdefault((class_id, subject_id), {})[student_id] = learner_mean
+    for (class_id, subject_id, student_id), exam_scores in by_class_student_exam.items():
+        exam_means = [sum(values) / len(values) for values in exam_scores.values() if values]
+        if exam_means:
+            class_students.setdefault((class_id, subject_id), {})[student_id] = (
+                sum(exam_means) / divisor
+            )
 
     group_means = {
         key: (sum(values.values()) / len(values) if values else None)
