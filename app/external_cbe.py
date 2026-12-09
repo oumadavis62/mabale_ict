@@ -801,21 +801,27 @@ def _cbe_analysis_page(request, section):
             "%.2f" % g["highest"] if g["highest"] is not None else "—",
             "%.2f" % g["lowest"] if g["lowest"] is not None else "—",g["rank"]] for g in groups]
     elif section == "teacher":
-        headers = ["Assessment","Teacher","Subject","Class","Stream","Learners","Mean points","Highest","Lowest","Subject rank"]
+        headers = ["Assessment","Teacher","Subject","Class","Stream","Learners","Mean points","School mean","Vs school mean","Highest","Lowest","Subject rank"]
         display_rows = [[g["assessment_type"],g["teacher"],g["subject"],g["class_name"],g["stream"],
             g["learners"],"%.2f" % g["mean"] if g["mean"] is not None else "—",
+            "%.2f" % g["benchmark"] if g.get("benchmark") is not None else "—",
+            "%+.2f" % g["gap"] if g.get("gap") is not None else "—",
             "%.2f" % g["highest"] if g["highest"] is not None else "—",
             "%.2f" % g["lowest"] if g["lowest"] is not None else "—",g["rank"]] for g in groups]
     elif section == "stream":
-        headers = ["Assessment","Class","Stream","Subject","Learners","Mean points","Highest","Lowest","Subject rank"]
+        headers = ["Assessment","Class","Stream","Subject","Learners","Mean points","Class mean","Vs class mean","Highest","Lowest","Subject rank"]
         display_rows = [[g["assessment_type"],g["class_name"],g["stream"],g["subject"],g["learners"],
             "%.2f" % g["mean"] if g["mean"] is not None else "—",
+            "%.2f" % g["benchmark"] if g.get("benchmark") is not None else "—",
+            "%+.2f" % g["gap"] if g.get("gap") is not None else "—",
             "%.2f" % g["highest"] if g["highest"] is not None else "—",
             "%.2f" % g["lowest"] if g["lowest"] is not None else "—",g["rank"]] for g in groups]
     else:
-        headers = ["Assessment type","Year","Examination","Subject","Learners","Entries","Mean points","Highest","Lowest","Subject rank"]
+        headers = ["Assessment type","Year","Examination","Subject","Learners","Entries","Mean points","Previous mean","Change","Highest","Lowest","Subject rank"]
         display_rows = [[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],
             "%.2f" % g["mean"] if g["mean"] is not None else "—",
+            "%.2f" % g["previous_mean"] if g.get("previous_mean") is not None else "—",
+            "%+.2f" % g["gap"] if g.get("gap") is not None else "—",
             "%.2f" % g["highest"] if g["highest"] is not None else "—",
             "%.2f" % g["lowest"] if g["lowest"] is not None else "—",g["rank"]] for g in groups]
     total_candidates = len({(r.get("assessment_type"),r.get("exam_year"),r.get("exam_name"),r.get("candidate_no")) for r in rows})
