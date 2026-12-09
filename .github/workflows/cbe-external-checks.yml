@@ -19,4 +19,4 @@ jobs:
           python-version: "3.11"
       - name: Compile changed Python modules
         run: |
-          python -m py_compile app/external_cbe.py app/main.py
+          python -m py_compile app/external_cbe.py app/main.py app/new_ui.py
