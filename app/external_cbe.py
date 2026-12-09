@@ -186,7 +186,7 @@ dialog::backdrop{background:#14291d88}.modal-head{padding:17px 19px;border-botto
 <nav class="top-links" aria-label="External examination workspaces">
 <a href="/app/academics/external-analysis">Home</a><a href="/app/academics/external-analysis/cbe/analysis/school">Whole School</a>
 <a href="/app/academics/external-analysis/cbe/analysis/teacher">Teacher</a><a href="/app/academics/external-analysis/cbe/analysis/stream">Stream</a>
-<a href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative</a><a href="/app/academics/external-analysis/cbe/marksheet">MarkSheet</a></nav>
+<a href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative</a><a href="/app/academics/external-analysis/cbe/entry">Enter results</a><a href="/app/academics/external-analysis/cbe/marksheet">MarkSheet</a></nav>
 <a class="btn alt" href="/app">Back to dashboard</a></header>
 <main class="wrap">%s</main></body></html>""" % (escape(title), content))
 
