@@ -1426,6 +1426,8 @@ def cbe_analysis_pdf(request: Request, section: str):
         learner_rankings=_cbe_candidate_summaries(sheet_rows)
         max_candidate_rank=5 if section in ("teacher","stream") else 10
         learner_rankings=[item for item in learner_rankings if item["rank"]<=max_candidate_rank]
+        if section in ("teacher","stream"):
+            learner_rankings=learner_rankings[:5]
         if learner_rankings:
             sheet_story.append(Spacer(1,6))
             sheet_story.append(Paragraph("Leading Learner Performance Register",styles["CBESection"]))
