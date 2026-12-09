@@ -850,7 +850,9 @@ def _cbe_analysis_groups(rows, section, benchmark_rows=None):
         for item in items:
             cohort_year=str(item.get("exam_year") or "")
             cohort_teacher=str(item.get("class_teacher_name") or "Not assigned")
-            class_teacher_by_year.setdefault(cohort_year,cohort_teacher)
+            existing_cohort_teacher=class_teacher_by_year.get(cohort_year)
+            if not existing_cohort_teacher or existing_cohort_teacher in ("Not assigned","Not recorded") and cohort_teacher not in ("Not assigned","Not recorded"):
+                class_teacher_by_year[cohort_year]=cohort_teacher
         result = {
             "key": key, "items": items, "assessment_type": key[0],
             "learners": len(by_candidate), "entries": len(items),
