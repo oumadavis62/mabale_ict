@@ -906,14 +906,14 @@ def cbe_analysis_csv(request: Request, section: str):
     output=StringIO()
     writer=csv.writer(output)
     if section=="school": writer.writerow(["Assessment","Subject","Learners assessed","Entries","Mean points","Highest","Lowest","Rank"])
-    elif section=="teacher": writer.writerow(["Assessment","Teacher","Subject","Class","Stream","Learners","Mean points","Highest","Lowest","Subject rank"])
-    elif section=="stream": writer.writerow(["Assessment","Class","Stream","Subject","Learners","Mean points","Highest","Lowest","Subject rank"])
-    else: writer.writerow(["Assessment type","Year","Examination","Subject","Learners","Entries","Mean points","Highest","Lowest","Subject rank"])
+    elif section=="teacher": writer.writerow(["Assessment","Teacher","Subject","Class","Stream","Learners","Mean points","School mean","Vs school mean","Highest","Lowest","Subject rank"])
+    elif section=="stream": writer.writerow(["Assessment","Class","Stream","Subject","Learners","Mean points","Class mean","Vs class mean","Highest","Lowest","Subject rank"])
+    else: writer.writerow(["Assessment type","Year","Examination","Subject","Learners","Entries","Mean points","Previous mean","Change","Highest","Lowest","Subject rank"])
     for g in groups:
         if section=="school": row=[g["assessment_type"],g["subject"],g["learners"],g["entries"],g["mean"],g["highest"],g["lowest"],g["rank"]]
-        elif section=="teacher": row=[g["assessment_type"],g["teacher"],g["subject"],g["class_name"],g["stream"],g["learners"],g["mean"],g["highest"],g["lowest"],g["rank"]]
-        elif section=="stream": row=[g["assessment_type"],g["class_name"],g["stream"],g["subject"],g["learners"],g["mean"],g["highest"],g["lowest"],g["rank"]]
-        else: row=[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],g["mean"],g["highest"],g["lowest"],g["rank"]]
+        elif section=="teacher": row=[g["assessment_type"],g["teacher"],g["subject"],g["class_name"],g["stream"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"]]
+        elif section=="stream": row=[g["assessment_type"],g["class_name"],g["stream"],g["subject"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"]]
+        else: row=[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],g["mean"],g.get("previous_mean"),g.get("gap"),g["highest"],g["lowest"],g["rank"]]
         writer.writerow(row)
     from fastapi.responses import Response
     return Response(content="\ufeff"+output.getvalue(),media_type="text/csv; charset=utf-8",
