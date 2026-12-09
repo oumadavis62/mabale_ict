@@ -840,6 +840,37 @@ def _cbe_analysis_groups(rows, section, benchmark_rows=None):
     return results
 
 
+def _cbe_candidate_summaries(rows):
+    grouped={}
+    for row in rows or []:
+        key=(str(row.get("assessment_type") or ""),str(row.get("exam_year") or ""),
+             str(row.get("exam_name") or ""),str(row.get("candidate_no") or ""),
+             str(row.get("candidate_name") or ""),str(row.get("gender") or "Not specified"),
+             str(row.get("class_name") or ""),str(row.get("stream_name") or "No stream"))
+        try: points=float(row.get("points"))
+        except (TypeError,ValueError): continue
+        item=grouped.setdefault(key,{"points":[],"subjects":set()})
+        item["points"].append(points)
+        item["subjects"].add(str(row.get("subject_name") or ""))
+    by_assessment={}
+    for key,value in grouped.items():
+        mean=sum(value["points"])/len(value["points"]) if value["points"] else None
+        atype,year,exam,candidate_no,candidate_name,gender,class_name,stream=key
+        by_assessment.setdefault((atype,year,exam),[]).append({
+            "assessment_type":atype,"year":year,"exam_name":exam,"candidate_no":candidate_no,
+            "candidate_name":candidate_name,"gender":gender,"class_name":class_name,"stream":stream,
+            "mean":mean,"subjects":len(value["subjects"])
+        })
+    ranked=[]
+    for assessment_key,items in by_assessment.items():
+        items.sort(key=lambda item:(-(item["mean"] if item["mean"] is not None else -1),item["candidate_name"].casefold()))
+        for rank,item in enumerate(items,1):
+            item["rank"]=rank
+            ranked.append(item)
+    ranked.sort(key=lambda item:(item["assessment_type"],item["year"],item["exam_name"],item["rank"]))
+    return ranked
+
+
 def _cbe_analysis_html_table(headers, rows, empty="No external examination results match these filters."):
     head = "<thead><tr>" + "".join("<th>%s</th>" % escape(str(value)) for value in headers) + "</tr></thead>"
     body = "".join("<tr>" + "".join("<td>%s</td>" % escape(str(value if value is not None else "—")) for value in row) + "</tr>" for row in rows)
@@ -954,6 +985,36 @@ def _cbe_analysis_page(request, section):
             "%+.2f" % g["gap"] if g.get("gap") is not None else "—",
             "%.2f" % g["highest"] if g["highest"] is not None else "—",
             "%.2f" % g["lowest"] if g["lowest"] is not None else "—",g["rank"]] for g in groups]
+    candidate_summaries=_cbe_candidate_summaries(rows)
+    gender_groups={}
+    for candidate in candidate_summaries:
+        gender= candidate["gender"].strip().title() or "Not specified"
+        gender_groups.setdefault((candidate["assessment_type"],gender),[]).append(candidate["mean"])
+    gender_rows=[]
+    for (assessment,gender),values in sorted(gender_groups.items()):
+        clean=[value for value in values if value is not None]
+        gender_rows.append([assessment,gender,len(values),"%.2f"%(sum(clean)/len(clean)) if clean else "—"])
+    trend_groups={}
+    for candidate in candidate_summaries:
+        key=(candidate["assessment_type"],candidate["year"],candidate["exam_name"])
+        trend_groups.setdefault(key,[]).append(candidate["mean"])
+    trend_rows=[]
+    for (assessment,year,exam),values in sorted(trend_groups.items()):
+        clean=[value for value in values if value is not None]
+        trend_rows.append([assessment,year,exam,len(values),"%.2f"%(sum(clean)/len(clean)) if clean else "—"])
+    top_candidates=[]
+    seen_assessments=set()
+    for candidate in candidate_summaries:
+        assessment_key=(candidate["assessment_type"],candidate["year"],candidate["exam_name"])
+        if assessment_key not in seen_assessments and candidate["rank"]<=10:
+            top_candidates.append(candidate)
+            # Up to ten leading candidates for each assessment, retained in rank order.
+        elif candidate["rank"]<=10:
+            top_candidates.append(candidate)
+        if candidate["rank"]>10:
+            seen_assessments.add(assessment_key)
+    top_rows=[[c["assessment_type"],c["year"],c["exam_name"],c["rank"],c["candidate_no"],c["candidate_name"],
+               c["class_name"],c["stream"],c["subjects"],"%.2f"%c["mean"] if c["mean"] is not None else "—"] for c in top_candidates]
     total_candidates = len({(r.get("assessment_type"),r.get("exam_year"),r.get("exam_name"),r.get("candidate_no")) for r in rows})
     selected_types={str(r.get("assessment_type") or "") for r in rows}
     candidate_means={}
@@ -1020,10 +1081,17 @@ def _cbe_analysis_page(request, section):
     <div class='tile'><h3>%s</h3><p>Subject / analysis groups</p></div><div class='tile'><h3>%s</h3><p>Grade distribution</p></div></section>
     <section class='panel'><h2>Performance overview</h2><div class='bars'>%s</div></section>
     <section class='panel'><h2>%s register</h2>%s</section>
+    <section class='panel'><h2>Candidate Performance and Ranking</h2>%s</section>
+    <section class='panel'><h2>Gender Performance Summary</h2>%s</section>
+    <section class='panel'><h2>Assessment Performance Trend</h2>%s</section>
     <section class='panel'><h2>Grade Distribution Analysis per Subject and Assigned Group</h2>%s</section>
     <style>.bars{display:grid;gap:9px}.bar-row{display:grid;grid-template-columns:minmax(100px,190px) 1fr 80px;gap:10px;align-items:center;font-size:11px}.bar-row>div{height:12px;border-radius:20px;background:#edf3ee;overflow:hidden}.bar-row i{display:block;height:100%%;background:linear-gradient(90deg,#267647,#86b992);border-radius:20px}.bar-row b{text-align:right;color:#245c39}.tile h3{font-size:21px}.btn.dark{background:#176b3a}@media(max-width:700px){.bar-row{grid-template-columns:90px 1fr 65px}}</style>
     """ % (title,nav,filter_dialog,total_candidates,mean_label,len(groups),grade_summary,bars,title,
-           _cbe_analysis_html_table(headers,display_rows),distribution_table)
+           _cbe_analysis_html_table(headers,display_rows),
+           _cbe_analysis_html_table(["Assessment","Year","Examination","Rank","Candidate No.","Learner","Class","Stream","Subjects","Mean points"],top_rows),
+           _cbe_analysis_html_table(["Assessment","Gender","Candidates","Mean points"],gender_rows),
+           _cbe_analysis_html_table(["Assessment","Year","Examination","Candidates","Mean points"],trend_rows),
+           distribution_table)
     return _cbe_page(title,body)
 
 
