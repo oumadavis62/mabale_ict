@@ -393,6 +393,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
                             (sid, assessment_type)).fetchall()
         classes = cur.execute("SELECT id,name,stream FROM classes WHERE school_id=? ORDER BY name,stream", (sid,)).fetchall()
         subjects = cur.execute("SELECT id,name FROM subjects WHERE school_id=? ORDER BY name", (sid,)).fetchall()
+        teachers = cur.execute("SELECT id,name FROM teachers WHERE school_id=? ORDER BY name", (sid,)).fetchall()
         selected_class = None
         selected_subject = None
         students = []
@@ -418,13 +419,36 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
                     tuple([sid]+roster_ids)).fetchall()
         saved_by_candidate = {}
         saved_by_student = {}
+        selected_class_teacher_id = ""
+        selected_class_teacher_name = "Not recorded"
+        if selected_class:
+            try:
+                from app.new_ui import _ensure_class_teacher_assignments_table
+                _ensure_class_teacher_assignments_table(cur)
+                latest_exam=cur.execute("SELECT MAX(CAST(year AS INTEGER)) AS latest_year FROM exams WHERE school_id=?",(sid,)).fetchone()
+                latest_year=int(latest_exam["latest_year"] or 0) if latest_exam and latest_exam["latest_year"] else 0
+                if not str(year).isdigit() or not latest_year or int(year)>=latest_year:
+                    current_teacher=cur.execute("""SELECT a.teacher_id,t.name AS teacher_name
+                        FROM class_teacher_assignments a LEFT JOIN teachers t
+                          ON t.id=a.teacher_id AND t.school_id=a.school_id
+                        WHERE a.school_id=? AND a.class_id=? ORDER BY a.id DESC LIMIT 1""",(sid,cid)).fetchone()
+                    if current_teacher:
+                        selected_class_teacher_id=str(current_teacher["teacher_id"] or "")
+                        selected_class_teacher_name=str(current_teacher["teacher_name"] or "Not recorded")
+            except Exception as class_teacher_exc:
+                print("MABALE_ICT CBE ENTRY CLASS TEACHER WARNING:",repr(class_teacher_exc),flush=True)
         if selected_class and selected_subject and str(year).isdigit() and exam_name.strip():
-            saved_rows = cur.execute("""SELECT student_id,candidate_no,candidate_name,points,official_grade
+            saved_rows = cur.execute("""SELECT student_id,candidate_no,candidate_name,points,official_grade,
+                    class_teacher_id,class_teacher_name
                 FROM cbe_external_results WHERE school_id=? AND assessment_type=?
                   AND exam_year=? AND exam_name=? AND class_id=? AND subject_id=?""",
                 (sid,assessment_type,str(year),str(exam_name).strip(),cid,subid)).fetchall()
             saved_by_candidate = {str(r["candidate_no"]):dict(r) for r in saved_rows}
             saved_by_student = {int(r["student_id"]):dict(r) for r in saved_rows if r["student_id"] is not None}
+            saved_teacher=next((r for r in saved_rows if r["class_teacher_id"] or r["class_teacher_name"]),None)
+            if saved_teacher:
+                selected_class_teacher_id=str(saved_teacher["class_teacher_id"] or "")
+                selected_class_teacher_name=str(saved_teacher["class_teacher_name"] or "Not recorded")
     finally:
         con.close()
     import json
@@ -436,6 +460,8 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
     subject_options = "<option value=''>Select subject</option>" + "".join(
         "<option value='%s' %s>%s</option>" % (r["id"], "selected" if selected_subject and int(r["id"]) == int(selected_subject["id"]) else "",
         escape(str(r["name"] or ""))) for r in subjects)
+    class_teacher_options = "<option value=''>Select class teacher</option>" + "".join(
+        "<option value='%s' %s>%s</option>"%(r["id"],"selected" if str(r["id"])==selected_class_teacher_id else "",escape(str(r["name"] or ""))) for r in teachers)
     class_label = (str(selected_class["name"] or "") + (" " + str(selected_class["stream"] or "") if str(selected_class["stream"] or "").strip() else "")) if selected_class else ""
     subject_label = str(selected_subject["name"] or "") if selected_subject else ""
     entry_rows = ""
