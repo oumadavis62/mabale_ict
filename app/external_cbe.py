@@ -164,7 +164,14 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
 @router.get("/app/academics/external-analysis/legacy")
 def cbe_legacy_external_page(request: Request, exam_type: str = "", year: str = "", exam_name: str = "", view: str = ""):
     from app.new_ui import external_exam_analysis_page
-    return external_exam_analysis_page(request, exam_type, year, exam_name, view)
+    response = external_exam_analysis_page(request, exam_type, year, exam_name, view)
+    if isinstance(response, HTMLResponse):
+        page = response.body.decode("utf-8").replace(
+            "action='/app/academics/external-analysis'",
+            "action='/app/academics/external-analysis/legacy'"
+        )
+        return HTMLResponse(page, status_code=response.status_code, headers=dict(response.headers))
+    return response
 
 
 @router.get("/app/academics/external-analysis/cbe/config")
