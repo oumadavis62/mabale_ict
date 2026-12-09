@@ -1284,25 +1284,6 @@ def cbe_analysis_pdf(request: Request, section: str):
                 except Exception:
                     pass
             try:
-                teacher_cur.execute("SAVEPOINT cbe_class_teacher_history")
-                history_rows=teacher_cur.execute("""SELECT class_id,cycle_year,teacher_name,teacher_id
-                    FROM class_teacher_assignment_history WHERE school_id=?
-                    ORDER BY cycle_year DESC""",(sid,)).fetchall()
-                teacher_cur.execute("RELEASE SAVEPOINT cbe_class_teacher_history")
-                for item in history_rows:
-                    try:
-                        historical_class_teachers.setdefault((int(item["class_id"]),int(item["cycle_year"])),
-                            str(item["teacher_name"] or "Not assigned"))
-                    except (TypeError,ValueError,KeyError):
-                        continue
-            except Exception as history_exc:
-                try:
-                    teacher_cur.execute("ROLLBACK TO SAVEPOINT cbe_class_teacher_history")
-                    teacher_cur.execute("RELEASE SAVEPOINT cbe_class_teacher_history")
-                except Exception:
-                    pass
-                print("MABALE_ICT CBE CLASS TEACHER HISTORY WARNING:",repr(history_exc),flush=True)
-            try:
                 teacher_cur.execute("SAVEPOINT cbe_current_class_teacher")
                 current_rows=teacher_cur.execute("""SELECT a.class_id,a.teacher_id,t.name AS teacher_name
                     FROM class_teacher_assignments a LEFT JOIN teachers t
