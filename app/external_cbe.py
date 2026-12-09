@@ -1242,10 +1242,22 @@ def cbe_analysis_pdf(request: Request, section: str):
     current_class_teachers={}
     selected_years=sorted({int(str(item.get("exam_year") or "")) for item in rows if str(item.get("exam_year") or "").isdigit()})
     latest_selected_year=max(selected_years) if selected_years else None
+    latest_school_exam_year=0
     if section=="stream":
         teacher_con=_db()
         try:
             teacher_cur=teacher_con.cursor()
+            try:
+                teacher_cur.execute("SAVEPOINT cbe_latest_school_exam_year")
+                latest_row=teacher_cur.execute("SELECT MAX(CAST(year AS INTEGER)) AS latest_year FROM exams WHERE school_id=?",(sid,)).fetchone()
+                teacher_cur.execute("RELEASE SAVEPOINT cbe_latest_school_exam_year")
+                latest_school_exam_year=int(latest_row["latest_year"] or 0) if latest_row and latest_row["latest_year"] else 0
+            except Exception:
+                try:
+                    teacher_cur.execute("ROLLBACK TO SAVEPOINT cbe_latest_school_exam_year")
+                    teacher_cur.execute("RELEASE SAVEPOINT cbe_latest_school_exam_year")
+                except Exception:
+                    pass
             try:
                 teacher_cur.execute("SAVEPOINT cbe_class_teacher_history")
                 history_rows=teacher_cur.execute("""SELECT class_id,cycle_year,teacher_name,teacher_id
@@ -1328,7 +1340,7 @@ def cbe_analysis_pdf(request: Request, section: str):
                 class_teacher=saved_class_teacher_map.get(str(selected_year))
                 if not class_teacher:
                     class_teacher=historical_class_teachers.get((class_id,selected_year))
-                if not class_teacher and selected_year==latest_selected_year:
+                if not class_teacher and (not latest_school_exam_year or selected_year>=latest_school_exam_year):
                     class_teacher=current_class_teachers.get(class_id,"Not assigned")
                 class_teacher_details.append("%s: %s"%(selected_year,class_teacher or "Not assigned"))
             if class_teacher_details:
