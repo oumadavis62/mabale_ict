@@ -499,7 +499,9 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 <label>Assessment year<input name="exam_year" inputmode="numeric" pattern="[0-9]{4}" placeholder="2026" value="%s" required></label>
 <label>Assessment name<input name="exam_name" placeholder="e.g. KJSEA 2026" value="%s" required></label>
 <label>Class / Stream<input value="%s" readonly placeholder="Choose from Select Filters"></label>
+<label>Class teacher<select name="class_teacher_id">%s</select></label>
 </div>
+<div class="note">For previous cohorts, select the class teacher who was responsible in that assessment year. The selected name is saved as a historical snapshot.</div>
 <div class="note">Enter KNEC points only; grades are resolved automatically. Leave a learner's points blank when a result is not yet available. This independent CBE MarkSheet does not write to internal marks, grading rules or report cards.</div>
 %s
 <h2 style="margin-top:20px">Learner subject entries</h2>
@@ -539,7 +541,7 @@ function addCbeRow(){
 const addButton=document.getElementById('addCbeRow');if(addButton)addButton.addEventListener('click',addCbeRow);
 if(!tbody.children.length && addButton)addCbeRow();
 </script>
-""" % (assessment_type, assessment_type, selection_note, assessment_type, escape(class_label),
+""" % (assessment_type, assessment_type, selection_note, assessment_type, escape(class_label),class_teacher_options,
        str(int(selected_class["id"])) if selected_class else "", str(int(selected_subject["id"])) if selected_subject else "",
        escape(year), escape(exam_name), escape(class_label), setup_note, entry_rows,
        manual_button, "disabled" if not rules else "", assessment_type, escape(year), escape(exam_name),
