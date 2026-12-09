@@ -921,15 +921,16 @@ def cbe_analysis_pdf(request: Request, section: str):
     story=[]
     school_name=str(school["name"] or "Mabale_ICT") if school else "Mabale_ICT"
     def add_sheet(sheet_title,sheet_groups):
-        story.append(Paragraph(escape(school_name),styles["CBEHead"]))
-        story.append(Paragraph("EXTERNAL EXAMINATION ANALYSIS · %s"%escape(sheet_title.upper()),styles["CBESub"]))
+        sheet_story=[]
+        sheet_story.append(Paragraph(escape(school_name),styles["CBEHead"]))
+        sheet_story.append(Paragraph("EXTERNAL EXAMINATION ANALYSIS · %s"%escape(sheet_title.upper()),styles["CBESub"]))
         exam_summary=sorted({"%s ◇ %s ◇ %s"%(item["assessment_type"],item["exam_year"],item["exam_name"]) for g in sheet_groups for item in g["items"]})
-        story.append(Paragraph(escape("   |   ".join(exam_summary)),styles["CBESub"]))
-        story.append(Spacer(1,5))
+        sheet_story.append(Paragraph(escape("   |   ".join(exam_summary)),styles["CBESub"]))
+        sheet_story.append(Spacer(1,5))
         if section=="teacher" and sheet_groups:
-            story.append(Paragraph("Teacher: "+escape(sheet_groups[0]["teacher"]),styles["CBESection"]))
+            sheet_story.append(Paragraph("Teacher: "+escape(sheet_groups[0]["teacher"]),styles["CBESection"]))
         if section=="stream" and sheet_groups:
-            story.append(Paragraph("Class / Stream: "+escape(sheet_groups[0]["class_name"]+" / "+sheet_groups[0]["stream"]),styles["CBESection"]))
+            sheet_story.append(Paragraph("Class / Stream: "+escape(sheet_groups[0]["class_name"]+" / "+sheet_groups[0]["stream"]),styles["CBESection"]))
         if section=="school":
             headers=["Assessment","Subject","Learners","Entries","Mean points","Highest","Lowest","Rank"]
             data=[[g["assessment_type"],g["subject"],g["learners"],g["entries"],g["mean"],g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
@@ -955,14 +956,14 @@ def cbe_analysis_pdf(request: Request, section: str):
             ("LEFTPADDING",(0,0),(-1,-1),4),("RIGHTPADDING",(0,0),(-1,-1),4),
             ("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4),
         ]))
-        story.append(table)
-        story.append(Spacer(1,7))
+        sheet_story.append(table)
+        sheet_story.append(Spacer(1,7))
         grade_columns=[]
         for group in sheet_groups:
             for grade in group["grade_counts"]:
                 if grade not in grade_columns: grade_columns.append(grade)
         if grade_columns:
-            story.append(Paragraph("Grade Distribution Analysis per Subject, Class and Stream",styles["CBESection"]))
+            sheet_story.append(Paragraph("Grade Distribution Analysis per Subject, Class and Stream",styles["CBESection"]))
             dist_data=[[Paragraph(escape(x),styles["CBECellHead"]) for x in (["Subject / Group"]+grade_columns+["Total"])]]
             for group in sheet_groups:
                 if section=="school": descriptor=group["subject"]
@@ -981,22 +982,22 @@ def cbe_analysis_pdf(request: Request, section: str):
                 ("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),
                 ("TOPPADDING",(0,0),(-1,-1),3),("BOTTOMPADDING",(0,0),(-1,-1),3),
             ]))
-            story.append(dist_table)
-        story.append(Spacer(1,7))
+            sheet_story.append(dist_table)
+        sheet_story.append(Spacer(1,7))
         grade_counts={}
         for g in sheet_groups:
             for grade,count in g["grade_counts"].items(): grade_counts[grade]=grade_counts.get(grade,0)+count
         if grade_counts:
-            story.append(Paragraph("Overall grade totals",styles["CBESection"]))
+            sheet_story.append(Paragraph("Overall grade totals",styles["CBESection"]))
             grade_data=[[Paragraph("Grade",styles["CBECellHead"]),Paragraph("Entries",styles["CBECellHead"])]]
             grade_data += [[Paragraph(escape(k),styles["CBECell"]),Paragraph(str(v),styles["CBECell"])] for k,v in sorted(grade_counts.items())]
             gt=Table(grade_data,colWidths=[35*mm,25*mm])
             gt.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee"))]))
-            story.append(gt)
+            sheet_story.append(gt)
         if section == "school":
-            story.append(Spacer(1,8))
-            story.append(Paragraph("Declaration and Approvals",styles["CBESection"]))
-            story.append(Paragraph(
+            sheet_story.append(Spacer(1,8))
+            sheet_story.append(Paragraph("Declaration and Approvals",styles["CBESection"]))
+            sheet_story.append(Paragraph(
                 "This external examination analysis has been compiled from the learner results saved in the Mabale_ICT External Examination workspace. "
                 "The points and achievement grades shown are retained as recorded for the selected assessment scope.",
                 styles["CBECell"]
@@ -1013,7 +1014,11 @@ def cbe_analysis_pdf(request: Request, section: str):
                 ("LEFTPADDING",(0,0),(-1,-1),7),("RIGHTPADDING",(0,0),(-1,-1),7),
                 ("TOPPADDING",(0,0),(-1,-1),7),("BOTTOMPADDING",(0,0),(-1,-1),7),
             ]))
-            story.append(approval_table)
+            sheet_story.append(approval_table)
+        if section in ("teacher","stream"):
+            story.append(KeepInFrame(doc.width,doc.height,sheet_story,mode="shrink",hAlign="CENTER",vAlign="TOP"))
+        else:
+            story.extend(sheet_story)
     if packets:
         for index,packet in enumerate(packets):
             if index: story.append(PageBreak())
@@ -1052,11 +1057,7 @@ def cbe_analysis_pdf(request: Request, section: str):
         canvas.drawString(11*mm,7*mm,"Mabale_ICT Software · Generated "+datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%d %B %Y"))
         canvas.drawRightString(page_width-11*mm,7*mm,"Page %s"%document.page)
         canvas.restoreState()
-    if section in ("teacher","stream") and not packets:
-        doc.build([KeepInFrame(doc.width,doc.height,story,mode="shrink",hAlign="CENTER",vAlign="TOP")],
-                  onFirstPage=footer,onLaterPages=footer)
-    else:
-        doc.build(story,onFirstPage=footer,onLaterPages=footer)
+    doc.build(story,onFirstPage=footer,onLaterPages=footer)
     from fastapi.responses import Response
     filename="Mabale_ICT_External_%s_Analysis.pdf"%section.title()
     return Response(content=buffer.getvalue(),media_type="application/pdf",
