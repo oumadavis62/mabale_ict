@@ -49,7 +49,7 @@ def _cbe_schema(cur):
     required_config={"school_id","assessment_type","points","grade","sort_order","active","updated_at"}
     required_results={"school_id","assessment_type","exam_year","exam_name","candidate_no","candidate_name",
         "student_id","gender","class_id","class_name","stream_name","subject_id","subject_name",
-        "teacher_id","teacher_name","class_teacher_name","points","official_grade","recorded_at"}
+        "teacher_id","teacher_name","class_teacher_id","class_teacher_name","points","official_grade","recorded_at"}
     if required_config.issubset(_cbe_existing_columns(cur,"cbe_grade_points_config")) and required_results.issubset(_cbe_existing_columns(cur,"cbe_external_results")):
         return
     cur.execute("""
@@ -81,6 +81,7 @@ def _cbe_schema(cur):
             subject_name TEXT NOT NULL,
             teacher_id INTEGER,
             teacher_name TEXT NOT NULL DEFAULT '',
+            class_teacher_id INTEGER,
             class_teacher_name TEXT NOT NULL DEFAULT '',
             points REAL NOT NULL,
             official_grade TEXT NOT NULL,
@@ -96,6 +97,7 @@ def _cbe_schema(cur):
         ("subject_id", "INTEGER"),
         ("teacher_id", "INTEGER"),
         ("teacher_name", "TEXT NOT NULL DEFAULT ''"),
+        ("class_teacher_id", "INTEGER"),
         ("class_teacher_name", "TEXT NOT NULL DEFAULT ''"),
     ):
         if column_name not in existing_columns:
