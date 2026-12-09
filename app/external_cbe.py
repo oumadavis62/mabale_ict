@@ -344,12 +344,32 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
         if subid:
             selected_subject = cur.execute("SELECT id,name FROM subjects WHERE id=? AND school_id=?", (subid, sid)).fetchone()
         if selected_class and selected_subject:
-            students = cur.execute("""SELECT s.id,s.admission_no,s.assessment_no,s.name,s.gender
-                FROM students s WHERE s.school_id=? AND s.class_id=?
-                  AND lower(coalesce(s.status,'active'))='active'
-                  AND NOT EXISTS (SELECT 1 FROM student_graduations sg
-                                  WHERE sg.school_id=s.school_id AND sg.student_id=s.id)
-                ORDER BY s.name""", (sid, cid)).fetchall()
+            if str(year).isdigit():
+                # Reuse the internal promotion-cohort roster resolver so old CBE
+                # assessments do not inherit today's promoted class membership.
+                try:
+                    from app.new_ui import _msa_historical_roster
+                    roster_key=(str(selected_class["name"] or "Unassigned"),str(selected_class["stream"] or "No stream"))
+                    roster_data=_msa_historical_roster(cur,sid,[{
+                        "class_id":cid,"student_id":0,"exam_year":str(year),
+                        "class_name":roster_key[0],"stream":roster_key[1]
+                    }])
+                    roster_ids=sorted(roster_data.get("by_exam_group",{}).get((int(year),roster_key),set()))
+                except Exception as roster_exc:
+                    print("MABALE_ICT CBE HISTORICAL ROSTER WARNING:",repr(roster_exc),flush=True)
+                    roster_ids=[]
+                if roster_ids:
+                    placeholders=",".join("?" for _ in roster_ids)
+                    students=cur.execute("""SELECT id,admission_no,assessment_no,name,gender
+                        FROM students WHERE school_id=? AND id IN (%s) ORDER BY name"""%placeholders,
+                        tuple([sid]+roster_ids)).fetchall()
+            else:
+                students = cur.execute("""SELECT s.id,s.admission_no,s.assessment_no,s.name,s.gender
+                    FROM students s WHERE s.school_id=? AND s.class_id=?
+                      AND lower(coalesce(s.status,'active'))='active'
+                      AND NOT EXISTS (SELECT 1 FROM student_graduations sg
+                                      WHERE sg.school_id=s.school_id AND sg.student_id=s.id)
+                    ORDER BY s.name""", (sid, cid)).fetchall()
         saved_by_candidate = {}
         if selected_class and selected_subject and str(year).isdigit() and exam_name.strip():
             saved_rows = cur.execute("""SELECT candidate_no,candidate_name,points,official_grade
