@@ -1590,6 +1590,7 @@ def cbe_marksheet_pdf(request: Request):
     con=_db()
     try:
         cur=con.cursor()
+        _cbe_schema(cur)
         _all,rows,_filters=_cbe_filtered_rows(cur,sid,request)
         school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
     finally:con.close()
