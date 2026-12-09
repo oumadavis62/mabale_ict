@@ -984,14 +984,14 @@ def cbe_analysis_pdf(request: Request, section: str):
             headers=["Assessment","Subject","Learners","Entries","Mean points","Highest","Lowest","Rank"]
             data=[[g["assessment_type"],g["subject"],g["learners"],g["entries"],g["mean"],g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
         elif section=="teacher":
-            headers=["Subject","Class","Stream","Learners","Mean points","Highest","Lowest","Rank"]
-            data=[[g["subject"],g["class_name"],g["stream"],g["learners"],g["mean"],g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
+            headers=["Subject","Class","Stream","Learners","Mean points","School mean","Gap","Highest","Lowest","Rank"]
+            data=[[g["subject"],g["class_name"],g["stream"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
         elif section=="stream":
-            headers=["Subject","Learners","Mean points","Highest","Lowest","Rank"]
-            data=[[g["subject"],g["learners"],g["mean"],g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
+            headers=["Subject","Learners","Mean points","Class mean","Gap","Highest","Lowest","Rank"]
+            data=[[g["subject"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
         else:
-            headers=["Assessment","Year","Examination","Subject","Learners","Entries","Mean points","Highest","Lowest","Rank"]
-            data=[[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],g["mean"],g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
+            headers=["Assessment","Year","Examination","Subject","Learners","Entries","Mean points","Previous mean","Change","Highest","Lowest","Rank"]
+            data=[[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],g["mean"],g.get("previous_mean"),g.get("gap"),g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
         table_data=[[Paragraph(escape(str(h)),styles["CBECellHead"]) for h in headers]]
         for row in data:
             table_data.append([Paragraph(escape("—" if v is None else str(v)),styles["CBECell"]) for v in row])
