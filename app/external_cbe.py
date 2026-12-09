@@ -393,7 +393,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
                             (sid, assessment_type)).fetchall()
         classes = cur.execute("SELECT id,name,stream FROM classes WHERE school_id=? ORDER BY name,stream", (sid,)).fetchall()
         subjects = cur.execute("SELECT id,name FROM subjects WHERE school_id=? ORDER BY name", (sid,)).fetchall()
-        teachers = cur.execute("SELECT id,name FROM teachers WHERE school_id=? AND lower(coalesce(role,'')) LIKE '%teacher%' ORDER BY name", (sid,)).fetchall()
+        teachers = cur.execute("SELECT id,name FROM teachers WHERE school_id=? AND lower(coalesce(role,'')) LIKE '%%teacher%%' ORDER BY name", (sid,)).fetchall()
         selected_class = None
         selected_subject = None
         students = []
