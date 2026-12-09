@@ -628,24 +628,33 @@ async def cbe_results_save(request: Request):
                 pass
             print("MABALE_ICT CBE HISTORICAL TEACHER LOOKUP WARNING:", repr(history_exc), flush=True)
         if not teacher_id:
+            latest_internal_year=0
             try:
-                cur.execute("SAVEPOINT cbe_teacher_current_lookup")
-                assigned = cur.execute("""SELECT a.teacher_id,t.name AS teacher_name
-                    FROM teacher_allocations a JOIN teachers t
-                      ON t.id=a.teacher_id AND t.school_id=a.school_id
-                    WHERE a.school_id=? AND a.class_id=? AND a.subject_id=?
-                    LIMIT 1""", (sid, class_id, subject_id)).fetchone()
-                cur.execute("RELEASE SAVEPOINT cbe_teacher_current_lookup")
-                if assigned:
-                    teacher_id = int(assigned["teacher_id"])
-                    teacher_name = str(assigned["teacher_name"] or "Unassigned")
-            except Exception as allocation_exc:
+                latest_internal=cur.execute("SELECT MAX(CAST(year AS INTEGER)) AS latest_year FROM exams WHERE school_id=?",(sid,)).fetchone()
+                latest_internal_year=int(latest_internal["latest_year"] or 0) if latest_internal and latest_internal["latest_year"] else 0
+            except Exception:
+                latest_internal_year=0
+            # Never attribute an old cohort to today's allocation merely because
+            # no historical subject-teacher record exists for that year.
+            if not latest_internal_year or int(exam_year)>=latest_internal_year:
                 try:
-                    cur.execute("ROLLBACK TO SAVEPOINT cbe_teacher_current_lookup")
+                    cur.execute("SAVEPOINT cbe_teacher_current_lookup")
+                    assigned = cur.execute("""SELECT a.teacher_id,t.name AS teacher_name
+                        FROM teacher_allocations a JOIN teachers t
+                          ON t.id=a.teacher_id AND t.school_id=a.school_id
+                        WHERE a.school_id=? AND a.class_id=? AND a.subject_id?
+                        LIMIT 1""".replace("a.subject_id?","a.subject_id=?"), (sid, class_id, subject_id)).fetchone()
                     cur.execute("RELEASE SAVEPOINT cbe_teacher_current_lookup")
-                except Exception:
-                    pass
-                print("MABALE_ICT CBE CURRENT TEACHER LOOKUP WARNING:", repr(allocation_exc), flush=True)
+                    if assigned:
+                        teacher_id = int(assigned["teacher_id"])
+                        teacher_name = str(assigned["teacher_name"] or "Unassigned")
+                except Exception as allocation_exc:
+                    try:
+                        cur.execute("ROLLBACK TO SAVEPOINT cbe_teacher_current_lookup")
+                        cur.execute("RELEASE SAVEPOINT cbe_teacher_current_lookup")
+                    except Exception:
+                        pass
+                    print("MABALE_ICT CBE CURRENT TEACHER LOOKUP WARNING:", repr(allocation_exc), flush=True)
         class_teacher_id = None
         class_teacher_name = "Not recorded"
         if class_teacher_id_text:
