@@ -489,7 +489,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
         saved_count=str(request.query_params.get("saved"))
         rejected_count=str(request.query_params.get("rejected") or "0")
         selection_note="<div class='status'>Saved %s CBE result row(s). Skipped %s invalid row(s). Saved points and grades have been reloaded below.</div>"%(saved_count,rejected_count)+selection_note
-    manual_button = "" if students else "<button class='btn alt' type='button' id='addCbeRow'>＋ Add learner / subject manually</button>"
+    manual_button = "<button class='btn alt' type='button' id='addCbeRow'>＋ Add learner / subject manually</button>" if selected_class and selected_subject and not students else ""
     body = """
 <section class="hero"><div class="crumb" style="color:#dcefe2">POINTS-BASED ENTRY</div><h1>%s MarkSheet</h1><p>Choose a class and subject, load the learner roster, enter points only and let Mabale_ICT resolve each grade.</p></section>
 <div class="actions"><a class="btn alt" href="/app/academics/external-analysis">← External Examination</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=%s">Configure grade points</a>
