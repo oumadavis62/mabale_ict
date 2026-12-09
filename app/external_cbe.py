@@ -1011,7 +1011,52 @@ def cbe_analysis_pdf(request: Request, section: str):
         school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
     finally:
         con.close()
-    groups=_cbe_analysis_groups(rows,section)
+    groups=_cbe_analysis_groups(rows,section,_cbe_benchmark_scope(all_rows,filters))
+    historical_class_teachers={}
+    current_class_teachers={}
+    selected_years=sorted({int(str(item.get("exam_year") or "")) for item in rows if str(item.get("exam_year") or "").isdigit()})
+    latest_selected_year=max(selected_years) if selected_years else None
+    if section=="stream":
+        teacher_con=_db()
+        try:
+            teacher_cur=teacher_con.cursor()
+            try:
+                teacher_cur.execute("SAVEPOINT cbe_class_teacher_history")
+                history_rows=teacher_cur.execute("""SELECT class_id,cycle_year,teacher_name,teacher_id
+                    FROM class_teacher_assignment_history WHERE school_id=?
+                    ORDER BY cycle_year DESC,id DESC""",(sid,)).fetchall()
+                teacher_cur.execute("RELEASE SAVEPOINT cbe_class_teacher_history")
+                for item in history_rows:
+                    try:
+                        historical_class_teachers.setdefault((int(item["class_id"]),int(item["cycle_year"])),
+                            str(item["teacher_name"] or "Not assigned"))
+                    except (TypeError,ValueError,KeyError):
+                        continue
+            except Exception as history_exc:
+                try:
+                    teacher_cur.execute("ROLLBACK TO SAVEPOINT cbe_class_teacher_history")
+                    teacher_cur.execute("RELEASE SAVEPOINT cbe_class_teacher_history")
+                except Exception:
+                    pass
+                print("MABALE_ICT CBE CLASS TEACHER HISTORY WARNING:",repr(history_exc),flush=True)
+            try:
+                teacher_cur.execute("SAVEPOINT cbe_current_class_teacher")
+                current_rows=teacher_cur.execute("""SELECT a.class_id,a.teacher_id,t.name AS teacher_name
+                    FROM class_teacher_assignments a LEFT JOIN teachers t
+                      ON t.id=a.teacher_id AND t.school_id=a.school_id
+                    WHERE a.school_id=? ORDER BY a.id DESC""",(sid,)).fetchall()
+                teacher_cur.execute("RELEASE SAVEPOINT cbe_current_class_teacher")
+                for item in current_rows:
+                    current_class_teachers.setdefault(int(item["class_id"]),str(item["teacher_name"] or "Not assigned"))
+            except Exception as current_exc:
+                try:
+                    teacher_cur.execute("ROLLBACK TO SAVEPOINT cbe_current_class_teacher")
+                    teacher_cur.execute("RELEASE SAVEPOINT cbe_current_class_teacher")
+                except Exception:
+                    pass
+                print("MABALE_ICT CBE CURRENT CLASS TEACHER WARNING:",repr(current_exc),flush=True)
+        finally:
+            teacher_con.close()
     if section=="teacher" and not filters["teacher_id"]:
         packets=[]
         seen=set()
@@ -1050,6 +1095,15 @@ def cbe_analysis_pdf(request: Request, section: str):
             sheet_story.append(Paragraph("Teacher: "+escape(sheet_groups[0]["teacher"]),styles["CBESection"]))
         if section=="stream" and sheet_groups:
             sheet_story.append(Paragraph("Class / Stream: "+escape(sheet_groups[0]["class_name"]+" / "+sheet_groups[0]["stream"]),styles["CBESection"]))
+            class_id=int(sheet_groups[0]["class_id"] or 0)
+            class_teacher_details=[]
+            for selected_year in selected_years:
+                class_teacher=historical_class_teachers.get((class_id,selected_year))
+                if not class_teacher and selected_year==latest_selected_year:
+                    class_teacher=current_class_teachers.get(class_id,"Not assigned")
+                class_teacher_details.append("%s: %s"%(selected_year,class_teacher or "Not assigned"))
+            if class_teacher_details:
+                sheet_story.append(Paragraph("Class teacher by cohort: "+escape("   |   ".join(class_teacher_details)),styles["CBESub"]))
         if section=="school":
             headers=["Assessment","Subject","Learners","Entries","Mean points","Highest","Lowest","Rank"]
             data=[[g["assessment_type"],g["subject"],g["learners"],g["entries"],g["mean"],g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
