@@ -130,8 +130,10 @@ def _cbe_page(title, content):
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>%s | Mabale_ICT</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f8f5;color:#20382b;font:14px/1.5 Arial,Helvetica,sans-serif}
-.top{background:#fff;border-bottom:1px solid #dce8df;padding:14px 24px;display:flex;justify-content:space-between;align-items:center}
+.top{background:#fff;border-bottom:1px solid #dce8df;padding:12px 20px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
 .brand{font-weight:900;color:#176b3a;font-size:17px}.crumb{color:#718077;font-size:12px}
+.top-links{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.top-links a{padding:7px 9px;border-radius:8px;color:#315b3e;text-decoration:none;font-size:11px;font-weight:800}.top-links a:hover{background:#edf6ef}
+@media(max-width:850px){.top-links{order:3;width:100%;overflow-x:auto;flex-wrap:nowrap}.top-links a{white-space:nowrap}}
 .wrap{max-width:1420px;margin:auto;padding:22px}.hero{padding:24px 26px;border-radius:16px;background:linear-gradient(120deg,#145b38,#23824d);color:#fff}
 .hero h1{margin:0 0 5px;font-size:clamp(23px,3vw,32px)}.hero p{margin:0;color:#e0f1e5}
 .actions{display:flex;gap:9px;flex-wrap:wrap;margin:15px 0}.btn{border:0;border-radius:9px;background:#176b3a;color:white;padding:11px 15px;font-weight:800;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
@@ -154,7 +156,12 @@ dialog::backdrop{background:#14291d88}.modal-head{padding:17px 19px;border-botto
 .grid-input{min-width:110px}.point-input{max-width:120px}.grade-preview{font-weight:900;color:#176b3a}
 .note{padding:11px;border-radius:9px;background:#f5f8f5;color:#69796e;font-size:12px;margin-top:10px}
 @media(max-width:700px){.wrap{padding:12px}.top{padding:12px}.tiles{grid-template-columns:1fr}.filters{grid-template-columns:1fr}.hero{padding:19px}.panel{padding:13px}.actions .btn{flex:1}}
-</style></head><body><header class="top"><div><div class="brand">Mabale_ICT</div><div class="crumb">Academics / External Examination</div></div><a class="btn alt" href="/app">Back to dashboard</a></header>
+</style></head><body><header class="top"><div><div class="brand">Mabale_ICT</div><div class="crumb">Academics / External Examination Centre</div></div>
+<nav class="top-links" aria-label="External examination workspaces">
+<a href="/app/academics/external-analysis">Home</a><a href="/app/academics/external-analysis/cbe/analysis/school">Whole School</a>
+<a href="/app/academics/external-analysis/cbe/analysis/teacher">Teacher</a><a href="/app/academics/external-analysis/cbe/analysis/stream">Stream</a>
+<a href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative</a><a href="/app/academics/external-analysis/cbe/marksheet">MarkSheet</a></nav>
+<a class="btn alt" href="/app">Back to dashboard</a></header>
 <main class="wrap">%s</main></body></html>""" % (escape(title), content))
 
 
