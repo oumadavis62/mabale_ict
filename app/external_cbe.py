@@ -804,9 +804,19 @@ def _cbe_analysis_page(request, section):
         "No grade distribution is available for the selected filters.")
     chart_items = sorted(groups,key=lambda x:x["mean"] if x["mean"] is not None else -1,reverse=True)[:12]
     chart_max = max([g["mean"] or 0 for g in chart_items] or [1])
-    bars = "".join("<div class='bar-row'><span>%s</span><div><i style='width:%.1f%%'></i></div><b>%.2f pts</b></div>" % (
-        escape(str(g.get("subject") or g.get("teacher") or g.get("stream") or g.get("exam_name") or ""))[:65],
-        max(0,min(100,(g["mean"] or 0)*100/chart_max)),g["mean"] or 0) for g in chart_items)
+    bar_parts = []
+    for g in chart_items:
+        if section == "teacher":
+            label = "%s · %s · %s" % (g.get("teacher",""),g.get("subject",""),g.get("class_name",""))
+        elif section == "stream":
+            label = "%s · %s · %s" % (g.get("class_name",""),g.get("stream",""),g.get("subject",""))
+        elif section == "comparative":
+            label = "%s · %s · %s" % (g.get("year",""),g.get("exam_name",""),g.get("subject",""))
+        else:
+            label = "%s · %s" % (g.get("assessment_type",""),g.get("subject",""))
+        bar_parts.append("<div class='bar-row'><span>%s</span><div><i style='width:%.1f%%'></i></div><b>%.2f pts</b></div>" % (
+            escape(label)[:90],max(0,min(100,(g["mean"] or 0)*100/chart_max)),g["mean"] or 0))
+    bars = "".join(bar_parts)
     body = """<section class='hero'><div class='crumb' style='color:#dcefe2'>EXTERNAL EXAMINATION INTELLIGENCE</div><h1>%s</h1>
     <p>Independent points-and-grade analysis for KJSEA and KSSEA. Internal marks and report-card calculations are not used.</p></section>
     <div class='actions'><a class='btn alt' href='/app/academics/external-analysis'>External Examination Home</a>%s%s</div>
