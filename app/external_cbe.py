@@ -361,6 +361,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 %s
 <section class="panel"><h2>Assessment details</h2><form method="post" action="/app/academics/external-analysis/cbe/save" id="cbeEntryForm">
 <input type="hidden" name="assessment_type" value="%s"><input type="hidden" name="class_name" value="%s">
+<input type="hidden" name="class_id" value="%s"><input type="hidden" name="subject_id" value="%s">
 <div class="filters">
 <label>Assessment year<input name="exam_year" inputmode="numeric" pattern="[0-9]{4}" placeholder="2026" value="%s" required></label>
 <label>Assessment name<input name="exam_name" placeholder="e.g. KJSEA 2026" value="%s" required></label>
@@ -390,13 +391,14 @@ function wireCbeSelect(select){
 document.querySelectorAll('.cbe-point-select').forEach(wireCbeSelect);
 function addCbeRow(){
  const tr=document.createElement('tr');
- tr.innerHTML='<td><input class="grid-input" name="candidate_no" required></td><td><input class="grid-input" name="candidate_name" required></td><td><input class="grid-input" name="stream_name"></td><td><input class="grid-input" name="subject_name" required></td><td><select class="point-input cbe-point-select" name="points" required><option value="">Select</option></select></td><td class="grade-preview">—</td>';
+ tr.innerHTML='<td><input type="hidden" name="student_id" value=""><input class="grid-input" name="candidate_no" required></td><td><input class="grid-input" name="candidate_name" required></td><td><input class="grid-input" name="stream_name"></td><td><input class="grid-input" name="subject_name" required></td><td><select class="point-input cbe-point-select" name="points" required><option value="">Select</option></select></td><td class="grade-preview">—</td>';
  wireCbeSelect(tr.querySelector('select'));tbody.appendChild(tr);
 }
 const addButton=document.getElementById('addCbeRow');if(addButton)addButton.addEventListener('click',addCbeRow);
 if(!tbody.children.length && addButton)addCbeRow();
 </script>
 """ % (assessment_type, assessment_type, selection_note, assessment_type, escape(class_label),
+       str(int(selected_class["id"])) if selected_class else "", str(int(selected_subject["id"])) if selected_subject else "",
        escape(year), escape(exam_name), escape(class_label), setup_note, entry_rows,
        manual_button, "disabled" if not rules else "", assessment_type, escape(year), escape(exam_name),
        class_options, subject_options)
