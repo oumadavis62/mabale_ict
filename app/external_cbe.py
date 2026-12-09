@@ -103,6 +103,32 @@ def _cbe_schema(cur):
             existing_columns.add(column_name)
 
 
+def _cbe_cohort_student_ids(cur, school_id, class_id, class_name, stream_name, exam_year):
+    """Resolve the correct class cohort for an external assessment year."""
+    year_text=str(exam_year or "").strip()
+    year_value=int(year_text) if year_text.isdigit() else 0
+    latest_year=0
+    try:
+        latest=cur.execute("SELECT MAX(CAST(year AS INTEGER)) AS latest_year FROM exams WHERE school_id=?",(school_id,)).fetchone()
+        latest_year=int(latest["latest_year"] or 0) if latest and latest["latest_year"] else 0
+    except Exception:
+        latest_year=0
+    if not year_text.isdigit() or not latest_year or year_value>=latest_year:
+        current=cur.execute("""SELECT id FROM students
+            WHERE school_id=? AND class_id=? AND lower(coalesce(status,'active'))='active'
+              AND NOT EXISTS (SELECT 1 FROM student_graduations sg
+                              WHERE sg.school_id=students.school_id AND sg.student_id=students.id)""",
+            (school_id,class_id)).fetchall()
+        return {int(row["id"]) for row in current}
+    from app.new_ui import _msa_historical_roster
+    group_key=(str(class_name or "Unassigned"),str(stream_name or "No stream"))
+    roster=_msa_historical_roster(cur,school_id,[{
+        "class_id":class_id,"student_id":0,"exam_year":str(year_value),
+        "class_name":group_key[0],"stream":group_key[1]
+    }])
+    return set(roster.get("by_exam_group",{}).get((year_value,group_key),set()))
+
+
 def _cbe_guard(request):
     _db, _school_session, _msa_require_school_admin, _audit = _cbe_helpers()
     sid = _school_session(request)
