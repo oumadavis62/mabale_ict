@@ -955,8 +955,15 @@ def _cbe_analysis_page(request, section):
             "%.2f" % g["highest"] if g["highest"] is not None else "—",
             "%.2f" % g["lowest"] if g["lowest"] is not None else "—",g["rank"]] for g in groups]
     total_candidates = len({(r.get("assessment_type"),r.get("exam_year"),r.get("exam_name"),r.get("candidate_no")) for r in rows})
-    mean_points = [float(r["points"]) for r in rows if r.get("points") is not None]
-    mean_value = sum(mean_points)/len(mean_points) if mean_points else 0
+    selected_types={str(r.get("assessment_type") or "") for r in rows}
+    candidate_means={}
+    if len(selected_types)==1:
+        for r in rows:
+            candidate_key=(str(r.get("exam_year") or ""),str(r.get("exam_name") or ""),str(r.get("candidate_no") or r.get("candidate_name") or ""))
+            try: candidate_means.setdefault(candidate_key,[]).append(float(r.get("points")))
+            except (TypeError,ValueError): pass
+    mean_value=(sum(sum(values)/len(values) for values in candidate_means.values())/len(candidate_means)) if candidate_means else None
+    mean_label=("%.2f"%mean_value) if mean_value is not None else "—"
     grade_totals = {}
     for r in rows:
         grade = str(r.get("official_grade") or "—")
@@ -986,7 +993,11 @@ def _cbe_analysis_page(request, section):
     distribution_table = _cbe_analysis_html_table(distribution_headers,distribution_rows,
         "No grade distribution is available for the selected filters.")
     chart_items = sorted(groups,key=lambda x:x["mean"] if x["mean"] is not None else -1,reverse=True)[:12]
-    chart_max = max([g["mean"] or 0 for g in chart_items] or [1])
+    chart_max_by_type={}
+    for group in chart_items:
+        atype=group["assessment_type"]
+        chart_max_by_type[atype]=max(chart_max_by_type.get(atype,0),group["mean"] or 0)
+    chart_max=max(chart_max_by_type.values() or [1])
     bar_parts = []
     for g in chart_items:
         if section == "teacher":
@@ -998,19 +1009,19 @@ def _cbe_analysis_page(request, section):
         else:
             label = "%s · %s" % (g.get("assessment_type",""),g.get("subject",""))
         bar_parts.append("<div class='bar-row'><span>%s</span><div><i style='width:%.1f%%'></i></div><b>%.2f pts</b></div>" % (
-            escape(label)[:90],max(0,min(100,(g["mean"] or 0)*100/chart_max)),g["mean"] or 0))
+            escape(label)[:90],max(0,min(100,(g["mean"] or 0)*100/(chart_max_by_type.get(g["assessment_type"]) or chart_max or 1))),g["mean"] or 0))
     bars = "".join(bar_parts)
     body = """<section class='hero'><div class='crumb' style='color:#dcefe2'>EXTERNAL EXAMINATION INTELLIGENCE</div><h1>%s</h1>
     <p>Independent points-and-grade analysis for KJSEA and KSSEA. Internal marks and report-card calculations are not used.</p></section>
     <div class='actions'><a class='btn alt' href='/app/academics/external-analysis'>External Examination Home</a>%s%s</div>
     <section class='tiles'><div class='tile'><h3>%s</h3><p>Distinct candidates in this selection</p></div>
-    <div class='tile'><h3>%.2f</h3><p>Mean points per recorded subject entry</p></div>
+    <div class='tile'><h3>%s</h3><p>Mean points within the selected assessment scale</p></div>
     <div class='tile'><h3>%s</h3><p>Subject / analysis groups</p></div><div class='tile'><h3>%s</h3><p>Grade distribution</p></div></section>
     <section class='panel'><h2>Performance overview</h2><div class='bars'>%s</div></section>
     <section class='panel'><h2>%s register</h2>%s</section>
     <section class='panel'><h2>Grade Distribution Analysis per Subject and Assigned Group</h2>%s</section>
     <style>.bars{display:grid;gap:9px}.bar-row{display:grid;grid-template-columns:minmax(100px,190px) 1fr 80px;gap:10px;align-items:center;font-size:11px}.bar-row>div{height:12px;border-radius:20px;background:#edf3ee;overflow:hidden}.bar-row i{display:block;height:100%%;background:linear-gradient(90deg,#267647,#86b992);border-radius:20px}.bar-row b{text-align:right;color:#245c39}.tile h3{font-size:21px}.btn.dark{background:#176b3a}@media(max-width:700px){.bar-row{grid-template-columns:90px 1fr 65px}}</style>
-    """ % (title,nav,filter_dialog,total_candidates,mean_value,len(groups),grade_summary,bars,title,
+    """ % (title,nav,filter_dialog,total_candidates,mean_label,len(groups),grade_summary,bars,title,
            _cbe_analysis_html_table(headers,display_rows),distribution_table)
     return _cbe_page(title,body)
 
