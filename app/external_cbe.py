@@ -660,6 +660,18 @@ async def cbe_results_save(request: Request):
                 rejected += 1
                 continue
             grade = grade_map.get(points)
+            # Preserve a previously saved official grade snapshot when the same
+            # points are re-submitted after an administrator changes the scheme.
+            existing_result=cur.execute("""SELECT points,official_grade FROM cbe_external_results
+                WHERE school_id=? AND assessment_type=? AND exam_year=? AND exam_name=?
+                  AND candidate_no=? AND subject_name=?""",
+                (sid,assessment_type,exam_year,exam_name,candidate_no,subject_name)).fetchone()
+            if existing_result:
+                try:
+                    if abs(float(existing_result["points"])-points)<0.0000001:
+                        grade=str(existing_result["official_grade"] or grade or "")
+                except (TypeError,ValueError):
+                    pass
             if not all((candidate_no, candidate_name)) or entered_subject.casefold() != subject_name.casefold() or grade is None:
                 rejected += 1
                 continue
