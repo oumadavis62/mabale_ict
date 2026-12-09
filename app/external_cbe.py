@@ -951,8 +951,9 @@ def _cbe_analysis_page(request, section):
         ("school","Whole School"),("teacher","Teacher"),("stream","Stream"),("comparative","Comparative")))
     export_query = request.url.query
     export_links = """<a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s/csv?%s'>Download CSV</a>
-    <a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s/pdf?%s'>Download PDF</a>""" % (
-        section,export_query,section,export_query)
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s/pdf?%s'>Download PDF</a>
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s/pdf?%s' target='_blank' rel='noopener'>Print report</a>""" % (
+        section,export_query,section,export_query,section,export_query)
     if section == "school":
         headers = ["Assessment","Subject","Learners assessed","Entries","Mean points","Highest","Lowest","Rank"]
         display_rows = [[g["assessment_type"],g["subject"],g["learners"],g["entries"],
@@ -1504,7 +1505,8 @@ def cbe_marksheet_page(request: Request):
     <a class='btn alt' href='/app/academics/external-analysis/cbe/entry'>Enter results</a>
     <button class='btn' type='button' onclick="document.getElementById('cbeMarksheetFilters').showModal()">Select Filters</button>
     <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/csv?%s'>Download CSV</a>
-    <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/pdf?%s'>Download PDF sheets</a></div>
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/pdf?%s'>Download PDF sheets</a>
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/pdf?%s' target='_blank' rel='noopener'>Print MarkSheet</a></div>
     <section class='tiles'><div class='tile'><h3>%s</h3><p>Learners represented</p></div><div class='tile'><h3>%s</h3><p>Subject result entries</p></div>
     <div class='tile'><h3>%s</h3><p>Mean points within the selected assessment scale</p></div></section>
     <section class='panel'><h2>Saved learner MarkSheet</h2>%s</section>
@@ -1514,7 +1516,7 @@ def cbe_marksheet_page(request: Request):
     <label>Class<select name='class_id'>%s</select></label><label>Stream<select name='stream'>%s</select></label>
     <label>Subject<select name='subject_id'>%s</select></label></div></div>
     <div class='modal-foot'><a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet'>Clear</a><button class='btn' type='submit'>Apply filters</button></div></form></dialog>""" % (
-        query,query,total_candidates,len(rows),mean_label,table,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts)
+        query,query,query,total_candidates,len(rows),mean_label,table,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts)
     return _cbe_page("External Examination MarkSheet",body)
 
 
