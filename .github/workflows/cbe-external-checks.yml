@@ -1,4 +1,5 @@
 name: CBE external examination checks
+# Keep syntax checks running against the latest isolated CBE workspace changes.
 
 on:
   push:
