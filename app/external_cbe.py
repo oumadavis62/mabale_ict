@@ -415,15 +415,20 @@ async def cbe_results_save(request: Request):
     assessment_type = str(form.get("assessment_type") or "").strip().upper()
     exam_year = str(form.get("exam_year") or "").strip()
     exam_name = str(form.get("exam_name") or "").strip()
-    class_name = str(form.get("class_name") or "").strip()
+    try:
+        class_id = int(str(form.get("class_id") or ""))
+        subject_id = int(str(form.get("subject_id") or ""))
+    except (TypeError, ValueError):
+        return HTMLResponse("Select a valid class and subject before saving CBE results.", 400)
     if assessment_type not in ("KJSEA", "KSSEA") or not (exam_year.isdigit() and len(exam_year) == 4) or not exam_name:
         return HTMLResponse("Enter a valid assessment type, four-digit year and assessment name.", 400)
     candidate_nos = form.getlist("candidate_no")
     candidate_names = form.getlist("candidate_name")
+    student_ids = form.getlist("student_id")
     streams = form.getlist("stream_name")
     subjects = form.getlist("subject_name")
     point_values = form.getlist("points")
-    row_count = max(map(len, (candidate_nos, candidate_names, streams, subjects, point_values)), default=0)
+    row_count = max(map(len, (candidate_nos, candidate_names, student_ids, streams, subjects, point_values)), default=0)
     if not row_count:
         return HTMLResponse("Add at least one learner subject result.", 400)
     _db, _, _, _ = _cbe_helpers()
@@ -431,37 +436,95 @@ async def cbe_results_save(request: Request):
     try:
         cur = con.cursor()
         _cbe_schema(cur)
+        class_row = cur.execute("SELECT id,name,stream FROM classes WHERE id=? AND school_id=?", (class_id, sid)).fetchone()
+        subject_row = cur.execute("SELECT id,name FROM subjects WHERE id=? AND school_id=?", (subject_id, sid)).fetchone()
+        if not class_row or not subject_row:
+            con.rollback()
+            return HTMLResponse("The selected class or subject does not belong to this school.", 400)
+        class_name = str(class_row["name"] or "")
+        stream_snapshot = str(class_row["stream"] or "")
+        subject_name = str(subject_row["name"] or "")
         scheme_rows = cur.execute("SELECT points,grade FROM cbe_grade_points_config WHERE school_id=? AND assessment_type=? AND active=1",
                                   (sid, assessment_type)).fetchall()
         grade_map = {float(r["points"]): str(r["grade"]) for r in scheme_rows}
+        # Resolve the teacher against the assessment year and retain a snapshot.
+        # Historical allocations take precedence over the current allocation.
+        teacher_id = None
+        teacher_name = "Unassigned"
+        try:
+            history = cur.execute("""SELECT h.teacher_id,
+                    COALESCE(NULLIF(TRIM(h.teacher_name),''),t.name,'Unassigned') AS teacher_name
+                FROM teacher_allocation_history h
+                LEFT JOIN teachers t ON t.id=h.teacher_id AND t.school_id=h.school_id
+                WHERE h.school_id=? AND h.class_id=? AND h.subject_id=?
+                  AND CAST(h.cycle_year AS INTEGER)>=?
+                ORDER BY CAST(h.cycle_year AS INTEGER),h.recorded_at LIMIT 1""",
+                (sid, class_id, subject_id, int(exam_year))).fetchone()
+            if history and history["teacher_id"]:
+                teacher_id = int(history["teacher_id"])
+                teacher_name = str(history["teacher_name"] or "Unassigned")
+        except Exception as history_exc:
+            print("MABALE_ICT CBE HISTORICAL TEACHER LOOKUP WARNING:", repr(history_exc), flush=True)
+        if not teacher_id:
+            try:
+                assigned = cur.execute("""SELECT a.teacher_id,t.name AS teacher_name
+                    FROM teacher_allocations a JOIN teachers t
+                      ON t.id=a.teacher_id AND t.school_id=a.school_id
+                    WHERE a.school_id=? AND a.class_id=? AND a.subject_id=?
+                    ORDER BY a.id DESC LIMIT 1""", (sid, class_id, subject_id)).fetchone()
+                if assigned:
+                    teacher_id = int(assigned["teacher_id"])
+                    teacher_name = str(assigned["teacher_name"] or "Unassigned")
+            except Exception as allocation_exc:
+                print("MABALE_ICT CBE CURRENT TEACHER LOOKUP WARNING:", repr(allocation_exc), flush=True)
         now = datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%Y-%m-%d %H:%M:%S")
         saved = 0
+        rejected = 0
         for i in range(row_count):
             candidate_no = str(candidate_nos[i] if i < len(candidate_nos) else "").strip()
             candidate_name = str(candidate_names[i] if i < len(candidate_names) else "").strip()
-            stream = str(streams[i] if i < len(streams) else "").strip()
-            subject = str(subjects[i] if i < len(subjects) else "").strip()
+            student_id_text = str(student_ids[i] if i < len(student_ids) else "").strip()
+            stream = str(streams[i] if i < len(streams) else stream_snapshot).strip() or stream_snapshot
+            entered_subject = str(subjects[i] if i < len(subjects) else subject_name).strip()
             try:
                 points = float(str(point_values[i] if i < len(point_values) else "").strip())
             except (TypeError, ValueError):
+                rejected += 1
                 continue
             grade = grade_map.get(points)
-            if not all((candidate_no, candidate_name, subject)) or grade is None:
+            if not all((candidate_no, candidate_name)) or entered_subject.casefold() != subject_name.casefold() or grade is None:
+                rejected += 1
                 continue
+            student_id = None
+            gender = ""
+            if student_id_text.isdigit():
+                student_id = int(student_id_text)
+                learner = cur.execute("""SELECT id,gender FROM students
+                    WHERE id=? AND school_id=? AND class_id=?""", (student_id, sid, class_id)).fetchone()
+                if not learner:
+                    rejected += 1
+                    continue
+                gender = str(learner["gender"] or "")
             cur.execute("""INSERT INTO cbe_external_results
-                (school_id,assessment_type,exam_year,exam_name,candidate_no,candidate_name,gender,class_name,stream_name,subject_name,points,official_grade,recorded_at)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                (school_id,assessment_type,exam_year,exam_name,candidate_no,candidate_name,
+                 student_id,gender,class_id,class_name,stream_name,subject_id,subject_name,
+                 teacher_id,teacher_name,points,official_grade,recorded_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(school_id,assessment_type,exam_year,exam_name,candidate_no,subject_name)
-                DO UPDATE SET candidate_name=excluded.candidate_name,class_name=excluded.class_name,stream_name=excluded.stream_name,
+                DO UPDATE SET candidate_name=excluded.candidate_name,student_id=excluded.student_id,
+                    gender=excluded.gender,class_id=excluded.class_id,class_name=excluded.class_name,
+                    stream_name=excluded.stream_name,subject_id=excluded.subject_id,
+                    teacher_id=excluded.teacher_id,teacher_name=excluded.teacher_name,
                     points=excluded.points,official_grade=excluded.official_grade,recorded_at=excluded.recorded_at""",
-                (sid,assessment_type,exam_year,exam_name,candidate_no,candidate_name,"",class_name,stream,subject,points,grade,now))
+                (sid,assessment_type,exam_year,exam_name,candidate_no,candidate_name,student_id,gender,
+                 class_id,class_name,stream,subject_id,subject_name,teacher_id,teacher_name,points,grade,now))
             saved += 1
         if not saved:
             con.rollback()
-            return HTMLResponse("No rows were saved. Check that every row has a candidate number, learner name, subject and a points value configured for this assessment.", 400)
+            return HTMLResponse("No rows were saved. Check learner details, class/subject selection and the configured points scheme.", 400)
         _audit = _cbe_helpers()[3]
         _audit(cur, sid, request, "CBE_EXTERNAL_RESULTS_SAVE",
-               "Saved %s %s result row(s) for %s" % (assessment_type, saved, exam_name))
+               "Saved %s %s result row(s) for %s; rejected %s invalid row(s)" % (assessment_type, saved, exam_name, rejected))
         con.commit()
     except Exception as exc:
         con.rollback()
@@ -471,3 +534,5 @@ async def cbe_results_save(request: Request):
         con.close()
     return RedirectResponse("/app/academics/external-analysis?assessment_type=%s&year=%s&exam_name=%s&saved=%s" %
                             (assessment_type, quote(exam_year, safe=""), quote(exam_name, safe=""), saved), 303)
+
+
