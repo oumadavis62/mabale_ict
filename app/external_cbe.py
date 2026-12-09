@@ -446,7 +446,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 <td><input class="grid-input" name="candidate_name" value="%s" required></td>
 <td><input class="grid-input" name="stream_name" value="%s"></td>
 <td><input class="grid-input" name="subject_name" value="%s" required></td>
-<td><select class="point-input cbe-point-select" name="points" data-saved-points="%s" data-saved-grade="%s" required><option value="">Select</option></select></td>
+<td><select class="point-input cbe-point-select" name="points" data-saved-points="%s" data-saved-grade="%s"><option value="">Select</option></select></td>
 <td class="grade-preview">%s</td></tr>""" % (int(student["id"]), escape(candidate_no), escape(str(saved.get("candidate_name") or student["name"] or "")),
           escape(str(selected_class["stream"] or "")), escape(subject_label), escape(saved_points), escape(saved_grade), escape(saved_grade or "—"))
     selection_note = ("<div class='status'>Loaded %s learner(s) · %s · %s</div>" %
@@ -470,7 +470,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 <label>Assessment name<input name="exam_name" placeholder="e.g. KJSEA 2026" value="%s" required></label>
 <label>Class / Stream<input value="%s" readonly placeholder="Choose from Select Filters"></label>
 </div>
-<div class="note">This CBE MarkSheet stores results independently. It does not write to internal marks, internal grading rules or report-card calculations.</div>
+<div class="note">Enter KNEC points only; grades are resolved automatically. Leave a learner's points blank when a result is not yet available. This independent CBE MarkSheet does not write to internal marks, grading rules or report cards.</div>
 %s
 <h2 style="margin-top:20px">Learner subject entries</h2>
 <div class="table-wrap"><table id="cbeEntryTable"><thead><tr><th>Candidate / Assessment No.</th><th>Learner name</th><th>Stream</th><th>Subject</th><th>Points</th><th>Auto grade</th></tr></thead><tbody id="cbeEntryRows">%s</tbody></table></div>
@@ -499,7 +499,7 @@ function wireCbeSelect(select){
 document.querySelectorAll('.cbe-point-select').forEach(wireCbeSelect);
 function addCbeRow(){
  const tr=document.createElement('tr');
- tr.innerHTML='<td><input type="hidden" name="student_id" value=""><input class="grid-input" name="candidate_no" required></td><td><input class="grid-input" name="candidate_name" required></td><td><input class="grid-input" name="stream_name"></td><td><input class="grid-input" name="subject_name" required></td><td><select class="point-input cbe-point-select" name="points" required><option value="">Select</option></select></td><td class="grade-preview">—</td>';
+ tr.innerHTML='<td><input type="hidden" name="student_id" value=""><input class="grid-input" name="candidate_no" required></td><td><input class="grid-input" name="candidate_name" required></td><td><input class="grid-input" name="stream_name"></td><td><input class="grid-input" name="subject_name" required></td><td><select class="point-input cbe-point-select" name="points"><option value="">Select</option></select></td><td class="grade-preview">—</td>';
  wireCbeSelect(tr.querySelector('select'));tbody.appendChild(tr);
 }
 const addButton=document.getElementById('addCbeRow');if(addButton)addButton.addEventListener('click',addCbeRow);
