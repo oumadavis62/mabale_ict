@@ -462,6 +462,8 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
         escape(str(r["name"] or ""))) for r in subjects)
     class_teacher_options = "<option value=''>Select class teacher</option>" + "".join(
         "<option value='%s' %s>%s</option>"%(r["id"],"selected" if str(r["id"])==selected_class_teacher_id else "",escape(str(r["name"] or ""))) for r in teachers)
+    if selected_class_teacher_id and not any(str(r["id"])==selected_class_teacher_id for r in teachers):
+        class_teacher_options += "<option value='%s' selected>%s</option>"%(escape(selected_class_teacher_id,quote=True),escape(selected_class_teacher_name))
     class_label = (str(selected_class["name"] or "") + (" " + str(selected_class["stream"] or "") if str(selected_class["stream"] or "").strip() else "")) if selected_class else ""
     stream_snapshot = str(selected_class["stream"] or "") if selected_class else ""
     subject_label = str(selected_subject["name"] or "") if selected_subject else ""
