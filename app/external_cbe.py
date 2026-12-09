@@ -925,6 +925,7 @@ def _cbe_analysis_page(request, section):
     con = _db()
     try:
         cur = con.cursor()
+        _cbe_schema(cur)
         all_rows, rows, filters = _cbe_filtered_rows(cur, sid, request)
         config_rows = cur.execute("""SELECT assessment_type,points,grade FROM cbe_grade_points_config
             WHERE school_id=? AND active=1 ORDER BY assessment_type,points DESC""", (sid,)).fetchall()
@@ -1142,6 +1143,7 @@ def cbe_analysis_csv(request: Request, section: str):
     con=_db()
     try:
         cur=con.cursor()
+        _cbe_schema(cur)
         _all,rows,_filters=_cbe_filtered_rows(cur,sid,request)
     finally:
         con.close()
@@ -1181,6 +1183,7 @@ def cbe_analysis_pdf(request: Request, section: str):
     con=_db()
     try:
         cur=con.cursor()
+        _cbe_schema(cur)
         all_rows,rows,filters=_cbe_filtered_rows(cur,sid,request)
         school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
     finally:
