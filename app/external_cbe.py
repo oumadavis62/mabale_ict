@@ -1002,6 +1002,7 @@ def cbe_analysis_pdf(request: Request, section: str):
     from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle,PageBreak,KeepInFrame
+    from reportlab.graphics.shapes import Drawing,Rect,String
     _db,_,_,_=_cbe_helpers()
     con=_db()
     try:
@@ -1075,6 +1076,25 @@ def cbe_analysis_pdf(request: Request, section: str):
             ("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4),
         ]))
         sheet_story.append(table)
+        sheet_story.append(Spacer(1,5))
+        chart_items=sorted(sheet_groups,key=lambda group:group["mean"] if group["mean"] is not None else -1,reverse=True)[:10]
+        if chart_items:
+            sheet_story.append(Paragraph("Visual Performance Dashboard · Mean Points",styles["CBESection"]))
+            chart=Drawing(doc.width,76)
+            maximum=max([float(group["mean"] or 0) for group in chart_items] or [1]) or 1
+            label_width=min(90,doc.width*.24)
+            plot_width=doc.width-label_width-42
+            for chart_index,group in enumerate(chart_items):
+                y=65-chart_index*7
+                if section=="teacher": label="%s · %s"%(group["teacher"],group["subject"])
+                elif section=="stream": label="%s · %s"%(group["class_name"],group["subject"])
+                elif section=="comparative": label="%s · %s"%(group["exam_name"],group["subject"])
+                else: label="%s · %s"%(group["assessment_type"],group["subject"])
+                chart.add(String(0,y,label[:26],fontName="Helvetica",fontSize=5.8,fillColor=colors.HexColor("#40594a")))
+                bar_width=max(1,plot_width*float(group["mean"] or 0)/maximum)
+                chart.add(Rect(label_width,y-2,bar_width,4,fillColor=colors.HexColor("#398052"),strokeColor=None))
+                chart.add(String(label_width+bar_width+4,y,str(round(float(group["mean"] or 0),2)),fontName="Helvetica",fontSize=5.8,fillColor=colors.HexColor("#40594a")))
+            sheet_story.append(chart)
         sheet_story.append(Spacer(1,7))
         grade_columns=[]
         for group in sheet_groups:
