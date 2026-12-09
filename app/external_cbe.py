@@ -883,13 +883,13 @@ def cbe_analysis_pdf(request: Request, section: str):
     from reportlab.lib.pagesizes import A4,landscape
     from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
     from reportlab.lib.units import mm
-    from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle,PageBreak
+    from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle,PageBreak,KeepInFrame
     _db,_,_,_=_cbe_helpers()
     con=_db()
     try:
         cur=con.cursor()
         all_rows,rows,filters=_cbe_filtered_rows(cur,sid,request)
-        school=cur.execute("SELECT name FROM schools WHERE id=?",(sid,)).fetchone()
+        school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
     finally:
         con.close()
     groups=_cbe_analysis_groups(rows,section)
@@ -1004,13 +1004,38 @@ def cbe_analysis_pdf(request: Request, section: str):
                 add_sheet(packet[1]+" "+packet[2],sheet_groups)
     else:
         add_sheet({"school":"Whole School","teacher":"Teacher Analysis","stream":"Stream Analysis","comparative":"Comparative Analysis"}[section],groups)
+    school_logo_data = str(school["logo_data"] or "") if school and "logo_data" in school.keys() else ""
     def footer(canvas,document):
         canvas.saveState()
+        page_width,page_height=landscape(A4)
+        if section in ("teacher","stream") and school_logo_data:
+            try:
+                import base64
+                from reportlab.lib.utils import ImageReader
+                raw_logo=school_logo_data.split(",",1)[1] if school_logo_data.startswith("data:") and "," in school_logo_data else school_logo_data
+                logo_reader=ImageReader(BytesIO(base64.b64decode(raw_logo)))
+                logo_size=15*mm
+                logo_y=page_height-21*mm
+                canvas.drawImage(logo_reader,11*mm,logo_y,width=logo_size,height=logo_size,preserveAspectRatio=True,anchor="c",mask="auto")
+                canvas.drawImage(logo_reader,page_width-11*mm-logo_size,logo_y,width=logo_size,height=logo_size,preserveAspectRatio=True,anchor="c",mask="auto")
+            except Exception as logo_exc:
+                print("MABALE_ICT CBE ANALYSIS LOGO WARNING:",repr(logo_exc),flush=True)
+        canvas.setStrokeColor(colors.HexColor("#9aab9e"))
+        canvas.setLineWidth(.65)
+        canvas.rect(6*mm,6*mm,page_width-12*mm,page_height-12*mm,stroke=1,fill=0)
+        canvas.setStrokeColor(colors.HexColor("#d7e3d9"))
+        canvas.setLineWidth(.45)
+        canvas.line(11*mm,11*mm,page_width-11*mm,11*mm)
         canvas.setFont("Helvetica",7)
-        canvas.setFillColor(colors.HexColor("#718077"))
-        canvas.drawCentredString(landscape(A4)[0]/2,7*mm,"Mabale_ICT Software")
+        canvas.setFillColor(colors.HexColor("#617468"))
+        canvas.drawString(11*mm,7*mm,"Mabale_ICT Software · Generated "+datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%d %B %Y"))
+        canvas.drawRightString(page_width-11*mm,7*mm,"Page %s"%document.page)
         canvas.restoreState()
-    doc.build(story,onFirstPage=footer,onLaterPages=footer)
+    if section in ("teacher","stream") and not packets:
+        doc.build([KeepInFrame(doc.width,doc.height,story,mode="shrink",hAlign="CENTER",vAlign="TOP")],
+                  onFirstPage=footer,onLaterPages=footer)
+    else:
+        doc.build(story,onFirstPage=footer,onLaterPages=footer)
     from fastapi.responses import Response
     filename="Mabale_ICT_External_%s_Analysis.pdf"%section.title()
     return Response(content=buffer.getvalue(),media_type="application/pdf",
