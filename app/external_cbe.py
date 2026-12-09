@@ -984,6 +984,8 @@ def _cbe_analysis_page(request, section):
     <a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s/pdf?%s' target='_blank' rel='noopener'>Print report</a>""" % (
         section,export_query,section,export_query,section,export_query)
     if section == "school":
+        export_links += "<a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/school/executive-pdf?%s'>Executive PDF</a>" % export_query
+    if section == "school":
         headers = ["Assessment","Subject","Learners assessed","Entries","Mean points","Highest","Lowest","Rank"]
         display_rows = [[g["assessment_type"],g["subject"],g["learners"],g["entries"],
             "%.2f" % g["mean"] if g["mean"] is not None else "—",
@@ -1486,6 +1488,11 @@ def cbe_analysis_pdf(request: Request, section: str):
 
 
 
+
+
+@router.get("/app/academics/external-analysis/cbe/analysis/school/executive-pdf")
+def cbe_school_executive_pdf(request: Request):
+    return cbe_analysis_pdf(request,"school")
 
 
 @router.get("/app/academics/external-analysis/cbe/marksheet")
