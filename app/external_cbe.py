@@ -1497,6 +1497,7 @@ def cbe_marksheet_page(request: Request):
     con=_db()
     try:
         cur=con.cursor()
+        _cbe_schema(cur)
         all_rows,rows,filters=_cbe_filtered_rows(cur,sid,request)
     finally:
         con.close()
@@ -1561,6 +1562,7 @@ def cbe_marksheet_csv(request: Request):
     con=_db()
     try:
         cur=con.cursor()
+        _cbe_schema(cur)
         _all,rows,_filters=_cbe_filtered_rows(cur,sid,request)
     finally:con.close()
     output=StringIO();writer=csv.writer(output)
