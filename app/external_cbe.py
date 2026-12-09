@@ -1366,8 +1366,15 @@ def cbe_marksheet_page(request: Request):
     subject_opts=opts(sorted(subject_values.items(),key=lambda x:x[1]),filters["subject_id"],"All subjects")
     stream_opts=opts([(v,v) for v in sorted({str(r.get("stream_name") or "No stream") for r in all_rows})],filters["stream"],"All streams")
     total_candidates=len({(r["assessment_type"],r["exam_year"],r["exam_name"],r["candidate_no"]) for r in rows})
-    points=[float(r["points"]) for r in rows if r.get("points") is not None]
-    mean=sum(points)/len(points) if points else 0
+    selected_types={str(r.get("assessment_type") or "") for r in rows}
+    candidate_points={}
+    if len(selected_types)==1:
+        for r in rows:
+            key=(str(r.get("exam_year") or ""),str(r.get("exam_name") or ""),str(r.get("candidate_no") or r.get("candidate_name") or ""))
+            try:candidate_points.setdefault(key,[]).append(float(r.get("points")))
+            except (TypeError,ValueError):pass
+    mean=(sum(sum(v)/len(v) for v in candidate_points.values())/len(candidate_points)) if candidate_points else None
+    mean_label="%.2f"%mean if mean is not None else "—"
     body_rows=[[r.get("candidate_no"),r.get("candidate_name"),r.get("gender") or "—",r.get("class_name"),
                 r.get("stream_name") or "No stream",r.get("subject_name"),r.get("points"),r.get("official_grade"),
                 r.get("teacher_name") or "Unassigned",r.get("class_teacher_name") or "Not assigned"] for r in rows]
@@ -1381,7 +1388,7 @@ def cbe_marksheet_page(request: Request):
     <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/csv?%s'>Download CSV</a>
     <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/pdf?%s'>Download PDF sheets</a></div>
     <section class='tiles'><div class='tile'><h3>%s</h3><p>Learners represented</p></div><div class='tile'><h3>%s</h3><p>Subject result entries</p></div>
-    <div class='tile'><h3>%.2f</h3><p>Mean points</p></div></section>
+    <div class='tile'><h3>%s</h3><p>Mean points within the selected assessment scale</p></div></section>
     <section class='panel'><h2>Saved learner MarkSheet</h2>%s</section>
     <dialog id='cbeMarksheetFilters'><form method='get'><div class='modal-head'><h3>Filter MarkSheet records</h3><button type='button' class='close' onclick="this.closest('dialog').close()">✕</button></div>
     <div class='modal-body'><div class='filters'><label>Assessment type<select name='assessment_type'>%s</select></label>
@@ -1389,7 +1396,7 @@ def cbe_marksheet_page(request: Request):
     <label>Class<select name='class_id'>%s</select></label><label>Stream<select name='stream'>%s</select></label>
     <label>Subject<select name='subject_id'>%s</select></label></div></div>
     <div class='modal-foot'><a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet'>Clear</a><button class='btn' type='submit'>Apply filters</button></div></form></dialog>""" % (
-        query,query,total_candidates,len(rows),mean,table,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts)
+        query,query,total_candidates,len(rows),mean_label,table,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts)
     return _cbe_page("External Examination MarkSheet",body)
 
 
