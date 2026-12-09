@@ -966,30 +966,31 @@ def _cbe_analysis_page(request, section):
     mean_label=("%.2f"%mean_value) if mean_value is not None else "—"
     grade_totals = {}
     for r in rows:
-        grade = str(r.get("official_grade") or "—")
-        grade_totals[grade] = grade_totals.get(grade,0)+1
-    grade_summary = " · ".join("%s: %s" % (escape(k),v) for k,v in sorted(grade_totals.items())) or "No grade entries"
+        grade_key=(str(r.get("assessment_type") or ""),str(r.get("official_grade") or "—"))
+        grade_totals[grade_key] = grade_totals.get(grade_key,0)+1
+    grade_summary = " · ".join("%s %s: %s" % (escape(k[0]),escape(k[1]),v) for k,v in sorted(grade_totals.items())) or "No grade entries"
     grade_columns = []
     for assessment in types:
         for grade in grades_by_type.get(assessment, []):
-            if grade not in grade_columns:
-                grade_columns.append(grade)
+            pair=(assessment,grade)
+            if pair not in grade_columns:
+                grade_columns.append(pair)
     for row in rows:
-        observed_grade=str(row.get("official_grade") or "—")
-        if observed_grade not in grade_columns:
-            grade_columns.append(observed_grade)
+        pair=(str(row.get("assessment_type") or ""),str(row.get("official_grade") or "—"))
+        if pair not in grade_columns:
+            grade_columns.append(pair)
     distribution_headers = (["Assessment","Subject"] if section == "school" else
         ["Assessment","Teacher","Subject","Class","Stream"] if section == "teacher" else
         ["Assessment","Class","Stream","Subject"] if section == "stream" else
         ["Assessment","Year","Examination","Subject"])
-    distribution_headers += grade_columns + ["Total entries"]
+    distribution_headers += ["%s %s"%(atype,grade) for atype,grade in grade_columns] + ["Total entries"]
     distribution_rows = []
     for g in groups:
         if section == "school": identity=[g["assessment_type"],g["subject"]]
         elif section == "teacher": identity=[g["assessment_type"],g["teacher"],g["subject"],g["class_name"],g["stream"]]
         elif section == "stream": identity=[g["assessment_type"],g["class_name"],g["stream"],g["subject"]]
         else: identity=[g["assessment_type"],g["year"],g["exam_name"],g["subject"]]
-        distribution_rows.append(identity+[g["grade_counts"].get(grade,0) for grade in grade_columns]+[g["entries"]])
+        distribution_rows.append(identity+[g["grade_counts"].get(grade,0) if g["assessment_type"]==atype else 0 for atype,grade in grade_columns]+[g["entries"]])
     distribution_table = _cbe_analysis_html_table(distribution_headers,distribution_rows,
         "No grade distribution is available for the selected filters.")
     chart_items = sorted(groups,key=lambda x:x["mean"] if x["mean"] is not None else -1,reverse=True)[:12]
@@ -1235,17 +1236,19 @@ def cbe_analysis_pdf(request: Request, section: str):
         grade_columns=[]
         for group in sheet_groups:
             for grade in group["grade_counts"]:
-                if grade not in grade_columns: grade_columns.append(grade)
+                pair=(group["assessment_type"],grade)
+                if pair not in grade_columns: grade_columns.append(pair)
         if grade_columns:
             sheet_story.append(Paragraph("Grade Distribution Analysis per Subject, Class and Stream",styles["CBESection"]))
-            dist_data=[[Paragraph(escape(x),styles["CBECellHead"]) for x in (["Subject / Group"]+grade_columns+["Total"])]]
+            grade_headers=["%s %s"%(atype,grade) for atype,grade in grade_columns]
+            dist_data=[[Paragraph(escape(x),styles["CBECellHead"]) for x in (["Subject / Group"]+grade_headers+["Total"])]]
             for group in sheet_groups:
                 if section=="school": descriptor=group["subject"]
                 elif section=="teacher": descriptor=group["subject"]+" · "+group["class_name"]+" · "+group["stream"]
                 elif section=="stream": descriptor=group["subject"]
                 else: descriptor=group["year"]+" · "+group["exam_name"]+" · "+group["subject"]
                 dist_data.append([Paragraph(escape(descriptor),styles["CBECell"])]+
-                    [Paragraph(str(group["grade_counts"].get(grade,0)),styles["CBECell"]) for grade in grade_columns]+
+                    [Paragraph(str(group["grade_counts"].get(grade,0) if group["assessment_type"]==atype else 0),styles["CBECell"]) for atype,grade in grade_columns]+
                     [Paragraph(str(group["entries"]),styles["CBECell"])])
             dist_widths=[70*mm]+[max(12*mm,min(20*mm,190*mm/max(1,len(grade_columns))))]*len(grade_columns)+[18*mm]
             dist_table=Table(dist_data,colWidths=dist_widths,repeatRows=1,hAlign="LEFT")
@@ -1260,11 +1263,13 @@ def cbe_analysis_pdf(request: Request, section: str):
         sheet_story.append(Spacer(1,7))
         grade_counts={}
         for g in sheet_groups:
-            for grade,count in g["grade_counts"].items(): grade_counts[grade]=grade_counts.get(grade,0)+count
+            for grade,count in g["grade_counts"].items():
+                grade_key=(g["assessment_type"],grade)
+                grade_counts[grade_key]=grade_counts.get(grade_key,0)+count
         if grade_counts:
             sheet_story.append(Paragraph("Overall grade totals",styles["CBESection"]))
-            grade_data=[[Paragraph("Grade",styles["CBECellHead"]),Paragraph("Entries",styles["CBECellHead"])]]
-            grade_data += [[Paragraph(escape(k),styles["CBECell"]),Paragraph(str(v),styles["CBECell"])] for k,v in sorted(grade_counts.items())]
+            grade_data=[[Paragraph("Assessment / Grade",styles["CBECellHead"]),Paragraph("Entries",styles["CBECellHead"])]]
+            grade_data += [[Paragraph(escape(k[0]+" "+k[1]),styles["CBECell"]),Paragraph(str(v),styles["CBECell"])] for k,v in sorted(grade_counts.items())]
             gt=Table(grade_data,colWidths=[35*mm,25*mm])
             gt.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee"))]))
             sheet_story.append(gt)
