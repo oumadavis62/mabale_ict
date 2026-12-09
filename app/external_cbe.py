@@ -631,7 +631,7 @@ def _cbe_filtered_rows(cur, school_id, request):
     return all_rows, selected, filters
 
 
-def _cbe_analysis_groups(rows, section):
+def _cbe_analysis_groups(rows, section, benchmark_rows=None):
     grouped = {}
     for row in rows:
         atype = str(row.get("assessment_type") or "")
@@ -681,7 +681,7 @@ def _cbe_analysis_groups(rows, section):
         results.append(result)
     # Build benchmarks from one learner-subject result per candidate and assessment.
     exam_candidate_values = {}
-    for row in rows:
+    for row in (benchmark_rows if benchmark_rows is not None else rows):
         candidate = str(row.get("candidate_no") or row.get("candidate_name") or "")
         try:
             points = float(row.get("points"))
@@ -746,6 +746,14 @@ def _cbe_analysis_html_table(headers, rows, empty="No external examination resul
     return "<div class='table-wrap'><table>%s<tbody>%s</tbody></table></div>" % (head, body)
 
 
+def _cbe_benchmark_scope(all_rows, filters):
+    return [row for row in all_rows
+        if (not filters.get("assessment_type") or row.get("assessment_type")==filters["assessment_type"])
+        and (not filters.get("year") or str(row.get("exam_year"))==filters["year"])
+        and (not filters.get("exam_name") or row.get("exam_name")==filters["exam_name"])
+        and (not filters.get("subject_id") or str(row.get("subject_id") or "")==filters["subject_id"])]
+
+
 def _cbe_analysis_page(request, section):
     sid, denied = _cbe_guard(request)
     if denied:
@@ -764,7 +772,7 @@ def _cbe_analysis_page(request, section):
     grades_by_type = {}
     for item in config_rows:
         grades_by_type.setdefault(str(item["assessment_type"]), []).append(str(item["grade"]))
-    groups = _cbe_analysis_groups(rows, section)
+    groups = _cbe_analysis_groups(rows, section, _cbe_benchmark_scope(all_rows,filters))
     title = {"school":"Whole School External Analysis","teacher":"External Teacher Analysis",
              "stream":"External Stream Analysis","comparative":"External Comparative Analysis"}[section]
     types = sorted({str(r.get("assessment_type") or "") for r in all_rows})
@@ -918,7 +926,7 @@ def cbe_analysis_csv(request: Request, section: str):
         _all,rows,_filters=_cbe_filtered_rows(cur,sid,request)
     finally:
         con.close()
-    groups=_cbe_analysis_groups(rows,section)
+    groups=_cbe_analysis_groups(rows,section,_cbe_benchmark_scope(_all,_filters))
     output=StringIO()
     writer=csv.writer(output)
     if section=="school": writer.writerow(["Assessment","Subject","Learners assessed","Entries","Mean points","Highest","Lowest","Rank"])
