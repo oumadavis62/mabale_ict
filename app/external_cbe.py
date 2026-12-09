@@ -738,6 +738,8 @@ def _cbe_filtered_rows(cur, school_id, request):
         "assessment_type": str(request.query_params.get("assessment_type") or "").strip(),
         "year": str(request.query_params.get("year") or "").strip(),
         "exam_name": str(request.query_params.get("exam_name") or "").strip(),
+        "years": [str(value).strip() for value in request.query_params.getlist("years") if str(value).strip()],
+        "exam_names": [str(value).strip() for value in request.query_params.getlist("exam_names") if str(value).strip()],
         "class_id": str(request.query_params.get("class_id") or "").strip(),
         "stream": str(request.query_params.get("stream") or "").strip(),
         "teacher_id": str(request.query_params.get("teacher_id") or "").strip(),
@@ -750,6 +752,10 @@ def _cbe_filtered_rows(cur, school_id, request):
         if filters["year"] and str(row["exam_year"]) != filters["year"]:
             continue
         if filters["exam_name"] and row["exam_name"] != filters["exam_name"]:
+            continue
+        if filters["years"] and str(row.get("exam_year") or "") not in filters["years"]:
+            continue
+        if filters["exam_names"] and str(row.get("exam_name") or "") not in filters["exam_names"]:
             continue
         if filters["class_id"] and str(row.get("class_id") or "") != filters["class_id"]:
             continue
@@ -937,6 +943,8 @@ def _cbe_benchmark_scope(all_rows, filters):
         if (not filters.get("assessment_type") or row.get("assessment_type")==filters["assessment_type"])
         and (not filters.get("year") or str(row.get("exam_year"))==filters["year"])
         and (not filters.get("exam_name") or row.get("exam_name")==filters["exam_name"])
+        and (not filters.get("years") or str(row.get("exam_year") or "") in filters["years"])
+        and (not filters.get("exam_names") or str(row.get("exam_name") or "") in filters["exam_names"])
         and (not filters.get("subject_id") or str(row.get("subject_id") or "")==filters["subject_id"])]
 
 
@@ -986,6 +994,12 @@ def _cbe_analysis_page(request, section):
     type_opts = options([(x,x) for x in types], filters["assessment_type"], "All assessment types")
     year_opts = options([(x,x) for x in years], filters["year"], "All years")
     exam_opts = options([(x,x) for x in exams], filters["exam_name"], "All examinations")
+    def multi_options(values, selected):
+        selected_values=set(selected or [])
+        return "".join("<option value='%s' %s>%s</option>"%(escape(str(value),quote=True),
+            "selected" if str(value) in selected_values else "",escape(str(value))) for value in values)
+    years_multi_opts=multi_options(years,filters["years"])
+    exams_multi_opts=multi_options(exams,filters["exam_names"])
     class_opts = options(sorted(classes.items(), key=lambda x:x[1]), filters["class_id"], "All classes")
     stream_opts = options([(x,x) for x in streams], filters["stream"], "All streams")
     teacher_opts = options(sorted(teachers.items(), key=lambda x:x[1]), filters["teacher_id"], "All teachers")
@@ -995,11 +1009,13 @@ def _cbe_analysis_page(request, section):
     <dialog id='cbeAnalysisFilters'><form method='get'><div class='modal-head'><h3>Filter external analysis</h3><button class='close' type='button' onclick="this.closest('dialog').close()">✕</button></div>
     <div class='modal-body'><div class='filters'>
     <label>Assessment type<select name='assessment_type'>%s</select></label><label>Year<select name='year'>%s</select></label>
-    <label>Examination<select name='exam_name'>%s</select></label><label>Class<select name='class_id'>%s</select></label>
-    <label>Stream<select name='stream'>%s</select></label><label>Teacher<select name='teacher_id'>%s</select></label>
-    <label>Subject<select name='subject_id'>%s</select></label></div></div>
+    <label>Examination<select name='exam_name'>%s</select></label><label>Compare years (multi-select)<select name='years' multiple size='4'>%s</select></label>
+    <label>Compare examinations (multi-select)<select name='exam_names' multiple size='4'>%s</select></label>
+    <label>Class<select name='class_id'>%s</select></label><label>Stream<select name='stream'>%s</select></label>
+    <label>Teacher<select name='teacher_id'>%s</select></label><label>Subject<select name='subject_id'>%s</select></label></div>
+    <p class='muted'>Leave the multi-select fields empty to include every year and examination in the current scope.</p></div>
     <div class='modal-foot'><a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s'>Clear</a><button class='btn' type='submit'>Apply filters</button></div></form></dialog>""" % (
-        active_count,type_opts,year_opts,exam_opts,class_opts,stream_opts,teacher_opts,subject_opts,section)
+        active_count,type_opts,year_opts,exam_opts,years_multi_opts,exams_multi_opts,class_opts,stream_opts,teacher_opts,subject_opts,section)
     nav = "".join("<a class='btn %s' href='/app/academics/external-analysis/cbe/analysis/%s'>%s</a>" % (
         "dark" if key==section else "alt", key, label) for key,label in (
         ("school","Whole School"),("teacher","Teacher"),("stream","Stream"),("comparative","Comparative")))
