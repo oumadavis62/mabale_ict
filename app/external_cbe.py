@@ -1310,17 +1310,17 @@ def cbe_analysis_pdf(request: Request, section: str):
             if class_teacher_details:
                 sheet_story.append(Paragraph("Class teacher by cohort: "+escape("   |   ".join(class_teacher_details)),styles["CBESub"]))
         if section=="school":
-            headers=["Assessment","Subject","Learners","Entries","Mean points","Highest","Lowest","Rank"]
+            headers=["Assessment","Subject","Learners","Entries","Mean points","Highest","Lowest","Overall rank"]
             data=[[g["assessment_type"],g["subject"],g["learners"],g["entries"],g["mean"],g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
         elif section=="teacher":
-            headers=["Subject","Class","Stream","Learners","Mean points","School mean","Gap","Highest","Lowest","Rank"]
-            data=[[g["subject"],g["class_name"],g["stream"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
+            headers=["Subject","Class","Stream","Learners","Mean points","School mean","Gap","Highest","Lowest","Subject rank","Overall rank"]
+            data=[[g["subject"],g["class_name"],g["stream"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]] for g in sheet_groups]
         elif section=="stream":
-            headers=["Subject","Class teacher by cohort","Learners","Mean points","Class mean","Gap","Highest","Lowest","Rank"]
-            data=[[g["subject"]," | ".join("%s: %s"%(year,name) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
+            headers=["Subject","Class teacher by cohort","Learners","Mean points","Class mean","Gap","Highest","Lowest","Subject rank","Overall rank"]
+            data=[[g["subject"]," | ".join("%s: %s"%(year,name) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]] for g in sheet_groups]
         else:
-            headers=["Assessment","Year","Examination","Subject","Learners","Entries","Mean points","Previous mean","Change","Highest","Lowest","Rank"]
-            data=[[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],g["mean"],g.get("previous_mean"),g.get("gap"),g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
+            headers=["Assessment","Year","Examination","Subject","Learners","Entries","Mean points","Previous mean","Change","Highest","Lowest","Subject rank","Overall rank"]
+            data=[[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],g["mean"],g.get("previous_mean"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]] for g in sheet_groups]
         table_data=[[Paragraph(escape(str(h)),styles["CBECellHead"]) for h in headers]]
         for row in data:
             table_data.append([Paragraph(escape("—" if v is None else str(v)),styles["CBECell"]) for v in row])
