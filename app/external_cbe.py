@@ -949,9 +949,9 @@ def cbe_marksheet_page(request: Request):
         return "<option value=''>%s</option>"%escape(label)+"".join(
             "<option value='%s' %s>%s</option>"%(escape(str(k),quote=True),"selected" if str(k)==str(selected) else "",escape(str(v)))
             for k,v in items)
-    type_opts=opts(sorted({r["assessment_type"] for r in all_rows}),filters["assessment_type"],"All assessment types")
-    year_opts=opts(sorted({r["exam_year"] for r in all_rows},reverse=True),filters["year"],"All years")
-    exam_opts=opts(sorted({r["exam_name"] for r in all_rows}),filters["exam_name"],"All examinations")
+    type_opts=opts([(x,x) for x in sorted({r["assessment_type"] for r in all_rows})],filters["assessment_type"],"All assessment types")
+    year_opts=opts([(x,x) for x in sorted({r["exam_year"] for r in all_rows},reverse=True)],filters["year"],"All years")
+    exam_opts=opts([(x,x) for x in sorted({r["exam_name"] for r in all_rows})],filters["exam_name"],"All examinations")
     class_values={}
     subject_values={}
     for r in all_rows:
