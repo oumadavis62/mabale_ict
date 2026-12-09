@@ -1297,7 +1297,7 @@ def cbe_marksheet_pdf(request: Request):
     try:
         cur=con.cursor()
         _all,rows,_filters=_cbe_filtered_rows(cur,sid,request)
-        school=cur.execute("SELECT name FROM schools WHERE id=?",(sid,)).fetchone()
+        school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
     finally:con.close()
     grouped={}
     for r in rows:
@@ -1323,12 +1323,15 @@ def cbe_marksheet_pdf(request: Request):
             escape(str(stream or "No stream")),escape(str(subject)))
         story.append(Paragraph(details,styles["CBE_Mark_Sub"]))
         story.append(Spacer(1,7))
-        headers=["No.","Candidate No.","Learner","Gender","Points","Grade"]
+        teacher_label=str(items[0].get("teacher_name") or "Unassigned")
+        details += "<br/>Subject teacher: %s" % escape(teacher_label)
+        story[-2]=Paragraph(details,styles["CBE_Mark_Sub"])
+        headers=["No.","Candidate No.","Learner","Gender","Points","Grade","Subject teacher"]
         data=[[Paragraph(escape(x),styles["CBE_Mark_Cell_Head"]) for x in headers]]
         for pos,r in enumerate(sorted(items,key=lambda x:str(x.get("candidate_name") or "").casefold()),1):
-            vals=[pos,r.get("candidate_no"),r.get("candidate_name"),r.get("gender") or "—",r.get("points"),r.get("official_grade")]
+            vals=[pos,r.get("candidate_no"),r.get("candidate_name"),r.get("gender") or "—",r.get("points"),r.get("official_grade"),r.get("teacher_name") or "Unassigned"]
             data.append([Paragraph(escape(str(v if v is not None else "—")),styles["CBE_Mark_Cell"]) for v in vals])
-        widths=[12*mm,34*mm,85*mm,25*mm,25*mm,25*mm]
+        widths=[12*mm,30*mm,70*mm,18*mm,20*mm,20*mm,55*mm]
         table=Table(data,colWidths=widths,repeatRows=1,hAlign="LEFT")
         table.setStyle(TableStyle([
             ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee")),
@@ -1342,9 +1345,41 @@ def cbe_marksheet_pdf(request: Request):
         story.append(Paragraph("Learners assessed: %s   |   Mean points: %.2f" % (
             len({r.get("candidate_no") for r in items}),
             sum(float(r.get("points") or 0) for r in items)/max(1,len(items))),styles["CBE_Mark_Sub"]))
+        grade_counts={}
+        for r in items:
+            grade=str(r.get("official_grade") or "—")
+            grade_counts[grade]=grade_counts.get(grade,0)+1
+        grade_data=[[Paragraph("Grade",styles["CBE_Mark_Cell_Head"]),Paragraph("Entries",styles["CBE_Mark_Cell_Head"]),Paragraph("Share",styles["CBE_Mark_Cell_Head"])]]
+        grade_data += [[Paragraph(escape(grade),styles["CBE_Mark_Cell"]),Paragraph(str(count),styles["CBE_Mark_Cell"]),
+                        Paragraph("%.1f%%"%(count*100/max(1,len(items))),styles["CBE_Mark_Cell"])]
+                       for grade,count in sorted(grade_counts.items())]
+        grade_table=Table(grade_data,colWidths=[30*mm,25*mm,25*mm])
+        grade_table.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#8fa294")),
+            ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee"))]))
+        story.append(Spacer(1,4));story.append(grade_table)
+    if not story:
+        story.append(Paragraph("No external examination results match the selected MarkSheet filters.",styles["CBE_Mark_Sub"]))
+    school_logo_data=str(school["logo_data"] or "") if school and "logo_data" in school.keys() else ""
     def footer(canvas,document):
-        canvas.saveState();canvas.setFont("Helvetica",7);canvas.setFillColor(colors.HexColor("#718077"))
-        canvas.drawCentredString(landscape(A4)[0]/2,7*mm,"Mabale_ICT Software");canvas.restoreState()
+        canvas.saveState()
+        page_width,page_height=landscape(A4)
+        if school_logo_data:
+            try:
+                import base64
+                from reportlab.lib.utils import ImageReader
+                raw_logo=school_logo_data.split(",",1)[1] if school_logo_data.startswith("data:") and "," in school_logo_data else school_logo_data
+                logo_reader=ImageReader(BytesIO(base64.b64decode(raw_logo)))
+                logo_size=15*mm;logo_y=page_height-21*mm
+                canvas.drawImage(logo_reader,11*mm,logo_y,width=logo_size,height=logo_size,preserveAspectRatio=True,anchor="c",mask="auto")
+                canvas.drawImage(logo_reader,page_width-11*mm-logo_size,logo_y,width=logo_size,height=logo_size,preserveAspectRatio=True,anchor="c",mask="auto")
+            except Exception as logo_exc:
+                print("MABALE_ICT CBE MARKSHEET LOGO WARNING:",repr(logo_exc),flush=True)
+        canvas.setStrokeColor(colors.HexColor("#9aab9e"));canvas.setLineWidth(.65)
+        canvas.rect(6*mm,6*mm,page_width-12*mm,page_height-12*mm,stroke=1,fill=0)
+        canvas.setFont("Helvetica",7);canvas.setFillColor(colors.HexColor("#718077"))
+        canvas.drawString(11*mm,7*mm,"Mabale_ICT Software · "+datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%d %B %Y"))
+        canvas.drawRightString(page_width-11*mm,7*mm,"Page %s"%document.page)
+        canvas.restoreState()
     doc.build(story,onFirstPage=footer,onLaterPages=footer)
     from fastapi.responses import Response
     return Response(content=buffer.getvalue(),media_type="application/pdf",
