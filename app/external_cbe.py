@@ -1345,6 +1345,13 @@ def cbe_analysis_pdf(request: Request, section: str):
         else:
             headers=["Assessment","Year","Examination","Subject","Learners","Entries","Mean points","Previous mean","Change","Highest","Lowest","Subject rank","Overall rank"]
             data=[[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],g["mean"],g.get("previous_mean"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]] for g in sheet_groups]
+        section_heading={
+            "school":"Whole-school external subject outcomes",
+            "teacher":"Teacher-level subject outcomes and school benchmarks",
+            "stream":"Stream-level subject outcomes and class benchmarks",
+            "comparative":"Comparative external subject outcomes and trends",
+        }[section]
+        sheet_story.append(Paragraph("<u>%s</u>"%escape(section_heading),styles["CBESection"]))
         table_data=[[Paragraph(escape(str(h)),styles["CBECellHead"]) for h in headers]]
         for row in data:
             table_data.append([Paragraph(escape("—" if v is None else str(v)),styles["CBECell"]) for v in row])
