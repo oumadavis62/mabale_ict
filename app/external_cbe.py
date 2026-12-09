@@ -426,6 +426,10 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
     selection_note = ("<div class='status'>Loaded %s learner(s) · %s · %s</div>" %
                       (len(students), escape(class_label), escape(subject_label))) if selected_class and selected_subject else \
                      "<div class='note'>Open Select Filters to choose the assessment year, examination, class and subject. The selected class roster will load automatically.</div>"
+    if str(request.query_params.get("saved") or "").isdigit():
+        saved_count=str(request.query_params.get("saved"))
+        rejected_count=str(request.query_params.get("rejected") or "0")
+        selection_note="<div class='status'>Saved %s CBE result row(s). Skipped %s invalid row(s). Saved points and grades have been reloaded below.</div>"%(saved_count,rejected_count)+selection_note
     manual_button = "" if students else "<button class='btn alt' type='button' id='addCbeRow'>＋ Add learner / subject manually</button>"
     body = """
 <section class="hero"><div class="crumb" style="color:#dcefe2">POINTS-BASED ENTRY</div><h1>%s MarkSheet</h1><p>Choose a class and subject, load the learner roster, enter points only and let Mabale_ICT resolve each grade.</p></section>
@@ -674,9 +678,9 @@ async def cbe_results_save(request: Request):
         return HTMLResponse("Unable to save the CBE results. Please verify the configured points scheme and try again.", 500)
     finally:
         con.close()
-    return RedirectResponse("/app/academics/external-analysis/cbe/entry?assessment_type=%s&year=%s&exam_name=%s&class_id=%s&subject_id=%s&saved=%s" %
+    return RedirectResponse("/app/academics/external-analysis/cbe/entry?assessment_type=%s&year=%s&exam_name=%s&class_id=%s&subject_id=%s&saved=%s&rejected=%s" %
                             (assessment_type, quote(exam_year, safe=""), quote(exam_name, safe=""),
-                             class_id, subject_id, saved), 303)
+                             class_id, subject_id, saved, rejected), 303)
 
 
 
