@@ -1356,7 +1356,7 @@ def cbe_analysis_pdf(request: Request, section: str):
             saved_class_teacher_map=sheet_groups[0].get("class_teacher_by_year",{})
             for selected_year in selected_years:
                 class_teacher=saved_class_teacher_map.get(str(selected_year))
-                if not class_teacher:
+                if class_teacher in (None,"","Not assigned","Not recorded"):
                     class_teacher=historical_class_teachers.get((class_id,selected_year))
                 if not class_teacher and (not latest_school_exam_year or selected_year>=latest_school_exam_year):
                     class_teacher=current_class_teachers.get(class_id,"Not assigned")
