@@ -947,11 +947,37 @@ def cbe_analysis_pdf(request: Request, section: str):
         ]))
         story.append(table)
         story.append(Spacer(1,7))
+        grade_columns=[]
+        for group in sheet_groups:
+            for grade in group["grade_counts"]:
+                if grade not in grade_columns: grade_columns.append(grade)
+        if grade_columns:
+            story.append(Paragraph("Grade Distribution Analysis per Subject, Class and Stream",styles["CBESection"]))
+            dist_data=[[Paragraph(escape(x),styles["CBECellHead"]) for x in (["Subject / Group"]+grade_columns+["Total"])]]
+            for group in sheet_groups:
+                if section=="school": descriptor=group["subject"]
+                elif section=="teacher": descriptor=group["subject"]+" · "+group["class_name"]+" · "+group["stream"]
+                elif section=="stream": descriptor=group["subject"]
+                else: descriptor=group["year"]+" · "+group["exam_name"]+" · "+group["subject"]
+                dist_data.append([Paragraph(escape(descriptor),styles["CBECell"])]+
+                    [Paragraph(str(group["grade_counts"].get(grade,0)),styles["CBECell"]) for grade in grade_columns]+
+                    [Paragraph(str(group["entries"]),styles["CBECell"])])
+            dist_widths=[70*mm]+[max(12*mm,min(20*mm,190*mm/max(1,len(grade_columns))))]*len(grade_columns)+[18*mm]
+            dist_table=Table(dist_data,colWidths=dist_widths,repeatRows=1,hAlign="LEFT")
+            dist_table.setStyle(TableStyle([
+                ("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),
+                ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee")),
+                ("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+                ("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),
+                ("TOPPADDING",(0,0),(-1,-1),3),("BOTTOMPADDING",(0,0),(-1,-1),3),
+            ]))
+            story.append(dist_table)
+        story.append(Spacer(1,7))
         grade_counts={}
         for g in sheet_groups:
             for grade,count in g["grade_counts"].items(): grade_counts[grade]=grade_counts.get(grade,0)+count
         if grade_counts:
-            story.append(Paragraph("Grade distribution",styles["CBESection"]))
+            story.append(Paragraph("Overall grade totals",styles["CBESection"]))
             grade_data=[[Paragraph("Grade",styles["CBECellHead"]),Paragraph("Entries",styles["CBECellHead"])]]
             grade_data += [[Paragraph(escape(k),styles["CBECell"]),Paragraph(str(v),styles["CBECell"])] for k,v in sorted(grade_counts.items())]
             gt=Table(grade_data,colWidths=[35*mm,25*mm])
