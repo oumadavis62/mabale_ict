@@ -457,6 +457,7 @@ async def cbe_results_save(request: Request):
         teacher_id = None
         teacher_name = "Unassigned"
         try:
+            cur.execute("SAVEPOINT cbe_teacher_history_lookup")
             history = cur.execute("""SELECT h.teacher_id,
                     COALESCE(NULLIF(TRIM(h.teacher_name),''),t.name,'Unassigned') AS teacher_name
                 FROM teacher_allocation_history h
@@ -465,22 +466,35 @@ async def cbe_results_save(request: Request):
                   AND CAST(h.cycle_year AS INTEGER)>=?
                 ORDER BY CAST(h.cycle_year AS INTEGER),h.recorded_at LIMIT 1""",
                 (sid, class_id, subject_id, int(exam_year))).fetchone()
+            cur.execute("RELEASE SAVEPOINT cbe_teacher_history_lookup")
             if history and history["teacher_id"]:
                 teacher_id = int(history["teacher_id"])
                 teacher_name = str(history["teacher_name"] or "Unassigned")
         except Exception as history_exc:
+            try:
+                cur.execute("ROLLBACK TO SAVEPOINT cbe_teacher_history_lookup")
+                cur.execute("RELEASE SAVEPOINT cbe_teacher_history_lookup")
+            except Exception:
+                pass
             print("MABALE_ICT CBE HISTORICAL TEACHER LOOKUP WARNING:", repr(history_exc), flush=True)
         if not teacher_id:
             try:
+                cur.execute("SAVEPOINT cbe_teacher_current_lookup")
                 assigned = cur.execute("""SELECT a.teacher_id,t.name AS teacher_name
                     FROM teacher_allocations a JOIN teachers t
                       ON t.id=a.teacher_id AND t.school_id=a.school_id
                     WHERE a.school_id=? AND a.class_id=? AND a.subject_id=?
                     ORDER BY a.id DESC LIMIT 1""", (sid, class_id, subject_id)).fetchone()
+                cur.execute("RELEASE SAVEPOINT cbe_teacher_current_lookup")
                 if assigned:
                     teacher_id = int(assigned["teacher_id"])
                     teacher_name = str(assigned["teacher_name"] or "Unassigned")
             except Exception as allocation_exc:
+                try:
+                    cur.execute("ROLLBACK TO SAVEPOINT cbe_teacher_current_lookup")
+                    cur.execute("RELEASE SAVEPOINT cbe_teacher_current_lookup")
+                except Exception:
+                    pass
                 print("MABALE_ICT CBE CURRENT TEACHER LOOKUP WARNING:", repr(allocation_exc), flush=True)
         now = datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%Y-%m-%d %H:%M:%S")
         saved = 0
