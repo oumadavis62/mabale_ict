@@ -600,7 +600,7 @@ async def cbe_results_save(request: Request):
                     FROM teacher_allocations a JOIN teachers t
                       ON t.id=a.teacher_id AND t.school_id=a.school_id
                     WHERE a.school_id=? AND a.class_id=? AND a.subject_id=?
-                    ORDER BY a.id DESC LIMIT 1""", (sid, class_id, subject_id)).fetchone()
+                    LIMIT 1""", (sid, class_id, subject_id)).fetchone()
                 cur.execute("RELEASE SAVEPOINT cbe_teacher_current_lookup")
                 if assigned:
                     teacher_id = int(assigned["teacher_id"])
@@ -617,7 +617,7 @@ async def cbe_results_save(request: Request):
             cur.execute("SAVEPOINT cbe_class_teacher_history_lookup")
             class_history=cur.execute("""SELECT teacher_name FROM class_teacher_assignment_history
                 WHERE school_id=? AND class_id=? AND cycle_year=?
-                ORDER BY id DESC LIMIT 1""",(sid,class_id,int(exam_year))).fetchone()
+                LIMIT 1""",(sid,class_id,int(exam_year))).fetchone()
             cur.execute("RELEASE SAVEPOINT cbe_class_teacher_history_lookup")
             if class_history and class_history["teacher_name"]:
                 class_teacher_name=str(class_history["teacher_name"])
@@ -1262,7 +1262,7 @@ def cbe_analysis_pdf(request: Request, section: str):
                 teacher_cur.execute("SAVEPOINT cbe_class_teacher_history")
                 history_rows=teacher_cur.execute("""SELECT class_id,cycle_year,teacher_name,teacher_id
                     FROM class_teacher_assignment_history WHERE school_id=?
-                    ORDER BY cycle_year DESC,id DESC""",(sid,)).fetchall()
+                    ORDER BY cycle_year DESC""",(sid,)).fetchall()
                 teacher_cur.execute("RELEASE SAVEPOINT cbe_class_teacher_history")
                 for item in history_rows:
                     try:
