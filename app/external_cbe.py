@@ -114,11 +114,23 @@ def _cbe_cohort_student_ids(cur, school_id, class_id, class_name, stream_name, e
     except Exception:
         latest_year=0
     if not year_text.isdigit() or not latest_year or year_value>=latest_year:
-        current=cur.execute("""SELECT id FROM students
-            WHERE school_id=? AND class_id=? AND lower(coalesce(status,'active'))='active'
-              AND NOT EXISTS (SELECT 1 FROM student_graduations sg
-                              WHERE sg.school_id=students.school_id AND sg.student_id=students.id)""",
-            (school_id,class_id)).fetchall()
+        try:
+            cur.execute("SAVEPOINT cbe_current_roster_lookup")
+            current=cur.execute("""SELECT id FROM students
+                WHERE school_id=? AND class_id=? AND lower(coalesce(status,'active'))='active'
+                  AND NOT EXISTS (SELECT 1 FROM student_graduations sg
+                                  WHERE sg.school_id=students.school_id AND sg.student_id=students.id)""",
+                (school_id,class_id)).fetchall()
+            cur.execute("RELEASE SAVEPOINT cbe_current_roster_lookup")
+        except Exception:
+            try:
+                cur.execute("ROLLBACK TO SAVEPOINT cbe_current_roster_lookup")
+                cur.execute("RELEASE SAVEPOINT cbe_current_roster_lookup")
+            except Exception:
+                pass
+            current=cur.execute("""SELECT id FROM students
+                WHERE school_id=? AND class_id=? AND lower(coalesce(status,'active'))='active'""",
+                (school_id,class_id)).fetchall()
         return {int(row["id"]) for row in current}
     from app.new_ui import _msa_historical_roster
     group_key=(str(class_name or "Unassigned"),str(stream_name or "No stream"))
