@@ -735,6 +735,11 @@ def _cbe_analysis_groups(rows, section, benchmark_rows=None):
         ranked = sorted(groups, key=lambda x: x["mean"] if x["mean"] is not None else -1, reverse=True)
         for rank, result in enumerate(ranked, 1):
             result["rank"] = rank
+    if section in ("teacher","stream") and benchmark_rows:
+        comparison_groups = _cbe_analysis_groups(benchmark_rows,section,[])
+        comparison_ranks = {group["key"]:group["rank"] for group in comparison_groups}
+        for result in results:
+            result["rank"] = comparison_ranks.get(result["key"],"—")
     return results
 
 
