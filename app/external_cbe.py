@@ -88,6 +88,31 @@ def _cbe_schema(cur):
             existing_columns.add(column_name)
 
 
+def _cbe_cohort_student_ids(cur, school_id, class_id, class_name, stream_name, exam_year):
+    """Resolve the correct class cohort for an external assessment year."""
+    year_value=int(str(exam_year or "0"))
+    latest_year=0
+    try:
+        latest=cur.execute("SELECT MAX(CAST(year AS INTEGER)) AS latest_year FROM exams WHERE school_id=?",(school_id,)).fetchone()
+        latest_year=int(latest["latest_year"] or 0) if latest and latest["latest_year"] else 0
+    except Exception:
+        latest_year=0
+    if not latest_year or year_value>=latest_year:
+        current=cur.execute("""SELECT id FROM students
+            WHERE school_id=? AND class_id=? AND lower(coalesce(status,'active'))='active'
+              AND NOT EXISTS (SELECT 1 FROM student_graduations sg
+                              WHERE sg.school_id=students.school_id AND sg.student_id=students.id)""",
+            (school_id,class_id)).fetchall()
+        return {int(row["id"]) for row in current}
+    from app.new_ui import _msa_historical_roster
+    group_key=(str(class_name or "Unassigned"),str(stream_name or "No stream"))
+    roster=_msa_historical_roster(cur,school_id,[{
+        "class_id":class_id,"student_id":0,"exam_year":str(year_value),
+        "class_name":group_key[0],"stream":group_key[1]
+    }])
+    return set(roster.get("by_exam_group",{}).get((year_value,group_key),set()))
+
+
 def _cbe_guard(request):
     _db, _school_session, _msa_require_school_admin, _audit = _cbe_helpers()
     sid = _school_session(request)
@@ -344,32 +369,16 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
         if subid:
             selected_subject = cur.execute("SELECT id,name FROM subjects WHERE id=? AND school_id=?", (subid, sid)).fetchone()
         if selected_class and selected_subject:
-            if str(year).isdigit():
-                # Reuse the internal promotion-cohort roster resolver so old CBE
-                # assessments do not inherit today's promoted class membership.
-                try:
-                    from app.new_ui import _msa_historical_roster
-                    roster_key=(str(selected_class["name"] or "Unassigned"),str(selected_class["stream"] or "No stream"))
-                    roster_data=_msa_historical_roster(cur,sid,[{
-                        "class_id":cid,"student_id":0,"exam_year":str(year),
-                        "class_name":roster_key[0],"stream":roster_key[1]
-                    }])
-                    roster_ids=sorted(roster_data.get("by_exam_group",{}).get((int(year),roster_key),set()))
-                except Exception as roster_exc:
-                    print("MABALE_ICT CBE HISTORICAL ROSTER WARNING:",repr(roster_exc),flush=True)
-                    roster_ids=[]
-                if roster_ids:
-                    placeholders=",".join("?" for _ in roster_ids)
-                    students=cur.execute("""SELECT id,admission_no,assessment_no,name,gender
-                        FROM students WHERE school_id=? AND id IN (%s) ORDER BY name"""%placeholders,
-                        tuple([sid]+roster_ids)).fetchall()
-            else:
-                students = cur.execute("""SELECT s.id,s.admission_no,s.assessment_no,s.name,s.gender
-                    FROM students s WHERE s.school_id=? AND s.class_id=?
-                      AND lower(coalesce(s.status,'active'))='active'
-                      AND NOT EXISTS (SELECT 1 FROM student_graduations sg
-                                      WHERE sg.school_id=s.school_id AND sg.student_id=s.id)
-                    ORDER BY s.name""", (sid, cid)).fetchall()
+            try:
+                roster_ids=sorted(_cbe_cohort_student_ids(cur,sid,cid,selected_class["name"],selected_class["stream"],year))
+            except Exception as roster_exc:
+                print("MABALE_ICT CBE HISTORICAL ROSTER WARNING:",repr(roster_exc),flush=True)
+                roster_ids=[]
+            if roster_ids:
+                placeholders=",".join("?" for _ in roster_ids)
+                students=cur.execute("""SELECT id,admission_no,assessment_no,name,gender
+                    FROM students WHERE school_id=? AND id IN (%s) ORDER BY name"""%placeholders,
+                    tuple([sid]+roster_ids)).fetchall()
         saved_by_candidate = {}
         if selected_class and selected_subject and str(year).isdigit() and exam_name.strip():
             saved_rows = cur.execute("""SELECT candidate_no,candidate_name,points,official_grade
@@ -506,13 +515,7 @@ async def cbe_results_save(request: Request):
         subject_name = str(subject_row["name"] or "")
         allowed_student_ids = None
         try:
-            from app.new_ui import _msa_historical_roster
-            roster_key=(class_name,stream_snapshot or "No stream")
-            roster_data=_msa_historical_roster(cur,sid,[{
-                "class_id":class_id,"student_id":0,"exam_year":exam_year,
-                "class_name":roster_key[0],"stream":roster_key[1]
-            }])
-            allowed_student_ids=set(roster_data.get("by_exam_group",{}).get((int(exam_year),roster_key),set()))
+            allowed_student_ids=_cbe_cohort_student_ids(cur,sid,class_id,class_name,stream_snapshot,exam_year)
         except Exception as roster_exc:
             print("MABALE_ICT CBE SAVE COHORT VALIDATION WARNING:",repr(roster_exc),flush=True)
         scheme_rows = cur.execute("SELECT points,grade FROM cbe_grade_points_config WHERE school_id=? AND assessment_type=? AND active=1",
