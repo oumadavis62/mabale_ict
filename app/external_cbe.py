@@ -1214,7 +1214,10 @@ def cbe_analysis_pdf(request: Request, section: str):
         if chart_items:
             sheet_story.append(Paragraph("Visual Performance Dashboard · Mean Points",styles["CBESection"]))
             chart=Drawing(doc.width,76)
-            maximum=max([float(group["mean"] or 0) for group in chart_items] or [1]) or 1
+            maximum_by_type={}
+            for group in chart_items:
+                atype=group["assessment_type"]
+                maximum_by_type[atype]=max(maximum_by_type.get(atype,0),float(group["mean"] or 0))
             label_width=min(90,doc.width*.24)
             plot_width=doc.width-label_width-42
             for chart_index,group in enumerate(chart_items):
@@ -1224,7 +1227,7 @@ def cbe_analysis_pdf(request: Request, section: str):
                 elif section=="comparative": label="%s · %s"%(group["exam_name"],group["subject"])
                 else: label="%s · %s"%(group["assessment_type"],group["subject"])
                 chart.add(String(0,y,label[:26],fontName="Helvetica",fontSize=5.8,fillColor=colors.HexColor("#40594a")))
-                bar_width=max(1,plot_width*float(group["mean"] or 0)/maximum)
+                bar_width=max(1,plot_width*float(group["mean"] or 0)/(maximum_by_type.get(group["assessment_type"]) or 1))
                 chart.add(Rect(label_width,y-2,bar_width,4,fillColor=colors.HexColor("#398052"),strokeColor=None))
                 chart.add(String(label_width+bar_width+4,y,str(round(float(group["mean"] or 0),2)),fontName="Helvetica",fontSize=5.8,fillColor=colors.HexColor("#40594a")))
             sheet_story.append(chart)
