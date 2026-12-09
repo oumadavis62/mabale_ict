@@ -350,6 +350,13 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
                   AND NOT EXISTS (SELECT 1 FROM student_graduations sg
                                   WHERE sg.school_id=s.school_id AND sg.student_id=s.id)
                 ORDER BY s.name""", (sid, cid)).fetchall()
+        saved_by_candidate = {}
+        if selected_class and selected_subject and str(year).isdigit() and exam_name.strip():
+            saved_rows = cur.execute("""SELECT candidate_no,candidate_name,points,official_grade
+                FROM cbe_external_results WHERE school_id=? AND assessment_type=?
+                  AND exam_year=? AND exam_name=? AND class_id=? AND subject_id=?""",
+                (sid,assessment_type,str(year),str(exam_name).strip(),cid,subid)).fetchall()
+            saved_by_candidate = {str(r["candidate_no"]):dict(r) for r in saved_rows}
     finally:
         con.close()
     import json
@@ -367,14 +374,17 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
     if students and selected_class and selected_subject:
         for student in students:
             candidate_no = str(student["assessment_no"] or student["admission_no"] or "")
+            saved = saved_by_candidate.get(candidate_no, {})
+            saved_points = str(saved.get("points") if saved.get("points") is not None else "")
+            saved_grade = str(saved.get("official_grade") or "")
             entry_rows += """<tr>
 <td><input type="hidden" name="student_id" value="%s"><input class="grid-input" name="candidate_no" value="%s" required></td>
 <td><input class="grid-input" name="candidate_name" value="%s" required></td>
 <td><input class="grid-input" name="stream_name" value="%s"></td>
 <td><input class="grid-input" name="subject_name" value="%s" required></td>
-<td><select class="point-input cbe-point-select" name="points" required><option value="">Select</option></select></td>
-<td class="grade-preview">—</td></tr>""" % (int(student["id"]), escape(candidate_no), escape(str(student["name"] or "")),
-          escape(str(selected_class["stream"] or "")), escape(subject_label))
+<td><select class="point-input cbe-point-select" name="points" data-saved-points="%s" data-saved-grade="%s" required><option value="">Select</option></select></td>
+<td class="grade-preview">%s</td></tr>""" % (int(student["id"]), escape(candidate_no), escape(str(saved.get("candidate_name") or student["name"] or "")),
+          escape(str(selected_class["stream"] or "")), escape(subject_label), escape(saved_points), escape(saved_grade), escape(saved_grade or "—"))
     selection_note = ("<div class='status'>Loaded %s learner(s) · %s · %s</div>" %
                       (len(students), escape(class_label), escape(subject_label))) if selected_class and selected_subject else \
                      "<div class='note'>Open Select Filters to choose the assessment year, examination, class and subject. The selected class roster will load automatically.</div>"
@@ -411,6 +421,11 @@ const cbeOptions = __CBE_OPTIONS__;
 const tbody=document.getElementById('cbeEntryRows');
 function wireCbeSelect(select){
  cbeOptions.forEach(function(item){const option=document.createElement('option');option.value=item.points;option.textContent=item.points+' points';option.dataset.grade=item.grade;select.appendChild(option);});
+ const savedPoints=select.dataset.savedPoints||'';
+ if(savedPoints && !Array.from(select.options).some(function(o){return o.value===savedPoints;})){
+   const savedOption=document.createElement('option');savedOption.value=savedPoints;savedOption.textContent=savedPoints+' points (saved)';savedOption.dataset.grade=select.dataset.savedGrade||'';select.appendChild(savedOption);
+ }
+ if(savedPoints){select.value=savedPoints;select.closest('tr').querySelector('.grade-preview').textContent=select.selectedOptions[0].dataset.grade||select.dataset.savedGrade||'—';}
  select.addEventListener('change',function(){select.closest('tr').querySelector('.grade-preview').textContent=select.selectedOptions[0].dataset.grade||'—';});
 }
 document.querySelectorAll('.cbe-point-select').forEach(wireCbeSelect);
@@ -571,8 +586,9 @@ async def cbe_results_save(request: Request):
         return HTMLResponse("Unable to save the CBE results. Please verify the configured points scheme and try again.", 500)
     finally:
         con.close()
-    return RedirectResponse("/app/academics/external-analysis?assessment_type=%s&year=%s&exam_name=%s&saved=%s" %
-                            (assessment_type, quote(exam_year, safe=""), quote(exam_name, safe=""), saved), 303)
+    return RedirectResponse("/app/academics/external-analysis/cbe/entry?assessment_type=%s&year=%s&exam_name=%s&class_id=%s&subject_id=%s&saved=%s" %
+                            (assessment_type, quote(exam_year, safe=""), quote(exam_name, safe=""),
+                             class_id, subject_id, saved), 303)
 
 
 
