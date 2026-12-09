@@ -746,6 +746,8 @@ def _cbe_analysis_groups(rows, section, benchmark_rows=None):
         stream = str(row.get("stream_name") or "No stream")
         teacher = str(row.get("teacher_name") or "Unassigned")
         teacher_id = str(row.get("teacher_id") or "0")
+        if section == "teacher" and teacher_id == "0":
+            continue
         if section == "school":
             key = (atype, subject)
         elif section == "teacher":
