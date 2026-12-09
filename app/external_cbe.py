@@ -446,8 +446,8 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
             entry_rows += """<tr>
 <td><input type="hidden" name="student_id" value="%s"><input class="grid-input" name="candidate_no" value="%s" required></td>
 <td><input class="grid-input" name="candidate_name" value="%s" required></td>
-<td><input class="grid-input" name="stream_name" value="%s"></td>
-<td><input class="grid-input" name="subject_name" value="%s" required></td>
+<td><input class="grid-input" name="stream_name" value="%s" readonly></td>
+<td><input class="grid-input" name="subject_name" value="%s" readonly required></td>
 <td><select class="point-input cbe-point-select" name="points" data-saved-points="%s" data-saved-grade="%s"><option value="">Select</option></select></td>
 <td class="grade-preview">%s</td></tr>""" % (int(student["id"]), escape(candidate_no), escape(str(saved.get("candidate_name") or student["name"] or "")),
           escape(str(selected_class["stream"] or "")), escape(subject_label), escape(saved_points), escape(saved_grade), escape(saved_grade or "—"))
@@ -488,6 +488,8 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 </div></div><div class="modal-foot"><button class="btn alt" type="button" onclick="this.closest('dialog').close()">Cancel</button><button class="btn" type="submit">Load learners</button></div></form></dialog>
 <script>
 const cbeOptions = __CBE_OPTIONS__;
+const cbeDefaultStream = __CBE_STREAM__;
+const cbeDefaultSubject = __CBE_SUBJECT__;
 const tbody=document.getElementById('cbeEntryRows');
 function wireCbeSelect(select){
  cbeOptions.forEach(function(item){const option=document.createElement('option');option.value=item.points;option.textContent=item.points+' points';option.dataset.grade=item.grade;select.appendChild(option);});
@@ -501,7 +503,9 @@ function wireCbeSelect(select){
 document.querySelectorAll('.cbe-point-select').forEach(wireCbeSelect);
 function addCbeRow(){
  const tr=document.createElement('tr');
- tr.innerHTML='<td><input type="hidden" name="student_id" value=""><input class="grid-input" name="candidate_no" required></td><td><input class="grid-input" name="candidate_name" required></td><td><input class="grid-input" name="stream_name"></td><td><input class="grid-input" name="subject_name" required></td><td><select class="point-input cbe-point-select" name="points"><option value="">Select</option></select></td><td class="grade-preview">—</td>';
+ tr.innerHTML='<td><input type="hidden" name="student_id" value=""><input class="grid-input" name="candidate_no" required></td><td><input class="grid-input" name="candidate_name" required></td><td><input class="grid-input" name="stream_name" readonly></td><td><input class="grid-input" name="subject_name" readonly required></td><td><select class="point-input cbe-point-select" name="points"><option value="">Select</option></select></td><td class="grade-preview">—</td>';
+ tr.querySelector('[name="stream_name"]').value=cbeDefaultStream;
+ tr.querySelector('[name="subject_name"]').value=cbeDefaultSubject;
  wireCbeSelect(tr.querySelector('select'));tbody.appendChild(tr);
 }
 const addButton=document.getElementById('addCbeRow');if(addButton)addButton.addEventListener('click',addCbeRow);
@@ -513,6 +517,8 @@ if(!tbody.children.length && addButton)addCbeRow();
        manual_button, "disabled" if not rules else "", assessment_type, escape(year), escape(exam_name),
        class_options, subject_options)
     body = body.replace("__CBE_OPTIONS__", option_data)
+    body = body.replace("__CBE_STREAM__", json.dumps(stream_snapshot).replace("<", "\\u003c"))
+    body = body.replace("__CBE_SUBJECT__", json.dumps(subject_label).replace("<", "\\u003c"))
     return _cbe_page("CBE MarkSheet", body)
 
 
@@ -654,7 +660,7 @@ async def cbe_results_save(request: Request):
             candidate_no = str(candidate_nos[i] if i < len(candidate_nos) else "").strip()
             candidate_name = str(candidate_names[i] if i < len(candidate_names) else "").strip()
             student_id_text = str(student_ids[i] if i < len(student_ids) else "").strip()
-            stream = str(streams[i] if i < len(streams) else stream_snapshot).strip() or stream_snapshot
+            stream = stream_snapshot
             entered_subject = str(subjects[i] if i < len(subjects) else subject_name).strip()
             try:
                 points = float(str(point_values[i] if i < len(point_values) else "").strip())
