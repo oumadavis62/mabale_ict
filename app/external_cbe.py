@@ -1341,6 +1341,48 @@ def cbe_analysis_pdf(request: Request, section: str):
             gt=Table(grade_data,colWidths=[35*mm,25*mm])
             gt.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee"))]))
             sheet_story.append(gt)
+        sheet_rows=[item for group in sheet_groups for item in group["items"]]
+        learner_rankings=_cbe_candidate_summaries(sheet_rows)
+        max_candidate_rank=5 if section in ("teacher","stream") else 10
+        learner_rankings=[item for item in learner_rankings if item["rank"]<=max_candidate_rank]
+        if learner_rankings:
+            sheet_story.append(Spacer(1,6))
+            sheet_story.append(Paragraph("Leading Learner Performance Register",styles["CBESection"]))
+            learner_data=[[Paragraph(escape(x),styles["CBECellHead"]) for x in
+                ["Assessment","Year","Rank","Candidate No.","Learner","Class / Stream","Subjects","Mean points"]]]
+            for learner in learner_rankings:
+                learner_data.append([Paragraph(escape(str(value)),styles["CBECell"]) for value in [
+                    learner["assessment_type"],learner["year"],learner["rank"],learner["candidate_no"],
+                    learner["candidate_name"],learner["class_name"]+" / "+learner["stream"],
+                    learner["subjects"],"%.2f"%learner["mean"] if learner["mean"] is not None else "—"
+                ]])
+            learner_table=Table(learner_data,colWidths=[24*mm,15*mm,12*mm,28*mm,48*mm,55*mm,16*mm,22*mm],repeatRows=1)
+            learner_table.setStyle(TableStyle([
+                ("GRID",(0,0),(-1,-1),0.4,colors.HexColor("#9eafa2")),
+                ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee")),
+                ("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+                ("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),
+                ("TOPPADDING",(0,0),(-1,-1),3),("BOTTOMPADDING",(0,0),(-1,-1),3),
+            ]))
+            sheet_story.append(learner_table)
+        gender_summary={}
+        for learner in _cbe_candidate_summaries(sheet_rows):
+            key=(learner["assessment_type"],learner["gender"])
+            gender_summary.setdefault(key,[]).append(learner["mean"])
+        if gender_summary:
+            sheet_story.append(Spacer(1,5))
+            sheet_story.append(Paragraph("Gender Performance Summary",styles["CBESection"]))
+            gender_data=[[Paragraph("Assessment",styles["CBECellHead"]),Paragraph("Gender",styles["CBECellHead"]),
+                          Paragraph("Candidates",styles["CBECellHead"]),Paragraph("Mean points",styles["CBECellHead"])]]
+            for (atype,gender),values in sorted(gender_summary.items()):
+                clean=[value for value in values if value is not None]
+                gender_data.append([Paragraph(escape(atype),styles["CBECell"]),Paragraph(escape(gender),styles["CBECell"]),
+                    Paragraph(str(len(values)),styles["CBECell"]),
+                    Paragraph("%.2f"%(sum(clean)/len(clean)) if clean else "—",styles["CBECell"])])
+            gender_table=Table(gender_data,colWidths=[35*mm,35*mm,30*mm,35*mm],repeatRows=1)
+            gender_table.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.4,colors.HexColor("#9eafa2")),
+                ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee"))]))
+            sheet_story.append(gender_table)
         if section == "school":
             sheet_story.append(Spacer(1,8))
             sheet_story.append(Paragraph("Declaration and Approvals",styles["CBESection"]))
