@@ -1,7 +1,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from html import escape
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -1550,10 +1550,12 @@ def cbe_marksheet_page(request: Request):
                 r.get("teacher_name") or "Unassigned",r.get("class_teacher_name") or "Not assigned"] for r in rows]
     table=_cbe_analysis_html_table(["Candidate No.","Learner","Gender","Class","Stream","Subject","Points","Grade","Subject teacher","Class teacher"],body_rows)
     query=request.url.query
+    entry_params={key:filters[key] for key in ("assessment_type","year","exam_name","class_id","subject_id") if filters.get(key)}
+    edit_link=("<a class='btn alt' href='/app/academics/external-analysis/cbe/entry?%s'>Edit selected MarkSheet</a>"%urlencode(entry_params)) if all(filters.get(key) for key in ("assessment_type","year","exam_name","class_id","subject_id")) else ""
     body="""<section class='hero'><div class='crumb' style='color:#dcefe2'>CBE RESULT SHEETS</div><h1>External Examination MarkSheet</h1>
     <p>View, print and export saved KJSEA and KSSEA learner results in class-and-subject MarkSheet sheets.</p></section>
     <div class='actions'><a class='btn alt' href='/app/academics/external-analysis'>External Examination Home</a>
-    <a class='btn alt' href='/app/academics/external-analysis/cbe/entry'>Enter results</a>
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/entry'>Enter results</a>%s
     <button class='btn' type='button' onclick="document.getElementById('cbeMarksheetFilters').showModal()">Select Filters</button>
     <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/csv?%s'>Download CSV</a>
     <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/pdf?%s'>Download PDF sheets</a>
@@ -1567,7 +1569,7 @@ def cbe_marksheet_page(request: Request):
     <label>Class<select name='class_id'>%s</select></label><label>Stream<select name='stream'>%s</select></label>
     <label>Subject<select name='subject_id'>%s</select></label></div></div>
     <div class='modal-foot'><a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet'>Clear</a><button class='btn' type='submit'>Apply filters</button></div></form></dialog>""" % (
-        query,query,query,total_candidates,len(rows),mean_label,table,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts)
+        edit_link,query,query,query,total_candidates,len(rows),mean_label,table,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts)
     return _cbe_page("External Examination MarkSheet",body)
 
 
