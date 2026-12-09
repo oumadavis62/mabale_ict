@@ -343,12 +343,12 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
         for student in students:
             candidate_no = str(student["assessment_no"] or student["admission_no"] or "")
             entry_rows += """<tr>
-<td><input class="grid-input" name="candidate_no" value="%s" required></td>
+<td><input type="hidden" name="student_id" value="%s"><input class="grid-input" name="candidate_no" value="%s" required></td>
 <td><input class="grid-input" name="candidate_name" value="%s" required></td>
 <td><input class="grid-input" name="stream_name" value="%s"></td>
 <td><input class="grid-input" name="subject_name" value="%s" required></td>
 <td><select class="point-input cbe-point-select" name="points" required><option value="">Select</option></select></td>
-<td class="grade-preview">—</td></tr>""" % (escape(candidate_no), escape(str(student["name"] or "")),
+<td class="grade-preview">—</td></tr>""" % (int(student["id"]), escape(candidate_no), escape(str(student["name"] or "")),
           escape(str(selected_class["stream"] or "")), escape(subject_label))
     selection_note = ("<div class='status'>Loaded %s learner(s) · %s · %s</div>" %
                       (len(students), escape(class_label), escape(subject_label))) if selected_class and selected_subject else \
