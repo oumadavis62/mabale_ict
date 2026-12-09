@@ -1347,8 +1347,9 @@ def cbe_marksheet_page(request: Request):
     points=[float(r["points"]) for r in rows if r.get("points") is not None]
     mean=sum(points)/len(points) if points else 0
     body_rows=[[r.get("candidate_no"),r.get("candidate_name"),r.get("gender") or "—",r.get("class_name"),
-                r.get("stream_name") or "No stream",r.get("subject_name"),r.get("points"),r.get("official_grade"),r.get("teacher_name") or "Unassigned"] for r in rows]
-    table=_cbe_analysis_html_table(["Candidate No.","Learner","Gender","Class","Stream","Subject","Points","Grade","Teacher"],body_rows)
+                r.get("stream_name") or "No stream",r.get("subject_name"),r.get("points"),r.get("official_grade"),
+                r.get("teacher_name") or "Unassigned",r.get("class_teacher_name") or "Not assigned"] for r in rows]
+    table=_cbe_analysis_html_table(["Candidate No.","Learner","Gender","Class","Stream","Subject","Points","Grade","Subject teacher","Class teacher"],body_rows)
     query=request.url.query
     body="""<section class='hero'><div class='crumb' style='color:#dcefe2'>CBE RESULT SHEETS</div><h1>External Examination MarkSheet</h1>
     <p>View, print and export saved KJSEA and KSSEA learner results in class-and-subject MarkSheet sheets.</p></section>
@@ -1383,11 +1384,11 @@ def cbe_marksheet_csv(request: Request):
         _all,rows,_filters=_cbe_filtered_rows(cur,sid,request)
     finally:con.close()
     output=StringIO();writer=csv.writer(output)
-    writer.writerow(["Assessment type","Year","Examination","Candidate No.","Learner","Gender","Class","Stream","Subject","Points","Official grade","Teacher"])
+    writer.writerow(["Assessment type","Year","Examination","Candidate No.","Learner","Gender","Class","Stream","Subject","Points","Official grade","Subject teacher","Class teacher"])
     for r in rows:
         writer.writerow([r.get("assessment_type"),r.get("exam_year"),r.get("exam_name"),r.get("candidate_no"),
             r.get("candidate_name"),r.get("gender"),r.get("class_name"),r.get("stream_name"),r.get("subject_name"),
-            r.get("points"),r.get("official_grade"),r.get("teacher_name")])
+            r.get("points"),r.get("official_grade"),r.get("teacher_name"),r.get("class_teacher_name")])
     from fastapi.responses import Response
     return Response(content="\ufeff"+output.getvalue(),media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition":'attachment; filename="Mabale_ICT_External_MarkSheet.csv"'})
@@ -1435,14 +1436,15 @@ def cbe_marksheet_pdf(request: Request):
         story.append(Paragraph(details,styles["CBE_Mark_Sub"]))
         story.append(Spacer(1,7))
         teacher_label=str(items[0].get("teacher_name") or "Unassigned")
-        details += "<br/>Subject teacher: %s" % escape(teacher_label)
+        class_teacher_label=str(items[0].get("class_teacher_name") or "Not assigned")
+        details += "<br/>Subject teacher: %s   ◇   Class teacher: %s" % (escape(teacher_label),escape(class_teacher_label))
         story[-2]=Paragraph(details,styles["CBE_Mark_Sub"])
-        headers=["No.","Candidate No.","Learner","Gender","Points","Grade","Subject teacher"]
+        headers=["No.","Candidate No.","Learner","Gender","Points","Grade","Subject teacher","Class teacher"]
         data=[[Paragraph(escape(x),styles["CBE_Mark_Cell_Head"]) for x in headers]]
         for pos,r in enumerate(sorted(items,key=lambda x:str(x.get("candidate_name") or "").casefold()),1):
-            vals=[pos,r.get("candidate_no"),r.get("candidate_name"),r.get("gender") or "—",r.get("points"),r.get("official_grade"),r.get("teacher_name") or "Unassigned"]
+            vals=[pos,r.get("candidate_no"),r.get("candidate_name"),r.get("gender") or "—",r.get("points"),r.get("official_grade"),r.get("teacher_name") or "Unassigned",r.get("class_teacher_name") or "Not assigned"]
             data.append([Paragraph(escape(str(v if v is not None else "—")),styles["CBE_Mark_Cell"]) for v in vals])
-        widths=[12*mm,30*mm,70*mm,18*mm,20*mm,20*mm,55*mm]
+        widths=[10*mm,28*mm,65*mm,16*mm,18*mm,18*mm,48*mm,48*mm]
         table=Table(data,colWidths=widths,repeatRows=1,hAlign="LEFT")
         table.setStyle(TableStyle([
             ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee")),
