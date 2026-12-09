@@ -669,7 +669,8 @@ def _cbe_analysis_groups(rows, section):
         results.sort(key=lambda x:(x["assessment_type"],-(x["mean"] if x["mean"] is not None else -1),x.get("teacher",""),x.get("class_name",""),x.get("subject","")))
     rank_by_subject = {}
     for result in results:
-        subject_key = (result["assessment_type"], result.get("subject",""))
+        subject_key = ((result["assessment_type"],) if section == "school"
+                       else (result["assessment_type"], result.get("subject","")))
         rank_by_subject.setdefault(subject_key, []).append(result)
     for groups in rank_by_subject.values():
         ranked = sorted(groups, key=lambda x: x["mean"] if x["mean"] is not None else -1, reverse=True)
@@ -782,6 +783,25 @@ def _cbe_analysis_page(request, section):
         grade = str(r.get("official_grade") or "—")
         grade_totals[grade] = grade_totals.get(grade,0)+1
     grade_summary = " · ".join("%s: %s" % (escape(k),v) for k,v in sorted(grade_totals.items())) or "No grade entries"
+    grade_columns = []
+    for assessment in types:
+        for grade in grades_by_type.get(assessment, []):
+            if grade not in grade_columns:
+                grade_columns.append(grade)
+    distribution_headers = (["Assessment","Subject"] if section == "school" else
+        ["Assessment","Teacher","Subject","Class","Stream"] if section == "teacher" else
+        ["Assessment","Class","Stream","Subject"] if section == "stream" else
+        ["Assessment","Year","Examination","Subject"])
+    distribution_headers += grade_columns + ["Total entries"]
+    distribution_rows = []
+    for g in groups:
+        if section == "school": identity=[g["assessment_type"],g["subject"]]
+        elif section == "teacher": identity=[g["assessment_type"],g["teacher"],g["subject"],g["class_name"],g["stream"]]
+        elif section == "stream": identity=[g["assessment_type"],g["class_name"],g["stream"],g["subject"]]
+        else: identity=[g["assessment_type"],g["year"],g["exam_name"],g["subject"]]
+        distribution_rows.append(identity+[g["grade_counts"].get(grade,0) for grade in grade_columns]+[g["entries"]])
+    distribution_table = _cbe_analysis_html_table(distribution_headers,distribution_rows,
+        "No grade distribution is available for the selected filters.")
     chart_items = sorted(groups,key=lambda x:x["mean"] if x["mean"] is not None else -1,reverse=True)[:12]
     chart_max = max([g["mean"] or 0 for g in chart_items] or [1])
     bars = "".join("<div class='bar-row'><span>%s</span><div><i style='width:%.1f%%'></i></div><b>%.2f pts</b></div>" % (
@@ -795,13 +815,10 @@ def _cbe_analysis_page(request, section):
     <div class='tile'><h3>%s</h3><p>Subject / analysis groups</p></div><div class='tile'><h3>%s</h3><p>Grade distribution</p></div></section>
     <section class='panel'><h2>Performance overview</h2><div class='bars'>%s</div></section>
     <section class='panel'><h2>%s register</h2>%s</section>
-    <section class='panel'><h2>Configured grade distribution</h2>%s</section>
+    <section class='panel'><h2>Grade Distribution Analysis per Subject and Assigned Group</h2>%s</section>
     <style>.bars{display:grid;gap:9px}.bar-row{display:grid;grid-template-columns:minmax(100px,190px) 1fr 80px;gap:10px;align-items:center;font-size:11px}.bar-row>div{height:12px;border-radius:20px;background:#edf3ee;overflow:hidden}.bar-row i{display:block;height:100%%;background:linear-gradient(90deg,#267647,#86b992);border-radius:20px}.bar-row b{text-align:right;color:#245c39}.tile h3{font-size:21px}.btn.dark{background:#176b3a}@media(max-width:700px){.bar-row{grid-template-columns:90px 1fr 65px}}</style>
     """ % (title,nav,filter_dialog,total_candidates,mean_value,len(groups),grade_summary,bars,title,
-           _cbe_analysis_html_table(headers,display_rows),
-           _cbe_analysis_html_table(["Grade","Entries","Share"],[
-               [grade,count,"%.1f%%" % (count*100/max(1,len(rows)))] for grade,count in
-               sorted(grade_totals.items(),key=lambda x:(-x[1],x[0]))]))
+           _cbe_analysis_html_table(headers,display_rows),distribution_table)
     return _cbe_page(title,body)
 
 
