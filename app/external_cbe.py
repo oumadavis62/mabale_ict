@@ -993,6 +993,27 @@ def cbe_analysis_pdf(request: Request, section: str):
             gt=Table(grade_data,colWidths=[35*mm,25*mm])
             gt.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee"))]))
             story.append(gt)
+        if section == "school":
+            story.append(Spacer(1,8))
+            story.append(Paragraph("Declaration and Approvals",styles["CBESection"]))
+            story.append(Paragraph(
+                "This external examination analysis has been compiled from the learner results saved in the Mabale_ICT External Examination workspace. "
+                "The points and achievement grades shown are retained as recorded for the selected assessment scope.",
+                styles["CBECell"]
+            ))
+            approval_data=[
+                [Paragraph("<b>Prepared by</b><br/><br/>Name: __________________________<br/>Signature: ______________________<br/>Date: __________________________",styles["CBECell"]),
+                 Paragraph("<b>Verified by</b><br/><br/>Name: __________________________<br/>Signature: ______________________<br/>Date: __________________________",styles["CBECell"]),
+                 Paragraph("<b>Approved by</b><br/><br/>Name: __________________________<br/>Signature: ______________________<br/>Date: __________________________",styles["CBECell"])]
+            ]
+            approval_table=Table(approval_data,colWidths=[doc.width/3]*3,rowHeights=[32*mm])
+            approval_table.setStyle(TableStyle([
+                ("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),
+                ("VALIGN",(0,0),(-1,-1),"TOP"),
+                ("LEFTPADDING",(0,0),(-1,-1),7),("RIGHTPADDING",(0,0),(-1,-1),7),
+                ("TOPPADDING",(0,0),(-1,-1),7),("BOTTOMPADDING",(0,0),(-1,-1),7),
+            ]))
+            story.append(approval_table)
     if packets:
         for index,packet in enumerate(packets):
             if index: story.append(PageBreak())
