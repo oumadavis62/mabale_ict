@@ -14,7 +14,44 @@ def _cbe_helpers():
     return _db, _school_session, _msa_require_school_admin, _audit
 
 
+def _cbe_existing_columns(cur, table_name):
+    if not str(table_name or "").replace("_","").isalnum():
+        return set()
+    columns=set()
+    savepoint="cbe_cols_"+str(table_name)
+    try:
+        cur.execute("SAVEPOINT "+savepoint)
+        rows=cur.execute("PRAGMA table_info(%s)"%table_name).fetchall()
+        cur.execute("RELEASE SAVEPOINT "+savepoint)
+        columns={str(row["name"]) for row in rows}
+    except Exception:
+        try:
+            cur.execute("ROLLBACK TO SAVEPOINT "+savepoint)
+            cur.execute("RELEASE SAVEPOINT "+savepoint)
+        except Exception:
+            pass
+    if not columns:
+        try:
+            cur.execute("SAVEPOINT "+savepoint+"_info")
+            rows=cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name=?",(table_name,)).fetchall()
+            cur.execute("RELEASE SAVEPOINT "+savepoint+"_info")
+            columns={str(row["column_name"]) for row in rows}
+        except Exception:
+            try:
+                cur.execute("ROLLBACK TO SAVEPOINT "+savepoint+"_info")
+                cur.execute("RELEASE SAVEPOINT "+savepoint+"_info")
+            except Exception:
+                pass
+    return columns
+
+
 def _cbe_schema(cur):
+    required_config={"school_id","assessment_type","points","grade","sort_order","active","updated_at"}
+    required_results={"school_id","assessment_type","exam_year","exam_name","candidate_no","candidate_name",
+        "student_id","gender","class_id","class_name","stream_name","subject_id","subject_name",
+        "teacher_id","teacher_name","class_teacher_name","points","official_grade","recorded_at"}
+    if required_config.issubset(_cbe_existing_columns(cur,"cbe_grade_points_config")) and required_results.issubset(_cbe_existing_columns(cur,"cbe_external_results")):
+        return
     cur.execute("""
         CREATE TABLE IF NOT EXISTS cbe_grade_points_config (
             school_id INTEGER NOT NULL,
@@ -52,31 +89,7 @@ def _cbe_schema(cur):
         )
     """)
     # Safe additive migration for databases that already created the first CBE schema.
-    existing_columns = set()
-    try:
-        cur.execute("SAVEPOINT cbe_schema_columns_pragma")
-        pragma_rows = cur.execute("PRAGMA table_info(cbe_external_results)").fetchall()
-        cur.execute("RELEASE SAVEPOINT cbe_schema_columns_pragma")
-        existing_columns = {str(row["name"]) for row in pragma_rows}
-    except Exception:
-        try:
-            cur.execute("ROLLBACK TO SAVEPOINT cbe_schema_columns_pragma")
-            cur.execute("RELEASE SAVEPOINT cbe_schema_columns_pragma")
-        except Exception:
-            pass
-    if not existing_columns:
-        try:
-            cur.execute("SAVEPOINT cbe_schema_columns_info")
-            info_rows = cur.execute("""SELECT column_name FROM information_schema.columns
-                WHERE table_name='cbe_external_results'""").fetchall()
-            cur.execute("RELEASE SAVEPOINT cbe_schema_columns_info")
-            existing_columns = {str(row["column_name"]) for row in info_rows}
-        except Exception:
-            try:
-                cur.execute("ROLLBACK TO SAVEPOINT cbe_schema_columns_info")
-                cur.execute("RELEASE SAVEPOINT cbe_schema_columns_info")
-            except Exception:
-                pass
+    existing_columns = _cbe_existing_columns(cur,"cbe_external_results")
     for column_name, definition in (
         ("student_id", "INTEGER"),
         ("class_id", "INTEGER"),
@@ -88,31 +101,6 @@ def _cbe_schema(cur):
         if column_name not in existing_columns:
             cur.execute("ALTER TABLE cbe_external_results ADD COLUMN %s %s" % (column_name, definition))
             existing_columns.add(column_name)
-
-
-def _cbe_cohort_student_ids(cur, school_id, class_id, class_name, stream_name, exam_year):
-    """Resolve the correct class cohort for an external assessment year."""
-    year_value=int(str(exam_year or "0"))
-    latest_year=0
-    try:
-        latest=cur.execute("SELECT MAX(CAST(year AS INTEGER)) AS latest_year FROM exams WHERE school_id=?",(school_id,)).fetchone()
-        latest_year=int(latest["latest_year"] or 0) if latest and latest["latest_year"] else 0
-    except Exception:
-        latest_year=0
-    if not latest_year or year_value>=latest_year:
-        current=cur.execute("""SELECT id FROM students
-            WHERE school_id=? AND class_id=? AND lower(coalesce(status,'active'))='active'
-              AND NOT EXISTS (SELECT 1 FROM student_graduations sg
-                              WHERE sg.school_id=students.school_id AND sg.student_id=students.id)""",
-            (school_id,class_id)).fetchall()
-        return {int(row["id"]) for row in current}
-    from app.new_ui import _msa_historical_roster
-    group_key=(str(class_name or "Unassigned"),str(stream_name or "No stream"))
-    roster=_msa_historical_roster(cur,school_id,[{
-        "class_id":class_id,"student_id":0,"exam_year":str(year_value),
-        "class_name":group_key[0],"stream":group_key[1]
-    }])
-    return set(roster.get("by_exam_group",{}).get((year_value,group_key),set()))
 
 
 def _cbe_guard(request):
