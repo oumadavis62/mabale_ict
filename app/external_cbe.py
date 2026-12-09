@@ -95,6 +95,14 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
     sid, denied = _cbe_guard(request)
     if denied:
         return denied
+    # Preserve all legacy external-exam filters, entry/import views and save notices.
+    if request.query_params.get("exam_type") or request.query_params.get("view") or request.query_params.get("notice"):
+        from app.new_ui import external_exam_analysis_page
+        return external_exam_analysis_page(
+            request, request.query_params.get("exam_type", ""),
+            request.query_params.get("year", ""), request.query_params.get("exam_name", ""),
+            request.query_params.get("view", "")
+        )
     _db, _, _, _ = _cbe_helpers()
     con = _db()
     try:
@@ -126,6 +134,7 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
     body = """
 <section class="hero"><div class="crumb" style="color:#dcefe2">EXTERNAL ASSESSMENT WORKSPACE</div><h1>External Examination</h1>
 <p>Manage CBE achievement results separately from internal marks and legacy external examination records.</p></section>
+%s
 <div class="actions"><button class="btn" onclick="document.getElementById('filterModal').showModal()">Filter assessments</button>
 <a class="btn alt" href="/app/academics/external-analysis/cbe/config">Grade &amp; points configuration</a>
 <a class="btn dark" href="/app/academics/external-analysis/legacy">Legacy external results (KCSE / KCBE)</a></div>
@@ -139,7 +148,8 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
 <div class="modal-body"><div class="filters"><label>Assessment type<select name="assessment_type"><option value="">All CBE types</option>%s</select></label>
 <label>Year<select name="year">%s</select></label><label>Assessment name<select name="exam_name">%s</select></label></div></div>
 <div class="modal-foot"><a class="btn alt" href="/app/academics/external-analysis">Clear</a><button class="btn" type="submit">Apply filters</button></div></form></dialog>
-""" % (scheme_map.get("KJSEA", 0), scheme_map.get("KSSEA", 0), candidates, subjects,
+""" % (("<div class='status'>Saved %s CBE result row(s) successfully.</div>" % escape(request.query_params.get("saved", "")) if request.query_params.get("saved", "").isdigit() else ""),
+       scheme_map.get("KJSEA", 0), scheme_map.get("KSSEA", 0), candidates, subjects,
        "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" %
        (escape(str(r.get("assessment_type") or "—")), escape(str(r.get("exam_year") or "—")),
         escape(str(r.get("candidate_no") or "—")), escape(str(r.get("candidate_name") or "—")),
