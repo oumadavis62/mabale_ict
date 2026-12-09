@@ -78,7 +78,7 @@ table{width:100%;border-collapse:collapse;min-width:760px}th,td{padding:10px;bor
 .filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 label{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:800;color:#496151}
 input,select{width:100%;min-height:40px;border:1px solid #d5e1d8;border-radius:8px;padding:9px 10px;background:#fff;color:#20382b;font:inherit}
-dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100% - 24px));box-shadow:0 20px 70px #102b1c55}
+dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100%% - 24px));box-shadow:0 20px 70px #102b1c55}
 dialog::backdrop{background:#14291d88}.modal-head{padding:17px 19px;border-bottom:1px solid #e3ebe5;display:flex;justify-content:space-between;align-items:center}
 .modal-body{padding:18px}.modal-foot{padding:14px 18px;border-top:1px solid #e3ebe5;display:flex;justify-content:flex-end;gap:8px}
 .modal-head h3{margin:0;color:#1d442d}.close{border:0;background:#f0f5f1;border-radius:8px;padding:7px 10px;cursor:pointer}
