@@ -926,8 +926,10 @@ def _cbe_analysis_page(request, section):
             "%.2f" % g["highest"] if g["highest"] is not None else "—",
             "%.2f" % g["lowest"] if g["lowest"] is not None else "—",g["rank"]] for g in groups]
     elif section == "stream":
-        headers = ["Assessment","Class","Stream","Subject","Learners","Mean points","Class mean","Vs class mean","Highest","Lowest","Subject rank"]
-        display_rows = [[g["assessment_type"],g["class_name"],g["stream"],g["subject"],g["learners"],
+        headers = ["Assessment","Class","Stream","Class teacher by cohort","Subject","Learners","Mean points","Class mean","Vs class mean","Highest","Lowest","Subject rank"]
+        display_rows = [[g["assessment_type"],g["class_name"],g["stream"],
+            " | ".join("%s: %s"%(year,name) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),
+            g["subject"],g["learners"],
             "%.2f" % g["mean"] if g["mean"] is not None else "—",
             "%.2f" % g["benchmark"] if g.get("benchmark") is not None else "—",
             "%+.2f" % g["gap"] if g.get("gap") is not None else "—",
@@ -1028,12 +1030,12 @@ def cbe_analysis_csv(request: Request, section: str):
     writer=csv.writer(output)
     if section=="school": writer.writerow(["Assessment","Subject","Learners assessed","Entries","Mean points","Highest","Lowest","Rank"])
     elif section=="teacher": writer.writerow(["Assessment","Teacher","Subject","Class","Stream","Learners","Mean points","School mean","Vs school mean","Highest","Lowest","Subject rank"])
-    elif section=="stream": writer.writerow(["Assessment","Class","Stream","Subject","Learners","Mean points","Class mean","Vs class mean","Highest","Lowest","Subject rank"])
+    elif section=="stream": writer.writerow(["Assessment","Class","Stream","Class teacher by cohort","Subject","Learners","Mean points","Class mean","Vs class mean","Highest","Lowest","Subject rank"])
     else: writer.writerow(["Assessment type","Year","Examination","Subject","Learners","Entries","Mean points","Previous mean","Change","Highest","Lowest","Subject rank"])
     for g in groups:
         if section=="school": row=[g["assessment_type"],g["subject"],g["learners"],g["entries"],g["mean"],g["highest"],g["lowest"],g["rank"]]
         elif section=="teacher": row=[g["assessment_type"],g["teacher"],g["subject"],g["class_name"],g["stream"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"]]
-        elif section=="stream": row=[g["assessment_type"],g["class_name"],g["stream"],g["subject"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"]]
+        elif section=="stream": row=[g["assessment_type"],g["class_name"],g["stream"]," | ".join("%s: %s"%(year,name) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),g["subject"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"]]
         else: row=[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],g["mean"],g.get("previous_mean"),g.get("gap"),g["highest"],g["lowest"],g["rank"]]
         writer.writerow(row)
     from fastapi.responses import Response
@@ -1149,8 +1151,11 @@ def cbe_analysis_pdf(request: Request, section: str):
             sheet_story.append(Paragraph("Class / Stream: "+escape(sheet_groups[0]["class_name"]+" / "+sheet_groups[0]["stream"]),styles["CBESection"]))
             class_id=int(sheet_groups[0]["class_id"] or 0)
             class_teacher_details=[]
+            saved_class_teacher_map=sheet_groups[0].get("class_teacher_by_year",{})
             for selected_year in selected_years:
-                class_teacher=historical_class_teachers.get((class_id,selected_year))
+                class_teacher=saved_class_teacher_map.get(str(selected_year))
+                if not class_teacher:
+                    class_teacher=historical_class_teachers.get((class_id,selected_year))
                 if not class_teacher and selected_year==latest_selected_year:
                     class_teacher=current_class_teachers.get(class_id,"Not assigned")
                 class_teacher_details.append("%s: %s"%(selected_year,class_teacher or "Not assigned"))
