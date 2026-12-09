@@ -393,7 +393,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
                             (sid, assessment_type)).fetchall()
         classes = cur.execute("SELECT id,name,stream FROM classes WHERE school_id=? ORDER BY name,stream", (sid,)).fetchall()
         subjects = cur.execute("SELECT id,name FROM subjects WHERE school_id=? ORDER BY name", (sid,)).fetchall()
-        teachers = cur.execute("SELECT id,name FROM teachers WHERE school_id=? ORDER BY name", (sid,)).fetchall()
+        teachers = cur.execute("SELECT id,name FROM teachers WHERE school_id=? AND lower(coalesce(role,'')) LIKE '%teacher%' ORDER BY name", (sid,)).fetchall()
         selected_class = None
         selected_subject = None
         students = []
@@ -561,6 +561,7 @@ async def cbe_results_save(request: Request):
     assessment_type = str(form.get("assessment_type") or "").strip().upper()
     exam_year = str(form.get("exam_year") or "").strip()
     exam_name = str(form.get("exam_name") or "").strip()
+    class_teacher_id_text = str(form.get("class_teacher_id") or "").strip()
     try:
         class_id = int(str(form.get("class_id") or ""))
         subject_id = int(str(form.get("subject_id") or ""))
@@ -642,23 +643,21 @@ async def cbe_results_save(request: Request):
                 except Exception:
                     pass
                 print("MABALE_ICT CBE CURRENT TEACHER LOOKUP WARNING:", repr(allocation_exc), flush=True)
-        class_teacher_name = "Not assigned"
-        try:
-            cur.execute("SAVEPOINT cbe_class_teacher_history_lookup")
-            class_history=cur.execute("""SELECT teacher_name FROM class_teacher_assignment_history
-                WHERE school_id=? AND class_id=? AND cycle_year=?
-                LIMIT 1""",(sid,class_id,int(exam_year))).fetchone()
-            cur.execute("RELEASE SAVEPOINT cbe_class_teacher_history_lookup")
-            if class_history and class_history["teacher_name"]:
-                class_teacher_name=str(class_history["teacher_name"])
-        except Exception as class_history_exc:
-            try:
-                cur.execute("ROLLBACK TO SAVEPOINT cbe_class_teacher_history_lookup")
-                cur.execute("RELEASE SAVEPOINT cbe_class_teacher_history_lookup")
-            except Exception:
-                pass
-            print("MABALE_ICT CBE CLASS TEACHER HISTORY SNAPSHOT WARNING:",repr(class_history_exc),flush=True)
-        if class_teacher_name == "Not assigned":
+        class_teacher_id = None
+        class_teacher_name = "Not recorded"
+        if class_teacher_id_text:
+            if not class_teacher_id_text.isdigit():
+                con.rollback()
+                return HTMLResponse("Select a valid class teacher.",400)
+            selected_teacher=cur.execute("""SELECT id,name FROM teachers
+                WHERE id=? AND school_id=? AND lower(coalesce(role,'')) LIKE '%teacher%'""",
+                (int(class_teacher_id_text),sid)).fetchone()
+            if not selected_teacher:
+                con.rollback()
+                return HTMLResponse("The selected class teacher is not a valid teacher in this school.",400)
+            class_teacher_id=int(selected_teacher["id"])
+            class_teacher_name=str(selected_teacher["name"] or "Not recorded")
+        else:
             latest_exam_year=0
             try:
                 latest_exam=cur.execute("SELECT MAX(CAST(year AS INTEGER)) AS latest_year FROM exams WHERE school_id=?",(sid,)).fetchone()
@@ -667,21 +666,17 @@ async def cbe_results_save(request: Request):
                 latest_exam_year=0
             if not latest_exam_year or int(exam_year)>=latest_exam_year:
                 try:
-                    cur.execute("SAVEPOINT cbe_current_class_teacher_lookup")
-                    current_class_teacher=cur.execute("""SELECT t.name AS teacher_name
+                    from app.new_ui import _ensure_class_teacher_assignments_table
+                    _ensure_class_teacher_assignments_table(cur)
+                    current_class_teacher=cur.execute("""SELECT a.teacher_id,t.name AS teacher_name
                         FROM class_teacher_assignments a LEFT JOIN teachers t
                           ON t.id=a.teacher_id AND t.school_id=a.school_id
                         WHERE a.school_id=? AND a.class_id=? ORDER BY a.id DESC LIMIT 1""",
                         (sid,class_id)).fetchone()
-                    cur.execute("RELEASE SAVEPOINT cbe_current_class_teacher_lookup")
-                    if current_class_teacher and current_class_teacher["teacher_name"]:
-                        class_teacher_name=str(current_class_teacher["teacher_name"])
+                    if current_class_teacher and current_class_teacher["teacher_id"]:
+                        class_teacher_id=int(current_class_teacher["teacher_id"])
+                        class_teacher_name=str(current_class_teacher["teacher_name"] or "Not recorded")
                 except Exception as current_class_teacher_exc:
-                    try:
-                        cur.execute("ROLLBACK TO SAVEPOINT cbe_current_class_teacher_lookup")
-                        cur.execute("RELEASE SAVEPOINT cbe_current_class_teacher_lookup")
-                    except Exception:
-                        pass
                     print("MABALE_ICT CBE CURRENT CLASS TEACHER SNAPSHOT WARNING:",repr(current_class_teacher_exc),flush=True)
         now = datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%Y-%m-%d %H:%M:%S")
         saved = 0
@@ -730,16 +725,16 @@ async def cbe_results_save(request: Request):
                 (school_id,assessment_type,exam_year,exam_name,candidate_no,candidate_name,
                  student_id,gender,class_id,class_name,stream_name,subject_id,subject_name,
                  teacher_id,teacher_name,class_teacher_id,class_teacher_name,points,official_grade,recorded_at)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(school_id,assessment_type,exam_year,exam_name,candidate_no,subject_name)
                 DO UPDATE SET candidate_name=excluded.candidate_name,student_id=excluded.student_id,
                     gender=excluded.gender,class_id=excluded.class_id,class_name=excluded.class_name,
                     stream_name=excluded.stream_name,subject_id=excluded.subject_id,
                     teacher_id=excluded.teacher_id,teacher_name=excluded.teacher_name,
-                    class_teacher_name=excluded.class_teacher_name,points=excluded.points,
+                    class_teacher_id=excluded.class_teacher_id,class_teacher_name=excluded.class_teacher_name,points=excluded.points,
                     official_grade=excluded.official_grade,recorded_at=excluded.recorded_at""",
                 (sid,assessment_type,exam_year,exam_name,candidate_no,candidate_name,student_id,gender,
-                 class_id,class_name,stream,subject_id,subject_name,teacher_id,teacher_name,class_teacher_name,points,grade,now))
+                 class_id,class_name,stream,subject_id,subject_name,teacher_id,teacher_name,class_teacher_id,class_teacher_name,points,grade,now))
             saved += 1
         if not saved:
             con.rollback()
