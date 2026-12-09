@@ -416,11 +416,12 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
                     tuple([sid]+roster_ids)).fetchall()
         saved_by_candidate = {}
         if selected_class and selected_subject and str(year).isdigit() and exam_name.strip():
-            saved_rows = cur.execute("""SELECT candidate_no,candidate_name,points,official_grade
+            saved_rows = cur.execute("""SELECT student_id,candidate_no,candidate_name,points,official_grade
                 FROM cbe_external_results WHERE school_id=? AND assessment_type=?
                   AND exam_year=? AND exam_name=? AND class_id=? AND subject_id=?""",
                 (sid,assessment_type,str(year),str(exam_name).strip(),cid,subid)).fetchall()
             saved_by_candidate = {str(r["candidate_no"]):dict(r) for r in saved_rows}
+            saved_by_student = {int(r["student_id"]):dict(r) for r in saved_rows if r["student_id"] is not None}
     finally:
         con.close()
     import json
@@ -438,7 +439,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
     if students and selected_class and selected_subject:
         for student in students:
             candidate_no = str(student["assessment_no"] or student["admission_no"] or "")
-            saved = saved_by_candidate.get(candidate_no, {})
+            saved = saved_by_student.get(int(student["id"])) or saved_by_candidate.get(candidate_no, {})
             saved_points = str(saved.get("points") if saved.get("points") is not None else "")
             saved_grade = str(saved.get("official_grade") or "")
             entry_rows += """<tr>
