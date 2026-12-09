@@ -35,16 +35,37 @@ def _cbe_schema(cur):
             exam_name TEXT NOT NULL,
             candidate_no TEXT NOT NULL,
             candidate_name TEXT NOT NULL,
+            student_id INTEGER,
             gender TEXT NOT NULL DEFAULT '',
+            class_id INTEGER,
             class_name TEXT NOT NULL DEFAULT '',
             stream_name TEXT NOT NULL DEFAULT '',
+            subject_id INTEGER,
             subject_name TEXT NOT NULL,
+            teacher_id INTEGER,
+            teacher_name TEXT NOT NULL DEFAULT '',
             points REAL NOT NULL,
             official_grade TEXT NOT NULL,
             recorded_at TEXT NOT NULL DEFAULT '',
             PRIMARY KEY (school_id, assessment_type, exam_year, exam_name, candidate_no, subject_name)
         )
     """)
+    # Safe additive migration for databases that already created the first CBE schema.
+    try:
+        existing_columns = {
+            str(row["name"]) for row in cur.execute("PRAGMA table_info(cbe_external_results)").fetchall()
+        }
+    except Exception:
+        existing_columns = set()
+    for column_name, definition in (
+        ("student_id", "INTEGER"),
+        ("class_id", "INTEGER"),
+        ("subject_id", "INTEGER"),
+        ("teacher_id", "INTEGER"),
+        ("teacher_name", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if column_name not in existing_columns:
+            cur.execute("ALTER TABLE cbe_external_results ADD COLUMN %s %s" % (column_name, definition))
 
 
 def _cbe_guard(request):
