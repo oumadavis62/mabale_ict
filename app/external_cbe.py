@@ -1573,11 +1573,14 @@ def cbe_marksheet_page(request: Request):
     exam_opts=opts([(x,x) for x in sorted({r["exam_name"] for r in all_rows})],filters["exam_name"],"All examinations")
     class_values={}
     subject_values={}
+    teacher_values={}
     for r in all_rows:
         if r.get("class_id") is not None: class_values[str(r["class_id"])]=str(r.get("class_name") or "")
         if r.get("subject_id") is not None: subject_values[str(r["subject_id"])]=str(r.get("subject_name") or "")
+        if r.get("teacher_id") is not None: teacher_values[str(r["teacher_id"])]=str(r.get("teacher_name") or "")
     class_opts=opts(sorted(class_values.items(),key=lambda x:x[1]),filters["class_id"],"All classes")
     subject_opts=opts(sorted(subject_values.items(),key=lambda x:x[1]),filters["subject_id"],"All subjects")
+    teacher_opts=opts(sorted(teacher_values.items(),key=lambda x:x[1]),filters["teacher_id"],"All subject teachers")
     stream_opts=opts([(v,v) for v in sorted({str(r.get("stream_name") or "No stream") for r in all_rows})],filters["stream"],"All streams")
     total_candidates=len({(r["assessment_type"],r["exam_year"],r["exam_name"],r["candidate_no"]) for r in rows})
     selected_types={str(r.get("assessment_type") or "") for r in rows}
@@ -1611,9 +1614,9 @@ def cbe_marksheet_page(request: Request):
     <div class='modal-body'><div class='filters'><label>Assessment type<select name='assessment_type'>%s</select></label>
     <label>Year<select name='year'>%s</select></label><label>Examination<select name='exam_name'>%s</select></label>
     <label>Class<select name='class_id'>%s</select></label><label>Stream<select name='stream'>%s</select></label>
-    <label>Subject<select name='subject_id'>%s</select></label></div></div>
+    <label>Subject<select name='subject_id'>%s</select></label><label>Subject teacher<select name='teacher_id'>%s</select></label></div></div>
     <div class='modal-foot'><a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet'>Clear</a><button class='btn' type='submit'>Apply filters</button></div></form></dialog>""" % (
-        edit_link,query,query,query,total_candidates,len(rows),mean_label,table,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts)
+        edit_link,query,query,query,total_candidates,len(rows),mean_label,table,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts,teacher_opts)
     return _cbe_page("External Examination MarkSheet",body)
 
 
