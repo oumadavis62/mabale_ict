@@ -627,7 +627,7 @@ def _cbe_analysis_groups(rows, section):
         if section == "school":
             key = (atype, subject)
         elif section == "teacher":
-            key = (atype, teacher_id, teacher, class_name, stream, subject)
+            key = (atype, teacher_id, teacher, str(row.get("class_id") or ""), class_name, stream, subject)
         elif section == "stream":
             key = (atype, str(row.get("class_id") or ""), class_name, stream, subject)
         else:
@@ -657,12 +657,55 @@ def _cbe_analysis_groups(rows, section):
         if section == "school":
             result.update({"subject": key[1]})
         elif section == "teacher":
-            result.update({"teacher_id": key[1], "teacher": key[2], "class_name": key[3], "stream": key[4], "subject": key[5]})
+            result.update({"teacher_id": key[1], "teacher": key[2], "class_id": key[3], "class_name": key[4], "stream": key[5], "subject": key[6]})
         elif section == "stream":
             result.update({"class_id": key[1], "class_name": key[2], "stream": key[3], "subject": key[4]})
         else:
             result.update({"year": key[1], "exam_name": key[2], "subject": key[3]})
         results.append(result)
+    # Build benchmarks from one learner-subject result per candidate and assessment.
+    exam_candidate_values = {}
+    for row in rows:
+        candidate = str(row.get("candidate_no") or row.get("candidate_name") or "")
+        try:
+            points = float(row.get("points"))
+        except (TypeError, ValueError):
+            continue
+        key = (str(row.get("assessment_type") or ""), str(row.get("exam_year") or ""),
+               str(row.get("exam_name") or ""), str(row.get("subject_name") or ""),
+               str(row.get("class_id") or ""), candidate)
+        exam_candidate_values.setdefault(key, []).append(points)
+    school_subject_values = {}
+    class_subject_values = {}
+    exam_subject_values = {}
+    for (atype, year, exam_name, subject, class_id, candidate), values in exam_candidate_values.items():
+        candidate_mean = sum(values)/len(values) if values else None
+        if candidate_mean is None:
+            continue
+        school_subject_values.setdefault((atype,subject),[]).append(candidate_mean)
+        class_subject_values.setdefault((atype,class_id,subject),[]).append(candidate_mean)
+        exam_subject_values.setdefault((atype,year,exam_name,subject),[]).append(candidate_mean)
+    school_benchmarks = {key:sum(values)/len(values) for key,values in school_subject_values.items() if values}
+    class_benchmarks = {key:sum(values)/len(values) for key,values in class_subject_values.items() if values}
+    comparative_groups = {}
+    for result in results:
+        if section == "teacher":
+            benchmark = school_benchmarks.get((result["assessment_type"],result["subject"]))
+            result["benchmark"] = benchmark
+            result["gap"] = (result["mean"]-benchmark) if result["mean"] is not None and benchmark is not None else None
+        elif section == "stream":
+            benchmark = class_benchmarks.get((result["assessment_type"],str(result["class_id"]),result["subject"]))
+            result["benchmark"] = benchmark
+            result["gap"] = (result["mean"]-benchmark) if result["mean"] is not None and benchmark is not None else None
+        elif section == "comparative":
+            comparative_groups.setdefault((result["assessment_type"],result["subject"]),[]).append(result)
+    for comparison_rows in comparative_groups.values():
+        comparison_rows.sort(key=lambda x:(x["year"],x["exam_name"]))
+        previous = None
+        for result in comparison_rows:
+            result["previous_mean"] = previous
+            result["gap"] = (result["mean"]-previous) if result["mean"] is not None and previous is not None else None
+            previous = result["mean"]
     if section == "comparative":
         results.sort(key=lambda x:(x["assessment_type"],x["year"],x["exam_name"],x["subject"]))
     else:
