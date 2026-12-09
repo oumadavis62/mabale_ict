@@ -111,6 +111,7 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
     finally:
         con.close()
     all_rows = [dict(r) for r in rows]
+    assessment_type = assessment_type if assessment_type in ("KJSEA", "KSSEA") else ""
     assessment_types = ("KJSEA", "KSSEA")
     years = sorted({str(r.get("exam_year") or "") for r in all_rows}, reverse=True)
     names = sorted({str(r.get("exam_name") or "") for r in all_rows if not assessment_type or r.get("assessment_type") == assessment_type})
@@ -266,9 +267,9 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA"):
                             (sid, assessment_type)).fetchall()
     finally:
         con.close()
-    mapping = {str(r["points"]): str(r["grade"]) for r in rules}
-    options = "".join("<option value='%s' data-grade='%s'>%s points</option>" %
-                      (escape(str(r["points"])), escape(str(r["grade"])), escape(str(r["points"]))) for r in rules)
+    import json
+    option_data = json.dumps([{"points": str(r["points"]), "grade": str(r["grade"])} for r in rules]).replace("<", "\\u003c")
+    setup_note = "" if rules else "<div class='status'>No grade-and-points mappings are configured for %s yet. Configure the official scheme before entering results.</div>" % assessment_type
     body = """
 <section class="hero"><div class="crumb" style="color:#dcefe2">POINTS-BASED ENTRY</div><h1>%s MarkSheet</h1><p>Enter the official points for each learner and subject. The grade is filled automatically from your configured scheme.</p></section>
 <div class="actions"><a class="btn alt" href="/app/academics/external-analysis">← External Examination</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=%s">Configure grade points</a></div>
@@ -280,29 +281,39 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA"):
 <label>Class<input name="class_name" placeholder="e.g. Grade 9"></label>
 </div>
 <div class="note">This is an independent CBE marksheet. It does not write to internal marks, internal grading rules or report-card calculations.</div>
+%s
 <h2 style="margin-top:20px">Learner subject entries</h2>
 <div class="table-wrap"><table id="cbeEntryTable"><thead><tr><th>Candidate / Assessment No.</th><th>Learner name</th><th>Stream</th><th>Subject</th><th>Points</th><th>Auto grade</th><th></th></tr></thead><tbody id="cbeEntryRows"></tbody></table></div>
-<div class="actions"><button class="btn alt" type="button" id="addCbeRow">＋ Add learner / subject</button><button class="btn" type="submit">Save CBE results</button></div>
+<div class="actions"><button class="btn alt" type="button" id="addCbeRow">＋ Add learner / subject</button><button class="btn" type="submit" %s>Save CBE results</button></div>
 </form></section>
 <script>
-const cbeOptions = %s;
+const cbeOptions = __CBE_OPTIONS__;
 const tbody=document.getElementById('cbeEntryRows');
-function addCbeRow(){const tr=document.createElement('tr');tr.innerHTML=
-'<td><input class="grid-input" name="candidate_no" required></td>'+
-'<td><input class="grid-input" name="candidate_name" required></td>'+
-'<td><input class="grid-input" name="stream_name"></td>'+
-'<td><input class="grid-input" name="subject_name" required></td>'+
-'<td><select class="point-input" name="points" required><option value="">Select</option>'+cbeOptions.map(x=>'<option value="'+x.points+'" data-grade="'+x.grade+'">'+x.points+'</option>').join('')+'</select></td>'+
-'<td class="grade-preview">—</td><td><button type="button" class="close" aria-label="Remove row">Remove</button></td>';
-const select=tr.querySelector('select');select.addEventListener('change',()=>{tr.querySelector('.grade-preview').textContent=select.selectedOptions[0].dataset.grade||'—';});
-tr.querySelector('button').addEventListener('click',()=>tr.remove());tbody.appendChild(tr);}
-document.getElementById('addCbeRow').addEventListener('click',addCbeRow);addCbeRow();
+function addCbeRow(){
+ const tr=document.createElement('tr');
+ tr.innerHTML='<td><input class="grid-input" name="candidate_no" required></td>'+
+ '<td><input class="grid-input" name="candidate_name" required></td>'+
+ '<td><input class="grid-input" name="stream_name"></td>'+
+ '<td><input class="grid-input" name="subject_name" required></td>'+
+ '<td><select class="point-input" name="points" required><option value="">Select</option></select></td>'+
+ '<td class="grade-preview">—</td><td><button type="button" class="close" aria-label="Remove row">Remove</button></td>';
+ const select=tr.querySelector('select');
+ cbeOptions.forEach(function(item){
+   const option=document.createElement('option');
+   option.value=item.points; option.textContent=item.points+' points';
+   option.dataset.grade=item.grade; select.appendChild(option);
+ });
+ select.addEventListener('change',function(){
+   tr.querySelector('.grade-preview').textContent=select.selectedOptions[0].dataset.grade||'—';
+ });
+ tr.querySelector('button').addEventListener('click',function(){tr.remove();});
+ tbody.appendChild(tr);
+}
+document.getElementById('addCbeRow').addEventListener('click',addCbeRow);
+addCbeRow();
 </script>
-""" % (assessment_type, assessment_type, assessment_type,
-       "[" + ",".join("{points:" + quote(str(r["points"])) .replace("%","") + ",grade:" + repr(str(r["grade"])) + "}" for r in []) + "]")
-    # Rebuild the JavaScript data as valid JSON literals, keeping grades escaped.
-    import json
-    body = body.replace("const cbeOptions = [];", "const cbeOptions = " + json.dumps([{"points": str(r["points"]), "grade": str(r["grade"])} for r in rules]) + ";")
+""" % (assessment_type, assessment_type, assessment_type, setup_note, "disabled" if not rules else "")
+    body = body.replace("__CBE_OPTIONS__", option_data)
     return _cbe_page("CBE MarkSheet", body)
 
 
