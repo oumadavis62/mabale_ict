@@ -4262,7 +4262,12 @@ def main_app_student_edit(request: Request, student_id: int, admission_no: str =
 
 
 
-# DaviSchool unified application UI
+# DaviSchool unified application UI.
+# Register the redesigned External Examination hub before the legacy UI router
+# so the new CBE workspace owns the landing URL while legacy routes remain available.
+from app.external_cbe import router as external_cbe_router
+app.include_router(external_cbe_router)
+
 from app.new_ui import router as new_ui_router
 app.include_router(new_ui_router)
 

@@ -1,0 +1,1782 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from html import escape
+from urllib.parse import quote, urlencode
+
+from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+router = APIRouter()
+
+
+def _cbe_helpers():
+    from app.new_ui import _db, _school_session, _msa_require_school_admin, _audit
+    return _db, _school_session, _msa_require_school_admin, _audit
+
+
+def _cbe_existing_columns(cur, table_name):
+    if not str(table_name or "").replace("_","").isalnum():
+        return set()
+    columns=set()
+    savepoint="cbe_cols_"+str(table_name)
+    try:
+        cur.execute("SAVEPOINT "+savepoint)
+        rows=cur.execute("PRAGMA table_info(%s)"%table_name).fetchall()
+        cur.execute("RELEASE SAVEPOINT "+savepoint)
+        columns={str(row["name"]) for row in rows}
+    except Exception:
+        try:
+            cur.execute("ROLLBACK TO SAVEPOINT "+savepoint)
+            cur.execute("RELEASE SAVEPOINT "+savepoint)
+        except Exception:
+            pass
+    if not columns:
+        try:
+            cur.execute("SAVEPOINT "+savepoint+"_info")
+            rows=cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name=?",(table_name,)).fetchall()
+            cur.execute("RELEASE SAVEPOINT "+savepoint+"_info")
+            columns={str(row["column_name"]) for row in rows}
+        except Exception:
+            try:
+                cur.execute("ROLLBACK TO SAVEPOINT "+savepoint+"_info")
+                cur.execute("RELEASE SAVEPOINT "+savepoint+"_info")
+            except Exception:
+                pass
+    return columns
+
+
+def _cbe_schema(cur):
+    required_config={"school_id","assessment_type","points","grade","sort_order","active","updated_at"}
+    required_results={"school_id","assessment_type","exam_year","exam_name","candidate_no","candidate_name",
+        "student_id","gender","class_id","class_name","stream_name","subject_id","subject_name",
+        "teacher_id","teacher_name","class_teacher_id","class_teacher_name","points","official_grade","recorded_at"}
+    if required_config.issubset(_cbe_existing_columns(cur,"cbe_grade_points_config")) and required_results.issubset(_cbe_existing_columns(cur,"cbe_external_results")):
+        return
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS cbe_grade_points_config (
+            school_id INTEGER NOT NULL,
+            assessment_type TEXT NOT NULL,
+            points REAL NOT NULL,
+            grade TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            active INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (school_id, assessment_type, points)
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS cbe_external_results (
+            school_id INTEGER NOT NULL,
+            assessment_type TEXT NOT NULL,
+            exam_year TEXT NOT NULL,
+            exam_name TEXT NOT NULL,
+            candidate_no TEXT NOT NULL,
+            candidate_name TEXT NOT NULL,
+            student_id INTEGER,
+            gender TEXT NOT NULL DEFAULT '',
+            class_id INTEGER,
+            class_name TEXT NOT NULL DEFAULT '',
+            stream_name TEXT NOT NULL DEFAULT '',
+            subject_id INTEGER,
+            subject_name TEXT NOT NULL,
+            teacher_id INTEGER,
+            teacher_name TEXT NOT NULL DEFAULT '',
+            class_teacher_id INTEGER,
+            class_teacher_name TEXT NOT NULL DEFAULT '',
+            points REAL NOT NULL,
+            official_grade TEXT NOT NULL,
+            recorded_at TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (school_id, assessment_type, exam_year, exam_name, candidate_no, subject_name)
+        )
+    """)
+    # Safe additive migration for databases that already created the first CBE schema.
+    existing_columns = _cbe_existing_columns(cur,"cbe_external_results")
+    for column_name, definition in (
+        ("student_id", "INTEGER"),
+        ("class_id", "INTEGER"),
+        ("subject_id", "INTEGER"),
+        ("teacher_id", "INTEGER"),
+        ("teacher_name", "TEXT NOT NULL DEFAULT ''"),
+        ("class_teacher_id", "INTEGER"),
+        ("class_teacher_name", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if column_name not in existing_columns:
+            cur.execute("ALTER TABLE cbe_external_results ADD COLUMN %s %s" % (column_name, definition))
+            existing_columns.add(column_name)
+
+
+def _cbe_cohort_student_ids(cur, school_id, class_id, class_name, stream_name, exam_year):
+    """Resolve the correct class cohort for an external assessment year."""
+    year_text=str(exam_year or "").strip()
+    year_value=int(year_text) if year_text.isdigit() else 0
+    latest_year=0
+    try:
+        latest=cur.execute("SELECT MAX(CAST(year AS INTEGER)) AS latest_year FROM exams WHERE school_id=?",(school_id,)).fetchone()
+        latest_year=int(latest["latest_year"] or 0) if latest and latest["latest_year"] else 0
+    except Exception:
+        latest_year=0
+    if not year_text.isdigit() or not latest_year or year_value>=latest_year:
+        try:
+            cur.execute("SAVEPOINT cbe_current_roster_lookup")
+            current=cur.execute("""SELECT id FROM students
+                WHERE school_id=? AND class_id=? AND lower(coalesce(status,'active'))='active'
+                  AND NOT EXISTS (SELECT 1 FROM student_graduations sg
+                                  WHERE sg.school_id=students.school_id AND sg.student_id=students.id)""",
+                (school_id,class_id)).fetchall()
+            cur.execute("RELEASE SAVEPOINT cbe_current_roster_lookup")
+        except Exception:
+            try:
+                cur.execute("ROLLBACK TO SAVEPOINT cbe_current_roster_lookup")
+                cur.execute("RELEASE SAVEPOINT cbe_current_roster_lookup")
+            except Exception:
+                pass
+            current=cur.execute("""SELECT id FROM students
+                WHERE school_id=? AND class_id=? AND lower(coalesce(status,'active'))='active'""",
+                (school_id,class_id)).fetchall()
+        return {int(row["id"]) for row in current}
+    from app.new_ui import _msa_historical_roster
+    group_key=(str(class_name or "Unassigned"),str(stream_name or "No stream"))
+    roster=_msa_historical_roster(cur,school_id,[{
+        "class_id":class_id,"student_id":0,"exam_year":str(year_value),
+        "class_name":group_key[0],"stream":group_key[1]
+    }])
+    return set(roster.get("by_exam_group",{}).get((year_value,group_key),set()))
+
+
+def _cbe_guard(request):
+    _db, _school_session, _msa_require_school_admin, _audit = _cbe_helpers()
+    sid = _school_session(request)
+    if not sid:
+        return None, RedirectResponse("/", status_code=303)
+    if not _msa_require_school_admin(request, sid):
+        return None, HTMLResponse("External examination analysis is available to the School Admin only.", 403)
+    return sid, None
+
+
+def _cbe_page(title, content):
+    return HTMLResponse("""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>%s | Mabale_ICT</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f8f5;color:#20382b;font:14px/1.5 Arial,Helvetica,sans-serif}
+.top{background:#fff;border-bottom:1px solid #dce8df;padding:12px 20px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.brand{font-weight:900;color:#176b3a;font-size:17px}.crumb{color:#718077;font-size:12px}
+.top-links{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.top-links a{padding:7px 9px;border-radius:8px;color:#315b3e;text-decoration:none;font-size:11px;font-weight:800}.top-links a:hover{background:#edf6ef}
+@media(max-width:850px){.top-links{order:3;width:100%%;overflow-x:auto;flex-wrap:nowrap}.top-links a{white-space:nowrap}}
+.wrap{max-width:1420px;margin:auto;padding:22px}.hero{padding:24px 26px;border-radius:16px;background:linear-gradient(120deg,#145b38,#23824d);color:#fff}
+.hero h1{margin:0 0 5px;font-size:clamp(23px,3vw,32px)}.hero p{margin:0;color:#e0f1e5}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin:15px 0}.btn{border:0;border-radius:9px;background:#176b3a;color:white;padding:11px 15px;font-weight:800;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.btn.alt{background:white;color:#176b3a;border:1px solid #d4e3d8}.btn.dark{background:#254b35}
+.panel{background:#fff;border:1px solid #e0e9e2;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 4px 16px #173a2508}
+.panel h2{margin:0 0 12px;font-size:17px;color:#1d442d}.muted{color:#718077;font-size:12px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tile{border:1px solid #dce9df;border-radius:12px;padding:17px;background:linear-gradient(145deg,#fff,#f6fbf7)}
+.tile h3{margin:0 0 4px;color:#195c36}.tile p{margin:0 0 12px;color:#6b7a70;font-size:12px}
+table{width:100%%;border-collapse:collapse;min-width:760px}th,td{padding:10px;border:1px solid #e2e9e4;text-align:left;font-size:12px}th{background:#f3f7f4;color:#31553d}td{background:#fff}
+.table-wrap{overflow:auto;border:1px solid #e2e9e4;border-radius:10px}
+.filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+label{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:800;color:#496151}
+input,select{width:100%%;min-height:40px;border:1px solid #d5e1d8;border-radius:8px;padding:9px 10px;background:#fff;color:#20382b;font:inherit}
+dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100%% - 24px));box-shadow:0 20px 70px #102b1c55}
+dialog::backdrop{background:#14291d88}.modal-head{padding:17px 19px;border-bottom:1px solid #e3ebe5;display:flex;justify-content:space-between;align-items:center}
+.modal-body{padding:18px}.modal-foot{padding:14px 18px;border-top:1px solid #e3ebe5;display:flex;justify-content:flex-end;gap:8px}
+.modal-head h3{margin:0;color:#1d442d}.close{border:0;background:#f0f5f1;border-radius:8px;padding:7px 10px;cursor:pointer}
+.row-actions{display:flex;gap:8px;flex-wrap:wrap}.status{padding:10px 12px;border-radius:9px;background:#edf7ef;color:#205b35;font-weight:700;margin:12px 0}
+.grid-input{min-width:110px}.point-input{max-width:120px}.grade-preview{font-weight:900;color:#176b3a}
+.note{padding:11px;border-radius:9px;background:#f5f8f5;color:#69796e;font-size:12px;margin-top:10px}
+@media(max-width:700px){.wrap{padding:12px}.top{padding:12px}.tiles{grid-template-columns:1fr}.filters{grid-template-columns:1fr}.hero{padding:19px}.panel{padding:13px}.actions .btn{flex:1}}
+</style></head><body><header class="top"><div><div class="brand">Mabale_ICT</div><div class="crumb">Academics / External Examination Centre</div></div>
+<nav class="top-links" aria-label="External examination workspaces">
+<a href="/app/academics/external-analysis">Home</a><a href="/app/academics/external-analysis/cbe/analysis/school">Whole School</a>
+<a href="/app/academics/external-analysis/cbe/analysis/teacher">Teacher</a><a href="/app/academics/external-analysis/cbe/analysis/stream">Stream</a>
+<a href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative</a><a href="/app/academics/external-analysis/cbe/entry">Enter results</a><a href="/app/academics/external-analysis/cbe/marksheet">MarkSheet</a></nav>
+<a class="btn alt" href="/app">Back to dashboard</a></header>
+<main class="wrap">%s</main></body></html>""" % (escape(title), content))
+
+
+@router.get("/app/academics/external-analysis")
+def cbe_external_examination_home(request: Request, assessment_type: str = "", year: str = "", exam_name: str = ""):
+    sid, denied = _cbe_guard(request)
+    if denied:
+        return denied
+    # Preserve all legacy external-exam filters, entry/import views and save notices.
+    if request.query_params.get("exam_type") or request.query_params.get("view") or request.query_params.get("notice"):
+        from app.new_ui import external_exam_analysis_page
+        return external_exam_analysis_page(
+            request, request.query_params.get("exam_type", ""),
+            request.query_params.get("year", ""), request.query_params.get("exam_name", ""),
+            request.query_params.get("view", "")
+        )
+    _db, _, _, _ = _cbe_helpers()
+    con = _db()
+    try:
+        cur = con.cursor()
+        _cbe_schema(cur)
+        rows = cur.execute(
+            "SELECT * FROM cbe_external_results WHERE school_id=? ORDER BY exam_year DESC, exam_name, candidate_name, subject_name",
+            (sid,)
+        ).fetchall()
+        schemes = cur.execute(
+            "SELECT assessment_type, COUNT(*) AS rules FROM cbe_grade_points_config WHERE school_id=? AND active=1 GROUP BY assessment_type",
+            (sid,)
+        ).fetchall()
+    finally:
+        con.close()
+    all_rows = [dict(r) for r in rows]
+    assessment_type = assessment_type if assessment_type in ("KJSEA", "KSSEA") else ""
+    assessment_types = ("KJSEA", "KSSEA")
+    years = sorted({str(r.get("exam_year") or "") for r in all_rows}, reverse=True)
+    names = sorted({str(r.get("exam_name") or "") for r in all_rows if not assessment_type or r.get("assessment_type") == assessment_type})
+    filtered = [r for r in all_rows if (not assessment_type or r["assessment_type"] == assessment_type)
+                and (not year or r["exam_year"] == year) and (not exam_name or r["exam_name"] == exam_name)]
+    candidates = len({(r["assessment_type"], r["exam_year"], r["exam_name"], r["candidate_no"]) for r in filtered})
+    subjects = len({r["subject_name"] for r in filtered})
+    scheme_map = {str(r["assessment_type"]): int(r["rules"] or 0) for r in schemes}
+    type_opts = "".join("<option %s value='%s'>%s</option>" % ("selected" if assessment_type == t else "", t, t) for t in assessment_types)
+    year_opts = "<option value=''>All years</option>" + "".join("<option %s value='%s'>%s</option>" % ("selected" if year == y else "", escape(y), escape(y)) for y in years)
+    name_opts = "<option value=''>All assessments</option>" + "".join("<option %s value='%s'>%s</option>" % ("selected" if exam_name == n else "", escape(n), escape(n)) for n in names)
+    body = """
+<section class="hero"><div class="crumb" style="color:#dcefe2">EXTERNAL ASSESSMENT WORKSPACE</div><h1>External Examination</h1>
+<p>Manage CBE achievement results separately from internal marks and legacy external examination records.</p></section>
+%s
+<div class="actions"><a class="btn alt" href="/app/academics/external-analysis/cbe/analysis/school">Whole School Analysis</a>
+<a class="btn alt" href="/app/academics/external-analysis/cbe/analysis/teacher">Teacher Analysis</a>
+<a class="btn alt" href="/app/academics/external-analysis/cbe/analysis/stream">Stream Analysis</a>
+<a class="btn alt" href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative Analysis</a>
+<a class="btn alt" href="/app/academics/external-analysis/cbe/marksheet">CBE MarkSheet Register</a></div>
+<div class="actions"><button class="btn" onclick="document.getElementById('filterModal').showModal()">Filter assessments</button>
+<a class="btn alt" href="/app/academics/external-analysis/cbe/config">Grade &amp; points configuration</a>
+<a class="btn dark" href="/app/academics/external-analysis/legacy">Legacy external results (KCSE / KCBE)</a></div>
+<section class="tiles">
+<div class="tile"><h3>KJSEA</h3><p>Enter learner subject points and automatically resolve the configured achievement grade.</p><div class="row-actions"><a class="btn" href="/app/academics/external-analysis/cbe/entry?assessment_type=KJSEA">Open KJSEA MarkSheet</a></div><p class="muted" style="margin-top:10px">Configured grade mappings: %s</p></div>
+<div class="tile"><h3>KSSEA</h3><p>Use a separately configured grade-and-points scheme for this assessment.</p><div class="row-actions"><a class="btn" href="/app/academics/external-analysis/cbe/entry?assessment_type=KSSEA">Open KSSEA MarkSheet</a></div><p class="muted" style="margin-top:10px">Configured grade mappings: %s</p></div>
+</section>
+<section class="panel"><h2>Saved CBE results</h2><div class="muted">%s learner(s) · %s subject(s) in the current selection</div>
+<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Assessment</th><th>Year</th><th>Candidate No.</th><th>Learner</th><th>Class / Stream</th><th>Subject</th><th>Points</th><th>Grade</th></tr></thead><tbody>%s</tbody></table></div></section>
+<dialog id="filterModal"><form method="get" action="/app/academics/external-analysis"><div class="modal-head"><h3>Filter external assessments</h3><button type="button" class="close" onclick="this.closest('dialog').close()">✕</button></div>
+<div class="modal-body"><div class="filters"><label>Assessment type<select name="assessment_type"><option value="">All CBE types</option>%s</select></label>
+<label>Year<select name="year">%s</select></label><label>Assessment name<select name="exam_name">%s</select></label></div></div>
+<div class="modal-foot"><a class="btn alt" href="/app/academics/external-analysis">Clear</a><button class="btn" type="submit">Apply filters</button></div></form></dialog>
+""" % (("<div class='status'>Saved %s CBE result row(s) successfully.</div>" % escape(request.query_params.get("saved", "")) if request.query_params.get("saved", "").isdigit() else ""),
+       scheme_map.get("KJSEA", 0), scheme_map.get("KSSEA", 0), candidates, subjects,
+       "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" %
+       (escape(str(r.get("assessment_type") or "—")), escape(str(r.get("exam_year") or "—")),
+        escape(str(r.get("candidate_no") or "—")), escape(str(r.get("candidate_name") or "—")),
+        escape(" / ".join(x for x in (str(r.get("class_name") or "").strip(), str(r.get("stream_name") or "").strip()) if x) or "—"),
+        escape(str(r.get("subject_name") or "—")), escape(str(r.get("points") if r.get("points") is not None else "—")),
+        escape(str(r.get("official_grade") or "—"))) for r in filtered)
+       if filtered else "<tr><td colspan='8'>No CBE results match this filter.</td></tr>",
+       type_opts, year_opts, name_opts)
+    return _cbe_page("External Examination", body)
+
+
+@router.get("/app/academics/external-analysis/legacy")
+def cbe_legacy_external_page(request: Request, exam_type: str = "", year: str = "", exam_name: str = "", view: str = ""):
+    from app.new_ui import external_exam_analysis_page
+    response = external_exam_analysis_page(request, exam_type, year, exam_name, view)
+    if isinstance(response, HTMLResponse):
+        page = response.body.decode("utf-8").replace(
+            "action='/app/academics/external-analysis'",
+            "action='/app/academics/external-analysis/legacy'"
+        )
+        return HTMLResponse(page, status_code=response.status_code)
+    return response
+
+
+@router.get("/app/academics/external-analysis/cbe/config")
+def cbe_grade_points_page(request: Request, assessment_type: str = "KJSEA"):
+    sid, denied = _cbe_guard(request)
+    if denied:
+        return denied
+    if assessment_type not in ("KJSEA", "KSSEA"):
+        assessment_type = "KJSEA"
+    _db, _, _, _ = _cbe_helpers()
+    con = _db()
+    try:
+        cur = con.cursor()
+        _cbe_schema(cur)
+        rules = cur.execute("SELECT points,grade,sort_order FROM cbe_grade_points_config WHERE school_id=? AND assessment_type=? AND active=1 ORDER BY sort_order,points DESC",
+                            (sid, assessment_type)).fetchall()
+    finally:
+        con.close()
+    rows = "".join("<tr><td>%s</td><td>%s</td><td><form method='post' action='/app/academics/external-analysis/cbe/config/delete' onsubmit='return confirm(\"Remove this mapping?\")'><input type='hidden' name='assessment_type' value='%s'><input type='hidden' name='points' value='%s'><button class='btn alt' type='submit'>Remove</button></form></td></tr>" %
+                   (escape(str(r["points"])), escape(str(r["grade"])), assessment_type, escape(str(r["points"]))) for r in rules)
+    body = """
+<section class="hero"><div class="crumb" style="color:#dcefe2">CBE SETTINGS</div><h1>Grade &amp; Points Configuration</h1><p>Configure the official points-to-grade lookup independently for each assessment type.</p></section>
+<div class="actions"><a class="btn alt" href="/app/academics/external-analysis">← External Examination</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=KJSEA">KJSEA</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=KSSEA">KSSEA</a></div>
+<section class="panel"><h2>%s grade scheme</h2><p class="muted">Each points value must map to one grade. Updating this scheme affects future entry only; previously saved grades remain unchanged.</p>
+<form method="post" action="/app/academics/external-analysis/cbe/config/save" class="filters">
+<label>Assessment type<input name="assessment_type" value="%s" readonly></label><label>Points<input name="points" type="number" step="0.01" min="0" required></label><label>Official grade / level<input name="grade" required placeholder="Enter official KNEC grade"></label>
+<div class="row-actions" style="grid-column:1/-1"><button class="btn" type="submit">Save grade mapping</button></div></form>
+<div class="table-wrap" style="margin-top:15px"><table style="min-width:400px"><thead><tr><th>Points</th><th>Grade / Level</th><th>Action</th></tr></thead><tbody>%s</tbody></table></div></section>
+""" % (assessment_type, assessment_type, rows or "<tr><td colspan='3'>No grade mappings configured yet. Add the official scheme before entering results.</td></tr>")
+    return _cbe_page("CBE Grade Configuration", body)
+
+
+@router.post("/app/academics/external-analysis/cbe/config/save")
+async def cbe_grade_points_save(request: Request):
+    sid, denied = _cbe_guard(request)
+    if denied:
+        return denied
+    form = await request.form()
+    assessment_type = str(form.get("assessment_type") or "").strip().upper()
+    grade = str(form.get("grade") or "").strip().upper()
+    try:
+        points = float(str(form.get("points") or "").strip())
+    except (TypeError, ValueError):
+        return HTMLResponse("Enter a valid numeric points value.", 400)
+    if assessment_type not in ("KJSEA", "KSSEA") or not grade or points < 0:
+        return HTMLResponse("Invalid assessment type, points or grade.", 400)
+    _db, _, _, _ = _cbe_helpers()
+    con = _db()
+    try:
+        cur = con.cursor()
+        _cbe_schema(cur)
+        now = datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%Y-%m-%d %H:%M:%S")
+        cur.execute("""INSERT INTO cbe_grade_points_config
+            (school_id,assessment_type,points,grade,sort_order,active,updated_at)
+            VALUES(?,?,?,?,0,1,?)
+            ON CONFLICT(school_id,assessment_type,points)
+            DO UPDATE SET grade=excluded.grade,active=1,updated_at=excluded.updated_at""",
+            (sid, assessment_type, points, grade, now))
+        _audit = _cbe_helpers()[3]
+        _audit(cur, sid, request, "CBE_GRADE_POINTS_CONFIG", "Configured %s points %s as %s" % (assessment_type, points, grade))
+        con.commit()
+    except Exception as exc:
+        con.rollback()
+        print("MABALE_ICT CBE GRADE CONFIG SAVE FAILED:", repr(exc), flush=True)
+        return HTMLResponse("Unable to save this grade mapping.", 500)
+    finally:
+        con.close()
+    return RedirectResponse("/app/academics/external-analysis/cbe/config?assessment_type=%s" % assessment_type, 303)
+
+
+@router.post("/app/academics/external-analysis/cbe/config/delete")
+async def cbe_grade_points_delete(request: Request):
+    sid, denied = _cbe_guard(request)
+    if denied:
+        return denied
+    form = await request.form()
+    assessment_type = str(form.get("assessment_type") or "").strip().upper()
+    try:
+        points = float(str(form.get("points") or "").strip())
+    except (TypeError, ValueError):
+        return HTMLResponse("Invalid points value.", 400)
+    if assessment_type not in ("KJSEA", "KSSEA"):
+        return HTMLResponse("Invalid assessment type.", 400)
+    _db, _, _, _ = _cbe_helpers()
+    con = _db()
+    try:
+        cur = con.cursor()
+        _cbe_schema(cur)
+        cur.execute("DELETE FROM cbe_grade_points_config WHERE school_id=? AND assessment_type=? AND points=?",
+                    (sid, assessment_type, points))
+        con.commit()
+    finally:
+        con.close()
+    return RedirectResponse("/app/academics/external-analysis/cbe/config?assessment_type=%s" % assessment_type, 303)
+
+
+@router.get("/app/academics/external-analysis/cbe/entry")
+def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: str = "",
+                   subject_id: str = "", year: str = "", exam_name: str = ""):
+    sid, denied = _cbe_guard(request)
+    if denied:
+        return denied
+    if assessment_type not in ("KJSEA", "KSSEA"):
+        assessment_type = "KJSEA"
+    _db, _, _, _ = _cbe_helpers()
+    con = _db()
+    try:
+        cur = con.cursor()
+        _cbe_schema(cur)
+        rules = cur.execute("SELECT points,grade FROM cbe_grade_points_config WHERE school_id=? AND assessment_type=? AND active=1 ORDER BY points DESC",
+                            (sid, assessment_type)).fetchall()
+        classes = cur.execute("SELECT id,name,stream FROM classes WHERE school_id=? ORDER BY name,stream", (sid,)).fetchall()
+        subjects = cur.execute("SELECT id,name FROM subjects WHERE school_id=? ORDER BY name", (sid,)).fetchall()
+        teachers = cur.execute("SELECT id,name FROM teachers WHERE school_id=? AND lower(coalesce(role,'')) LIKE '%teacher%' ORDER BY name", (sid,)).fetchall()
+        selected_class = None
+        selected_subject = None
+        students = []
+        try:
+            cid = int(class_id) if str(class_id).isdigit() else 0
+            subid = int(subject_id) if str(subject_id).isdigit() else 0
+        except Exception:
+            cid, subid = 0, 0
+        if cid:
+            selected_class = cur.execute("SELECT id,name,stream FROM classes WHERE id=? AND school_id=?", (cid, sid)).fetchone()
+        if subid:
+            selected_subject = cur.execute("SELECT id,name FROM subjects WHERE id=? AND school_id=?", (subid, sid)).fetchone()
+        if selected_class and selected_subject:
+            try:
+                roster_ids=sorted(_cbe_cohort_student_ids(cur,sid,cid,selected_class["name"],selected_class["stream"],year))
+            except Exception as roster_exc:
+                print("MABALE_ICT CBE HISTORICAL ROSTER WARNING:",repr(roster_exc),flush=True)
+                roster_ids=[]
+            if roster_ids:
+                placeholders=",".join("?" for _ in roster_ids)
+                students=cur.execute("""SELECT id,admission_no,assessment_no,name,gender
+                    FROM students WHERE school_id=? AND id IN (%s) ORDER BY name"""%placeholders,
+                    tuple([sid]+roster_ids)).fetchall()
+        saved_by_candidate = {}
+        saved_by_student = {}
+        selected_class_teacher_id = ""
+        selected_class_teacher_name = "Not recorded"
+        if selected_class:
+            try:
+                from app.new_ui import _ensure_class_teacher_assignments_table
+                _ensure_class_teacher_assignments_table(cur)
+                latest_exam=cur.execute("SELECT MAX(CAST(year AS INTEGER)) AS latest_year FROM exams WHERE school_id=?",(sid,)).fetchone()
+                latest_year=int(latest_exam["latest_year"] or 0) if latest_exam and latest_exam["latest_year"] else 0
+                if not str(year).isdigit() or not latest_year or int(year)>=latest_year:
+                    current_teacher=cur.execute("""SELECT a.teacher_id,t.name AS teacher_name
+                        FROM class_teacher_assignments a LEFT JOIN teachers t
+                          ON t.id=a.teacher_id AND t.school_id=a.school_id
+                        WHERE a.school_id=? AND a.class_id=? ORDER BY a.id DESC LIMIT 1""",(sid,cid)).fetchone()
+                    if current_teacher:
+                        selected_class_teacher_id=str(current_teacher["teacher_id"] or "")
+                        selected_class_teacher_name=str(current_teacher["teacher_name"] or "Not recorded")
+            except Exception as class_teacher_exc:
+                print("MABALE_ICT CBE ENTRY CLASS TEACHER WARNING:",repr(class_teacher_exc),flush=True)
+        if selected_class and selected_subject and str(year).isdigit() and exam_name.strip():
+            saved_rows = cur.execute("""SELECT student_id,candidate_no,candidate_name,points,official_grade,
+                    class_teacher_id,class_teacher_name
+                FROM cbe_external_results WHERE school_id=? AND assessment_type=?
+                  AND exam_year=? AND exam_name=? AND class_id=? AND subject_id=?""",
+                (sid,assessment_type,str(year),str(exam_name).strip(),cid,subid)).fetchall()
+            saved_by_candidate = {str(r["candidate_no"]):dict(r) for r in saved_rows}
+            saved_by_student = {int(r["student_id"]):dict(r) for r in saved_rows if r["student_id"] is not None}
+            saved_teacher=next((r for r in saved_rows if r["class_teacher_id"] or r["class_teacher_name"]),None)
+            if saved_teacher:
+                selected_class_teacher_id=str(saved_teacher["class_teacher_id"] or "")
+                selected_class_teacher_name=str(saved_teacher["class_teacher_name"] or "Not recorded")
+    finally:
+        con.close()
+    import json
+    option_data = json.dumps([{"points": str(r["points"]), "grade": str(r["grade"])} for r in rules]).replace("<", "\\u003c")
+    setup_note = "" if rules else "<div class='status'>No grade-and-points mappings are configured for %s yet. Configure the official scheme before entering results.</div>" % assessment_type
+    class_options = "<option value=''>Select class</option>" + "".join(
+        "<option value='%s' %s>%s %s</option>" % (r["id"], "selected" if selected_class and int(r["id"]) == int(selected_class["id"]) else "",
+        escape(str(r["name"] or "")), escape(str(r["stream"] or ""))) for r in classes)
+    subject_options = "<option value=''>Select subject</option>" + "".join(
+        "<option value='%s' %s>%s</option>" % (r["id"], "selected" if selected_subject and int(r["id"]) == int(selected_subject["id"]) else "",
+        escape(str(r["name"] or ""))) for r in subjects)
+    class_teacher_options = "<option value=''>Select class teacher</option>" + "".join(
+        "<option value='%s' %s>%s</option>"%(r["id"],"selected" if str(r["id"])==selected_class_teacher_id else "",escape(str(r["name"] or ""))) for r in teachers)
+    if selected_class_teacher_id and not any(str(r["id"])==selected_class_teacher_id for r in teachers):
+        class_teacher_options += "<option value='%s' selected>%s</option>"%(escape(selected_class_teacher_id,quote=True),escape(selected_class_teacher_name))
+    class_label = (str(selected_class["name"] or "") + (" " + str(selected_class["stream"] or "") if str(selected_class["stream"] or "").strip() else "")) if selected_class else ""
+    stream_snapshot = str(selected_class["stream"] or "") if selected_class else ""
+    subject_label = str(selected_subject["name"] or "") if selected_subject else ""
+    entry_rows = ""
+    if students and selected_class and selected_subject:
+        for student in students:
+            candidate_no = str(student["assessment_no"] or student["admission_no"] or "")
+            saved = saved_by_student.get(int(student["id"])) or saved_by_candidate.get(candidate_no, {})
+            saved_points = str(saved.get("points") if saved.get("points") is not None else "")
+            saved_grade = str(saved.get("official_grade") or "")
+            entry_rows += """<tr>
+<td><input type="hidden" name="student_id" value="%s"><input class="grid-input" name="candidate_no" value="%s" required></td>
+<td><input class="grid-input" name="candidate_name" value="%s" required></td>
+<td><input class="grid-input" name="stream_name" value="%s" readonly></td>
+<td><input class="grid-input" name="subject_name" value="%s" readonly required></td>
+<td><select class="point-input cbe-point-select" name="points" data-saved-points="%s" data-saved-grade="%s"><option value="">Select</option></select></td>
+<td class="grade-preview">%s</td></tr>""" % (int(student["id"]), escape(candidate_no), escape(str(saved.get("candidate_name") or student["name"] or "")),
+          escape(str(selected_class["stream"] or "")), escape(subject_label), escape(saved_points), escape(saved_grade), escape(saved_grade or "—"))
+    selection_note = ("<div class='status'>Loaded %s learner(s) · %s · %s</div>" %
+                      (len(students), escape(class_label), escape(subject_label))) if selected_class and selected_subject else \
+                     "<div class='note'>Open Select Filters to choose the assessment year, examination, class and subject. The selected class roster will load automatically.</div>"
+    if str(request.query_params.get("saved") or "").isdigit():
+        saved_count=str(request.query_params.get("saved"))
+        rejected_count=str(request.query_params.get("rejected") or "0")
+        selection_note="<div class='status'>Saved %s CBE result row(s). Skipped %s invalid row(s). Saved points and grades have been reloaded below.</div>"%(saved_count,rejected_count)+selection_note
+    manual_button = "<button class='btn alt' type='button' id='addCbeRow'>＋ Add learner / subject manually</button>" if selected_class and selected_subject and not students else ""
+    body = """
+<section class="hero"><div class="crumb" style="color:#dcefe2">POINTS-BASED ENTRY</div><h1>%s MarkSheet</h1><p>Choose a class and subject, load the learner roster, enter points only and let Mabale_ICT resolve each grade.</p></section>
+<div class="actions"><a class="btn alt" href="/app/academics/external-analysis">← External Examination</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=%s">Configure grade points</a>
+<button class="btn" type="button" onclick="document.getElementById('cbeFilterModal').showModal()">Select Filters</button></div>
+%s
+<section class="panel"><h2>Assessment details</h2><form method="post" action="/app/academics/external-analysis/cbe/save" id="cbeEntryForm">
+<input type="hidden" name="assessment_type" value="%s"><input type="hidden" name="class_name" value="%s">
+<input type="hidden" name="class_id" value="%s"><input type="hidden" name="subject_id" value="%s">
+<div class="filters">
+<label>Assessment year<input name="exam_year" inputmode="numeric" pattern="[0-9]{4}" placeholder="2026" value="%s" required></label>
+<label>Assessment name<input name="exam_name" placeholder="e.g. KJSEA 2026" value="%s" required></label>
+<label>Class / Stream<input value="%s" readonly placeholder="Choose from Select Filters"></label>
+<label>Class teacher<select name="class_teacher_id">%s</select></label>
+</div>
+<div class="note">For previous cohorts, select the class teacher who was responsible in that assessment year. The selected name is saved as a historical snapshot.</div>
+<div class="note">Enter KNEC points only; grades are resolved automatically. Leave a learner's points blank when a result is not yet available. This independent CBE MarkSheet does not write to internal marks, grading rules or report cards.</div>
+%s
+<h2 style="margin-top:20px">Learner subject entries</h2>
+<div class="table-wrap"><table id="cbeEntryTable"><thead><tr><th>Candidate / Assessment No.</th><th>Learner name</th><th>Stream</th><th>Subject</th><th>Points</th><th>Auto grade</th></tr></thead><tbody id="cbeEntryRows">%s</tbody></table></div>
+<div class="actions">%s<button class="btn" type="submit" %s>Save CBE results</button></div>
+</form></section>
+<dialog id="cbeFilterModal"><form method="get" action="/app/academics/external-analysis/cbe/entry">
+<div class="modal-head"><h3>Select CBE MarkSheet Filters</h3><button type="button" class="close" onclick="this.closest('dialog').close()">✕</button></div>
+<div class="modal-body"><input type="hidden" name="assessment_type" value="%s"><div class="filters">
+<label>Assessment year<input name="year" inputmode="numeric" pattern="[0-9]{4}" placeholder="2026" value="%s"></label>
+<label>Assessment name<input name="exam_name" placeholder="e.g. KJSEA 2026" value="%s"></label>
+<label>Class<select name="class_id">%s</select></label>
+<label>Subject<select name="subject_id">%s</select></label>
+</div></div><div class="modal-foot"><button class="btn alt" type="button" onclick="this.closest('dialog').close()">Cancel</button><button class="btn" type="submit">Load learners</button></div></form></dialog>
+<script>
+const cbeOptions = __CBE_OPTIONS__;
+const cbeDefaultStream = __CBE_STREAM__;
+const cbeDefaultSubject = __CBE_SUBJECT__;
+const tbody=document.getElementById('cbeEntryRows');
+function wireCbeSelect(select){
+ cbeOptions.forEach(function(item){const option=document.createElement('option');option.value=item.points;option.textContent=item.points+' points';option.dataset.grade=item.grade;select.appendChild(option);});
+ const savedPoints=select.dataset.savedPoints||'';
+ if(savedPoints && !Array.from(select.options).some(function(o){return o.value===savedPoints;})){
+   const savedOption=document.createElement('option');savedOption.value=savedPoints;savedOption.textContent=savedPoints+' points (saved)';savedOption.dataset.grade=select.dataset.savedGrade||'';select.appendChild(savedOption);
+ }
+ if(savedPoints){select.value=savedPoints;select.closest('tr').querySelector('.grade-preview').textContent=select.selectedOptions[0].dataset.grade||select.dataset.savedGrade||'—';}
+ select.addEventListener('change',function(){select.closest('tr').querySelector('.grade-preview').textContent=select.selectedOptions[0].dataset.grade||'—';});
+}
+document.querySelectorAll('.cbe-point-select').forEach(wireCbeSelect);
+function addCbeRow(){
+ const tr=document.createElement('tr');
+ tr.innerHTML='<td><input type="hidden" name="student_id" value=""><input class="grid-input" name="candidate_no" required></td><td><input class="grid-input" name="candidate_name" required></td><td><input class="grid-input" name="stream_name" readonly></td><td><input class="grid-input" name="subject_name" readonly required></td><td><select class="point-input cbe-point-select" name="points"><option value="">Select</option></select></td><td class="grade-preview">—</td>';
+ tr.querySelector('[name="stream_name"]').value=cbeDefaultStream;
+ tr.querySelector('[name="subject_name"]').value=cbeDefaultSubject;
+ wireCbeSelect(tr.querySelector('select'));tbody.appendChild(tr);
+}
+const addButton=document.getElementById('addCbeRow');if(addButton)addButton.addEventListener('click',addCbeRow);
+if(!tbody.children.length && addButton)addCbeRow();
+</script>
+""" % (assessment_type, assessment_type, selection_note, assessment_type, escape(class_label),
+       str(int(selected_class["id"])) if selected_class else "", str(int(selected_subject["id"])) if selected_subject else "",
+       escape(year), escape(exam_name), escape(class_label), class_teacher_options, setup_note, entry_rows,
+       manual_button, "disabled" if not rules else "", assessment_type, escape(year), escape(exam_name),
+       class_options, subject_options)
+    body = body.replace("__CBE_OPTIONS__", option_data)
+    body = body.replace("__CBE_STREAM__", json.dumps(stream_snapshot).replace("<", "\\u003c"))
+    body = body.replace("__CBE_SUBJECT__", json.dumps(subject_label).replace("<", "\\u003c"))
+    return _cbe_page("CBE MarkSheet", body)
+
+
+@router.post("/app/academics/external-analysis/cbe/save")
+async def cbe_results_save(request: Request):
+    sid, denied = _cbe_guard(request)
+    if denied:
+        return denied
+    form = await request.form()
+    assessment_type = str(form.get("assessment_type") or "").strip().upper()
+    exam_year = str(form.get("exam_year") or "").strip()
+    exam_name = str(form.get("exam_name") or "").strip()
+    class_teacher_id_text = str(form.get("class_teacher_id") or "").strip()
+    try:
+        class_id = int(str(form.get("class_id") or ""))
+        subject_id = int(str(form.get("subject_id") or ""))
+    except (TypeError, ValueError):
+        return HTMLResponse("Select a valid class and subject before saving CBE results.", 400)
+    if assessment_type not in ("KJSEA", "KSSEA") or not (exam_year.isdigit() and len(exam_year) == 4) or not exam_name:
+        return HTMLResponse("Enter a valid assessment type, four-digit year and assessment name.", 400)
+    candidate_nos = form.getlist("candidate_no")
+    candidate_names = form.getlist("candidate_name")
+    student_ids = form.getlist("student_id")
+    streams = form.getlist("stream_name")
+    subjects = form.getlist("subject_name")
+    point_values = form.getlist("points")
+    row_count = max(map(len, (candidate_nos, candidate_names, student_ids, streams, subjects, point_values)), default=0)
+    if not row_count:
+        return HTMLResponse("Add at least one learner subject result.", 400)
+    _db, _, _, _ = _cbe_helpers()
+    con = _db()
+    try:
+        cur = con.cursor()
+        _cbe_schema(cur)
+        class_row = cur.execute("SELECT id,name,stream FROM classes WHERE id=? AND school_id=?", (class_id, sid)).fetchone()
+        subject_row = cur.execute("SELECT id,name FROM subjects WHERE id=? AND school_id=?", (subject_id, sid)).fetchone()
+        if not class_row or not subject_row:
+            con.rollback()
+            return HTMLResponse("The selected class or subject does not belong to this school.", 400)
+        class_name = str(class_row["name"] or "")
+        stream_snapshot = str(class_row["stream"] or "")
+        subject_name = str(subject_row["name"] or "")
+        allowed_student_ids = None
+        try:
+            allowed_student_ids=_cbe_cohort_student_ids(cur,sid,class_id,class_name,stream_snapshot,exam_year)
+        except Exception as roster_exc:
+            print("MABALE_ICT CBE SAVE COHORT VALIDATION WARNING:",repr(roster_exc),flush=True)
+        scheme_rows = cur.execute("SELECT points,grade FROM cbe_grade_points_config WHERE school_id=? AND assessment_type=? AND active=1",
+                                  (sid, assessment_type)).fetchall()
+        grade_map = {float(r["points"]): str(r["grade"]) for r in scheme_rows}
+        # Resolve the teacher against the assessment year and retain a snapshot.
+        # Historical allocations take precedence over the current allocation.
+        teacher_id = None
+        teacher_name = "Unassigned"
+        try:
+            cur.execute("SAVEPOINT cbe_teacher_history_lookup")
+            history = cur.execute("""SELECT h.teacher_id,
+                    COALESCE(NULLIF(TRIM(h.teacher_name),''),t.name,'Unassigned') AS teacher_name
+                FROM teacher_allocation_history h
+                LEFT JOIN teachers t ON t.id=h.teacher_id AND t.school_id=h.school_id
+                WHERE h.school_id=? AND h.class_id=? AND h.subject_id=?
+                  AND CAST(h.cycle_year AS INTEGER)>=?
+                ORDER BY CAST(h.cycle_year AS INTEGER),h.recorded_at LIMIT 1""",
+                (sid, class_id, subject_id, int(exam_year))).fetchone()
+            cur.execute("RELEASE SAVEPOINT cbe_teacher_history_lookup")
+            if history and history["teacher_id"]:
+                teacher_id = int(history["teacher_id"])
+                teacher_name = str(history["teacher_name"] or "Unassigned")
+        except Exception as history_exc:
+            try:
+                cur.execute("ROLLBACK TO SAVEPOINT cbe_teacher_history_lookup")
+                cur.execute("RELEASE SAVEPOINT cbe_teacher_history_lookup")
+            except Exception:
+                pass
+            print("MABALE_ICT CBE HISTORICAL TEACHER LOOKUP WARNING:", repr(history_exc), flush=True)
+        if not teacher_id:
+            latest_internal_year=0
+            try:
+                latest_internal=cur.execute("SELECT MAX(CAST(year AS INTEGER)) AS latest_year FROM exams WHERE school_id=?",(sid,)).fetchone()
+                latest_internal_year=int(latest_internal["latest_year"] or 0) if latest_internal and latest_internal["latest_year"] else 0
+            except Exception:
+                latest_internal_year=0
+            # Never attribute an old cohort to today's allocation merely because
+            # no historical subject-teacher record exists for that year.
+            if not latest_internal_year or int(exam_year)>=latest_internal_year:
+                try:
+                    cur.execute("SAVEPOINT cbe_teacher_current_lookup")
+                    assigned = cur.execute("""SELECT a.teacher_id,t.name AS teacher_name
+                        FROM teacher_allocations a JOIN teachers t
+                          ON t.id=a.teacher_id AND t.school_id=a.school_id
+                        WHERE a.school_id=? AND a.class_id=? AND a.subject_id=?
+                        LIMIT 1""", (sid, class_id, subject_id)).fetchone()
+                    cur.execute("RELEASE SAVEPOINT cbe_teacher_current_lookup")
+                    if assigned:
+                        teacher_id = int(assigned["teacher_id"])
+                        teacher_name = str(assigned["teacher_name"] or "Unassigned")
+                except Exception as allocation_exc:
+                    try:
+                        cur.execute("ROLLBACK TO SAVEPOINT cbe_teacher_current_lookup")
+                        cur.execute("RELEASE SAVEPOINT cbe_teacher_current_lookup")
+                    except Exception:
+                        pass
+                    print("MABALE_ICT CBE CURRENT TEACHER LOOKUP WARNING:", repr(allocation_exc), flush=True)
+        class_teacher_id = None
+        class_teacher_name = "Not recorded"
+        if class_teacher_id_text:
+            if not class_teacher_id_text.isdigit():
+                con.rollback()
+                return HTMLResponse("Select a valid class teacher.",400)
+            selected_teacher=cur.execute("SELECT id,name FROM teachers WHERE id=? AND school_id=?",
+                (int(class_teacher_id_text),sid)).fetchone()
+            if not selected_teacher:
+                con.rollback()
+                return HTMLResponse("The selected class teacher is not a valid teacher in this school.",400)
+            class_teacher_id=int(selected_teacher["id"])
+            class_teacher_name=str(selected_teacher["name"] or "Not recorded")
+        else:
+            latest_exam_year=0
+            try:
+                latest_exam=cur.execute("SELECT MAX(CAST(year AS INTEGER)) AS latest_year FROM exams WHERE school_id=?",(sid,)).fetchone()
+                latest_exam_year=int(latest_exam["latest_year"] or 0) if latest_exam and latest_exam["latest_year"] else 0
+            except Exception:
+                latest_exam_year=0
+            if not latest_exam_year or int(exam_year)>=latest_exam_year:
+                try:
+                    from app.new_ui import _ensure_class_teacher_assignments_table
+                    _ensure_class_teacher_assignments_table(cur)
+                    current_class_teacher=cur.execute("""SELECT a.teacher_id,t.name AS teacher_name
+                        FROM class_teacher_assignments a LEFT JOIN teachers t
+                          ON t.id=a.teacher_id AND t.school_id=a.school_id
+                        WHERE a.school_id=? AND a.class_id=? ORDER BY a.id DESC LIMIT 1""",
+                        (sid,class_id)).fetchone()
+                    if current_class_teacher and current_class_teacher["teacher_id"]:
+                        class_teacher_id=int(current_class_teacher["teacher_id"])
+                        class_teacher_name=str(current_class_teacher["teacher_name"] or "Not recorded")
+                except Exception as current_class_teacher_exc:
+                    print("MABALE_ICT CBE CURRENT CLASS TEACHER SNAPSHOT WARNING:",repr(current_class_teacher_exc),flush=True)
+        now = datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%Y-%m-%d %H:%M:%S")
+        saved = 0
+        rejected = 0
+        for i in range(row_count):
+            candidate_no = str(candidate_nos[i] if i < len(candidate_nos) else "").strip()
+            candidate_name = str(candidate_names[i] if i < len(candidate_names) else "").strip()
+            student_id_text = str(student_ids[i] if i < len(student_ids) else "").strip()
+            stream = stream_snapshot
+            entered_subject = str(subjects[i] if i < len(subjects) else subject_name).strip()
+            try:
+                points = float(str(point_values[i] if i < len(point_values) else "").strip())
+            except (TypeError, ValueError):
+                rejected += 1
+                continue
+            grade = grade_map.get(points)
+            # Preserve a previously saved official grade snapshot when the same
+            # points are re-submitted after an administrator changes the scheme.
+            existing_result=cur.execute("""SELECT points,official_grade FROM cbe_external_results
+                WHERE school_id=? AND assessment_type=? AND exam_year=? AND exam_name=?
+                  AND candidate_no=? AND subject_name=?""",
+                (sid,assessment_type,exam_year,exam_name,candidate_no,subject_name)).fetchone()
+            if existing_result:
+                try:
+                    if abs(float(existing_result["points"])-points)<0.0000001:
+                        grade=str(existing_result["official_grade"] or grade or "")
+                except (TypeError,ValueError):
+                    pass
+            if not all((candidate_no, candidate_name)) or entered_subject.casefold() != subject_name.casefold() or grade is None:
+                rejected += 1
+                continue
+            student_id = None
+            gender = ""
+            if student_id_text.isdigit():
+                student_id = int(student_id_text)
+                if allowed_student_ids is not None and student_id not in allowed_student_ids:
+                    rejected += 1
+                    continue
+                learner = cur.execute("""SELECT id,gender FROM students
+                    WHERE id=? AND school_id=?""", (student_id, sid)).fetchone()
+                if not learner:
+                    rejected += 1
+                    continue
+                gender = str(learner["gender"] or "")
+            cur.execute("""INSERT INTO cbe_external_results
+                (school_id,assessment_type,exam_year,exam_name,candidate_no,candidate_name,
+                 student_id,gender,class_id,class_name,stream_name,subject_id,subject_name,
+                 teacher_id,teacher_name,class_teacher_id,class_teacher_name,points,official_grade,recorded_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(school_id,assessment_type,exam_year,exam_name,candidate_no,subject_name)
+                DO UPDATE SET candidate_name=excluded.candidate_name,student_id=excluded.student_id,
+                    gender=excluded.gender,class_id=excluded.class_id,class_name=excluded.class_name,
+                    stream_name=excluded.stream_name,subject_id=excluded.subject_id,
+                    teacher_id=excluded.teacher_id,teacher_name=excluded.teacher_name,
+                    class_teacher_id=excluded.class_teacher_id,class_teacher_name=excluded.class_teacher_name,points=excluded.points,
+                    official_grade=excluded.official_grade,recorded_at=excluded.recorded_at""",
+                (sid,assessment_type,exam_year,exam_name,candidate_no,candidate_name,student_id,gender,
+                 class_id,class_name,stream,subject_id,subject_name,teacher_id,teacher_name,class_teacher_id,class_teacher_name,points,grade,now))
+            saved += 1
+        if not saved:
+            con.rollback()
+            return HTMLResponse("No rows were saved. Check learner details, class/subject selection and the configured points scheme.", 400)
+        _audit = _cbe_helpers()[3]
+        _audit(cur, sid, request, "CBE_EXTERNAL_RESULTS_SAVE",
+               "Saved %s %s result row(s) for %s; rejected %s invalid row(s)" % (assessment_type, saved, exam_name, rejected))
+        con.commit()
+    except Exception as exc:
+        con.rollback()
+        print("MABALE_ICT CBE RESULTS SAVE FAILED:", repr(exc), flush=True)
+        return HTMLResponse("Unable to save the CBE results. Please verify the configured points scheme and try again.", 500)
+    finally:
+        con.close()
+    return RedirectResponse("/app/academics/external-analysis/cbe/entry?assessment_type=%s&year=%s&exam_name=%s&class_id=%s&subject_id=%s&saved=%s&rejected=%s" %
+                            (assessment_type, quote(exam_year, safe=""), quote(exam_name, safe=""),
+                             class_id, subject_id, saved, rejected), 303)
+
+
+
+
+
+def _cbe_filtered_rows(cur, school_id, request):
+    rows = cur.execute("""SELECT assessment_type,exam_year,exam_name,candidate_no,candidate_name,
+        student_id,gender,class_id,class_name,stream_name,subject_id,subject_name,
+        teacher_id,teacher_name,class_teacher_name,points,official_grade,recorded_at
+        FROM cbe_external_results WHERE school_id=?
+        ORDER BY assessment_type,exam_year,exam_name,class_name,stream_name,subject_name,candidate_name""",
+        (school_id,)).fetchall()
+    all_rows = [dict(row) for row in rows]
+    filters = {
+        "assessment_type": str(request.query_params.get("assessment_type") or "").strip(),
+        "year": str(request.query_params.get("year") or "").strip(),
+        "exam_name": str(request.query_params.get("exam_name") or "").strip(),
+        "years": [str(value).strip() for value in request.query_params.getlist("years") if str(value).strip()],
+        "exam_names": [str(value).strip() for value in request.query_params.getlist("exam_names") if str(value).strip()],
+        "class_id": str(request.query_params.get("class_id") or "").strip(),
+        "stream": str(request.query_params.get("stream") or "").strip(),
+        "teacher_id": str(request.query_params.get("teacher_id") or "").strip(),
+        "subject_id": str(request.query_params.get("subject_id") or "").strip(),
+    }
+    selected = []
+    for row in all_rows:
+        if filters["assessment_type"] and row["assessment_type"] != filters["assessment_type"]:
+            continue
+        if filters["year"] and str(row["exam_year"]) != filters["year"]:
+            continue
+        if filters["exam_name"] and row["exam_name"] != filters["exam_name"]:
+            continue
+        if filters["years"] and str(row.get("exam_year") or "") not in filters["years"]:
+            continue
+        if filters["exam_names"] and str(row.get("exam_name") or "") not in filters["exam_names"]:
+            continue
+        if filters["class_id"] and str(row.get("class_id") or "") != filters["class_id"]:
+            continue
+        if filters["stream"] and str(row.get("stream_name") or "No stream") != filters["stream"]:
+            continue
+        if filters["teacher_id"] and str(row.get("teacher_id") or "0") != filters["teacher_id"]:
+            continue
+        if filters["subject_id"] and str(row.get("subject_id") or "") != filters["subject_id"]:
+            continue
+        selected.append(row)
+    return all_rows, selected, filters
+
+
+def _cbe_analysis_groups(rows, section, benchmark_rows=None):
+    grouped = {}
+    for row in rows:
+        atype = str(row.get("assessment_type") or "")
+        subject = str(row.get("subject_name") or "Unknown subject")
+        class_name = str(row.get("class_name") or "Unspecified class")
+        stream = str(row.get("stream_name") or "No stream")
+        teacher = str(row.get("teacher_name") or "Unassigned")
+        teacher_id = str(row.get("teacher_id") or "0")
+        if section == "teacher" and teacher_id == "0":
+            continue
+        if section == "school":
+            key = (atype, subject)
+        elif section == "teacher":
+            key = (atype, teacher_id, teacher, str(row.get("class_id") or ""), class_name, stream, subject)
+        elif section == "stream":
+            key = (atype, str(row.get("class_id") or ""), class_name, stream, subject)
+        else:
+            key = (atype, str(row.get("exam_year") or ""), str(row.get("exam_name") or ""), subject)
+        grouped.setdefault(key, []).append(row)
+    results = []
+    for key, items in grouped.items():
+        by_candidate = {}
+        grade_counts = {}
+        for item in items:
+            candidate = str(item.get("candidate_no") or item.get("candidate_name") or "")
+            try:
+                by_candidate.setdefault(candidate, []).append(float(item.get("points")))
+            except (TypeError, ValueError):
+                continue
+            grade = str(item.get("official_grade") or "—")
+            grade_counts[grade] = grade_counts.get(grade, 0) + 1
+        learner_means = [sum(values)/len(values) for values in by_candidate.values() if values]
+        mean = sum(learner_means)/len(learner_means) if learner_means else None
+        class_teacher_by_year={}
+        for item in items:
+            cohort_year=str(item.get("exam_year") or "")
+            cohort_teacher=str(item.get("class_teacher_name") or "Not assigned")
+            existing_cohort_teacher=class_teacher_by_year.get(cohort_year)
+            if not existing_cohort_teacher or existing_cohort_teacher in ("Not assigned","Not recorded") and cohort_teacher not in ("Not assigned","Not recorded"):
+                class_teacher_by_year[cohort_year]=cohort_teacher
+        result = {
+            "key": key, "items": items, "assessment_type": key[0],
+            "learners": len(by_candidate), "entries": len(items),
+            "mean": mean, "highest": max(learner_means) if learner_means else None,
+            "lowest": min(learner_means) if learner_means else None,
+            "grade_counts": grade_counts,"class_teacher_by_year":class_teacher_by_year,
+        }
+        if section == "school":
+            result.update({"subject": key[1]})
+        elif section == "teacher":
+            result.update({"teacher_id": key[1], "teacher": key[2], "class_id": key[3], "class_name": key[4], "stream": key[5], "subject": key[6]})
+        elif section == "stream":
+            result.update({"class_id": key[1], "class_name": key[2], "stream": key[3], "subject": key[4]})
+        else:
+            result.update({"year": key[1], "exam_name": key[2], "subject": key[3]})
+        results.append(result)
+    # Build benchmarks from one learner-subject result per candidate and assessment.
+    exam_candidate_values = {}
+    for row in (benchmark_rows if benchmark_rows is not None else rows):
+        candidate = str(row.get("candidate_no") or row.get("candidate_name") or "")
+        try:
+            points = float(row.get("points"))
+        except (TypeError, ValueError):
+            continue
+        key = (str(row.get("assessment_type") or ""), str(row.get("exam_year") or ""),
+               str(row.get("exam_name") or ""), str(row.get("subject_name") or ""),
+               str(row.get("class_id") or ""), candidate)
+        exam_candidate_values.setdefault(key, []).append(points)
+    school_subject_values = {}
+    class_subject_values = {}
+    exam_subject_values = {}
+    for (atype, year, exam_name, subject, class_id, candidate), values in exam_candidate_values.items():
+        candidate_mean = sum(values)/len(values) if values else None
+        if candidate_mean is None:
+            continue
+        school_subject_values.setdefault((atype,subject),[]).append(candidate_mean)
+        class_subject_values.setdefault((atype,class_id,subject),[]).append(candidate_mean)
+        exam_subject_values.setdefault((atype,year,exam_name,subject),[]).append(candidate_mean)
+    school_benchmarks = {key:sum(values)/len(values) for key,values in school_subject_values.items() if values}
+    class_benchmarks = {key:sum(values)/len(values) for key,values in class_subject_values.items() if values}
+    comparative_groups = {}
+    for result in results:
+        if section == "teacher":
+            benchmark = school_benchmarks.get((result["assessment_type"],result["subject"]))
+            result["benchmark"] = benchmark
+            result["gap"] = (result["mean"]-benchmark) if result["mean"] is not None and benchmark is not None else None
+        elif section == "stream":
+            benchmark = class_benchmarks.get((result["assessment_type"],str(result["class_id"]),result["subject"]))
+            result["benchmark"] = benchmark
+            result["gap"] = (result["mean"]-benchmark) if result["mean"] is not None and benchmark is not None else None
+        elif section == "comparative":
+            comparative_groups.setdefault((result["assessment_type"],result["subject"]),[]).append(result)
+    for comparison_rows in comparative_groups.values():
+        comparison_rows.sort(key=lambda x:(x["year"],x["exam_name"]))
+        previous = None
+        for result in comparison_rows:
+            result["previous_mean"] = previous
+            result["gap"] = (result["mean"]-previous) if result["mean"] is not None and previous is not None else None
+            previous = result["mean"]
+    if section == "comparative":
+        results.sort(key=lambda x:(x["assessment_type"],x["year"],x["exam_name"],x["subject"]))
+    else:
+        results.sort(key=lambda x:(x["assessment_type"],-(x["mean"] if x["mean"] is not None else -1),x.get("teacher",""),x.get("class_name",""),x.get("subject","")))
+    rank_by_subject = {}
+    for result in results:
+        subject_key = ((result["assessment_type"],) if section == "school"
+                       else (result["assessment_type"], result.get("subject","")))
+        rank_by_subject.setdefault(subject_key, []).append(result)
+    for groups in rank_by_subject.values():
+        ranked = sorted(groups, key=lambda x: x["mean"] if x["mean"] is not None else -1, reverse=True)
+        for rank, result in enumerate(ranked, 1):
+            result["rank"] = rank
+    comparison_groups=results
+    if section in ("teacher","stream") and benchmark_rows:
+        comparison_groups = _cbe_analysis_groups(benchmark_rows,section,[])
+        comparison_ranks = {group["key"]:group["rank"] for group in comparison_groups}
+        for result in results:
+            result["rank"] = comparison_ranks.get(result["key"],"—")
+    overall_source={}
+    for group in comparison_groups:
+        overall_source.setdefault(group["assessment_type"],[]).append(group)
+    overall_ranks={}
+    for assessment,assessment_groups in overall_source.items():
+        ranked_overall=sorted(assessment_groups,key=lambda item:item["mean"] if item["mean"] is not None else -1,reverse=True)
+        for overall_rank,group in enumerate(ranked_overall,1):
+            overall_ranks[group["key"]]=overall_rank
+    for result in results:
+        result["overall_rank"]=overall_ranks.get(result["key"],"—")
+    return results
+
+
+def _cbe_candidate_summaries(rows):
+    grouped={}
+    for row in rows or []:
+        key=(str(row.get("assessment_type") or ""),str(row.get("exam_year") or ""),
+             str(row.get("exam_name") or ""),str(row.get("candidate_no") or ""),
+             str(row.get("candidate_name") or ""),str(row.get("gender") or "Not specified"),
+             str(row.get("class_name") or ""),str(row.get("stream_name") or "No stream"))
+        try: points=float(row.get("points"))
+        except (TypeError,ValueError): continue
+        item=grouped.setdefault(key,{"points":[],"subjects":set()})
+        item["points"].append(points)
+        item["subjects"].add(str(row.get("subject_name") or ""))
+    by_assessment={}
+    for key,value in grouped.items():
+        mean=sum(value["points"])/len(value["points"]) if value["points"] else None
+        atype,year,exam,candidate_no,candidate_name,gender,class_name,stream=key
+        by_assessment.setdefault((atype,year,exam),[]).append({
+            "assessment_type":atype,"year":year,"exam_name":exam,"candidate_no":candidate_no,
+            "candidate_name":candidate_name,"gender":gender,"class_name":class_name,"stream":stream,
+            "mean":mean,"subjects":len(value["subjects"])
+        })
+    ranked=[]
+    for assessment_key,items in by_assessment.items():
+        items.sort(key=lambda item:(-(item["mean"] if item["mean"] is not None else -1),item["candidate_name"].casefold()))
+        for rank,item in enumerate(items,1):
+            item["rank"]=rank
+            ranked.append(item)
+    ranked.sort(key=lambda item:(item["assessment_type"],item["year"],item["exam_name"],item["rank"]))
+    return ranked
+
+
+def _cbe_analysis_html_table(headers, rows, empty="No external examination results match these filters."):
+    head = "<thead><tr>" + "".join("<th>%s</th>" % escape(str(value)) for value in headers) + "</tr></thead>"
+    body = "".join("<tr>" + "".join("<td>%s</td>" % escape(str(value if value is not None else "—")) for value in row) + "</tr>" for row in rows)
+    if not body:
+        body = "<tr><td colspan='%s'>%s</td></tr>" % (len(headers), escape(empty))
+    return "<div class='table-wrap'><table>%s<tbody>%s</tbody></table></div>" % (head, body)
+
+
+def _cbe_benchmark_scope(all_rows, filters):
+    return [row for row in all_rows
+        if (not filters.get("assessment_type") or row.get("assessment_type")==filters["assessment_type"])
+        and (not filters.get("year") or str(row.get("exam_year"))==filters["year"])
+        and (not filters.get("exam_name") or row.get("exam_name")==filters["exam_name"])
+        and (not filters.get("years") or str(row.get("exam_year") or "") in filters["years"])
+        and (not filters.get("exam_names") or str(row.get("exam_name") or "") in filters["exam_names"])
+        and (not filters.get("subject_id") or str(row.get("subject_id") or "")==filters["subject_id"])]
+
+
+def _cbe_analysis_page(request, section):
+    sid, denied = _cbe_guard(request)
+    if denied:
+        return denied
+    if section not in ("school", "teacher", "stream", "comparative"):
+        return HTMLResponse("External examination analysis section not found.", 404)
+    _db, _, _, _ = _cbe_helpers()
+    con = _db()
+    try:
+        cur = con.cursor()
+        _cbe_schema(cur)
+        all_rows, rows, filters = _cbe_filtered_rows(cur, sid, request)
+        config_rows = cur.execute("""SELECT assessment_type,points,grade FROM cbe_grade_points_config
+            WHERE school_id=? AND active=1 ORDER BY assessment_type,points DESC""", (sid,)).fetchall()
+    finally:
+        con.close()
+    grades_by_type = {}
+    for item in config_rows:
+        grades_by_type.setdefault(str(item["assessment_type"]), []).append(str(item["grade"]))
+    groups = _cbe_analysis_groups(rows, section, _cbe_benchmark_scope(all_rows,filters))
+    title = {"school":"Whole School External Analysis","teacher":"External Teacher Analysis",
+             "stream":"External Stream Analysis","comparative":"External Comparative Analysis"}[section]
+    types = sorted({str(r.get("assessment_type") or "") for r in all_rows})
+    years = sorted({str(r.get("exam_year") or "") for r in all_rows}, reverse=True)
+    exams = sorted({str(r.get("exam_name") or "") for r in all_rows})
+    classes = {}
+    for r in all_rows:
+        if r.get("class_id") is not None:
+            classes[str(r["class_id"])] = str(r.get("class_name") or "")
+    streams = sorted({str(r.get("stream_name") or "No stream") for r in all_rows})
+    teachers = {}
+    for r in all_rows:
+        teacher_key=str(r.get("teacher_id") or "0")
+        if teacher_key != "0":
+            teachers[teacher_key] = str(r.get("teacher_name") or "Unassigned")
+    subjects = {}
+    for r in all_rows:
+        subjects[str(r.get("subject_id") or "")] = str(r.get("subject_name") or "Unknown subject")
+    def options(values, selected, all_label):
+        return "<option value=''>%s</option>" % escape(all_label) + "".join(
+            "<option value='%s' %s>%s</option>" % (escape(str(k), quote=True),
+            "selected" if str(k)==str(selected) else "", escape(str(v))) for k,v in values
+        )
+    type_opts = options([(x,x) for x in types], filters["assessment_type"], "All assessment types")
+    year_opts = options([(x,x) for x in years], filters["year"], "All years")
+    exam_opts = options([(x,x) for x in exams], filters["exam_name"], "All examinations")
+    def multi_options(values, selected):
+        selected_values=set(selected or [])
+        return "".join("<option value='%s' %s>%s</option>"%(escape(str(value),quote=True),
+            "selected" if str(value) in selected_values else "",escape(str(value))) for value in values)
+    years_multi_opts=multi_options(years,filters["years"])
+    exams_multi_opts=multi_options(exams,filters["exam_names"])
+    class_opts = options(sorted(classes.items(), key=lambda x:x[1]), filters["class_id"], "All classes")
+    stream_opts = options([(x,x) for x in streams], filters["stream"], "All streams")
+    teacher_opts = options(sorted(teachers.items(), key=lambda x:x[1]), filters["teacher_id"], "All teachers")
+    subject_opts = options(sorted(subjects.items(), key=lambda x:x[1]), filters["subject_id"], "All subjects")
+    active_count = sum(bool(v) for v in filters.values())
+    filter_dialog = """<button class='btn alt' type='button' onclick="document.getElementById('cbeAnalysisFilters').showModal()">Refine analysis · %s filters</button>
+    <dialog id='cbeAnalysisFilters'><form method='get'><div class='modal-head'><h3>Filter external analysis</h3><button class='close' type='button' onclick="this.closest('dialog').close()">✕</button></div>
+    <div class='modal-body'><div class='filters'>
+    <label>Assessment type<select name='assessment_type'>%s</select></label><label>Year<select name='year'>%s</select></label>
+    <label>Examination<select name='exam_name'>%s</select></label><label>Compare years (multi-select)<select name='years' multiple size='4'>%s</select></label>
+    <label>Compare examinations (multi-select)<select name='exam_names' multiple size='4'>%s</select></label>
+    <label>Class<select name='class_id'>%s</select></label><label>Stream<select name='stream'>%s</select></label>
+    <label>Teacher<select name='teacher_id'>%s</select></label><label>Subject<select name='subject_id'>%s</select></label></div>
+    <p class='muted'>Leave the multi-select fields empty to include every year and examination in the current scope.</p></div>
+    <div class='modal-foot'><a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s'>Clear</a><button class='btn' type='submit'>Apply filters</button></div></form></dialog>""" % (
+        active_count,type_opts,year_opts,exam_opts,years_multi_opts,exams_multi_opts,class_opts,stream_opts,teacher_opts,subject_opts,section)
+    nav = "".join("<a class='btn %s' href='/app/academics/external-analysis/cbe/analysis/%s'>%s</a>" % (
+        "dark" if key==section else "alt", key, label) for key,label in (
+        ("school","Whole School"),("teacher","Teacher"),("stream","Stream"),("comparative","Comparative")))
+    export_query = request.url.query
+    export_links = """<a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s/csv?%s'>Download CSV</a>
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s/pdf?%s'>Download PDF</a>
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s/pdf?%s' target='_blank' rel='noopener'>Print report</a>""" % (
+        section,export_query,section,export_query,section,export_query)
+    if section == "school":
+        export_links += "<a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/school/executive-pdf?%s'>Executive PDF</a>" % export_query
+    if section == "school":
+        headers = ["Assessment","Subject","Learners assessed","Entries","Mean points","Highest","Lowest","Rank"]
+        display_rows = [[g["assessment_type"],g["subject"],g["learners"],g["entries"],
+            "%.2f" % g["mean"] if g["mean"] is not None else "—",
+            "%.2f" % g["highest"] if g["highest"] is not None else "—",
+            "%.2f" % g["lowest"] if g["lowest"] is not None else "—",g["rank"]] for g in groups]
+    elif section == "teacher":
+        headers = ["Assessment","Teacher","Subject","Class","Stream","Learners","Mean points","School mean","Vs school mean","Highest","Lowest","Subject rank","Overall rank"]
+        display_rows = [[g["assessment_type"],g["teacher"],g["subject"],g["class_name"],g["stream"],
+            g["learners"],"%.2f" % g["mean"] if g["mean"] is not None else "—",
+            "%.2f" % g["benchmark"] if g.get("benchmark") is not None else "—",
+            "%+.2f" % g["gap"] if g.get("gap") is not None else "—",
+            "%.2f" % g["highest"] if g["highest"] is not None else "—",
+            "%.2f" % g["lowest"] if g["lowest"] is not None else "—",g["rank"],g["overall_rank"]] for g in groups]
+    elif section == "stream":
+        headers = ["Assessment","Class","Stream","Class teacher by cohort","Subject","Learners","Mean points","Class mean","Vs class mean","Highest","Lowest","Subject rank","Overall rank"]
+        display_rows = [[g["assessment_type"],g["class_name"],g["stream"],
+            " | ".join("%s: %s"%(year,name) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),
+            g["subject"],g["learners"],
+            "%.2f" % g["mean"] if g["mean"] is not None else "—",
+            "%.2f" % g["benchmark"] if g.get("benchmark") is not None else "—",
+            "%+.2f" % g["gap"] if g.get("gap") is not None else "—",
+            "%.2f" % g["highest"] if g["highest"] is not None else "—",
+            "%.2f" % g["lowest"] if g["lowest"] is not None else "—",g["rank"],g["overall_rank"]] for g in groups]
+    else:
+        headers = ["Assessment type","Year","Examination","Subject","Learners","Entries","Mean points","Previous mean","Change","Highest","Lowest","Subject rank","Overall rank"]
+        display_rows = [[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],
+            "%.2f" % g["mean"] if g["mean"] is not None else "—",
+            "%.2f" % g["previous_mean"] if g.get("previous_mean") is not None else "—",
+            "%+.2f" % g["gap"] if g.get("gap") is not None else "—",
+            "%.2f" % g["highest"] if g["highest"] is not None else "—",
+            "%.2f" % g["lowest"] if g["lowest"] is not None else "—",g["rank"],g["overall_rank"]] for g in groups]
+    candidate_summaries=_cbe_candidate_summaries(rows)
+    gender_groups={}
+    for candidate in candidate_summaries:
+        gender= candidate["gender"].strip().title() or "Not specified"
+        gender_groups.setdefault((candidate["assessment_type"],gender),[]).append(candidate["mean"])
+    gender_rows=[]
+    for (assessment,gender),values in sorted(gender_groups.items()):
+        clean=[value for value in values if value is not None]
+        gender_rows.append([assessment,gender,len(values),"%.2f"%(sum(clean)/len(clean)) if clean else "—"])
+    trend_groups={}
+    for candidate in candidate_summaries:
+        key=(candidate["assessment_type"],candidate["year"],candidate["exam_name"])
+        trend_groups.setdefault(key,[]).append(candidate["mean"])
+    trend_rows=[]
+    for (assessment,year,exam),values in sorted(trend_groups.items()):
+        clean=[value for value in values if value is not None]
+        trend_rows.append([assessment,year,exam,len(values),"%.2f"%(sum(clean)/len(clean)) if clean else "—"])
+    top_candidates=[]
+    seen_assessments=set()
+    for candidate in candidate_summaries:
+        assessment_key=(candidate["assessment_type"],candidate["year"],candidate["exam_name"])
+        if assessment_key not in seen_assessments and candidate["rank"]<=10:
+            top_candidates.append(candidate)
+            # Up to ten leading candidates for each assessment, retained in rank order.
+        elif candidate["rank"]<=10:
+            top_candidates.append(candidate)
+        if candidate["rank"]>10:
+            seen_assessments.add(assessment_key)
+    top_rows=[[c["assessment_type"],c["year"],c["exam_name"],c["rank"],c["candidate_no"],c["candidate_name"],
+               c["class_name"],c["stream"],c["subjects"],"%.2f"%c["mean"] if c["mean"] is not None else "—"] for c in top_candidates]
+    total_candidates = len({(r.get("assessment_type"),r.get("exam_year"),r.get("exam_name"),r.get("candidate_no")) for r in rows})
+    selected_types={str(r.get("assessment_type") or "") for r in rows}
+    candidate_means={}
+    if len(selected_types)==1:
+        for r in rows:
+            candidate_key=(str(r.get("exam_year") or ""),str(r.get("exam_name") or ""),str(r.get("candidate_no") or r.get("candidate_name") or ""))
+            try: candidate_means.setdefault(candidate_key,[]).append(float(r.get("points")))
+            except (TypeError,ValueError): pass
+    mean_value=(sum(sum(values)/len(values) for values in candidate_means.values())/len(candidate_means)) if candidate_means else None
+    mean_label=("%.2f"%mean_value) if mean_value is not None else "—"
+    grade_totals = {}
+    for r in rows:
+        grade_key=(str(r.get("assessment_type") or ""),str(r.get("official_grade") or "—"))
+        grade_totals[grade_key] = grade_totals.get(grade_key,0)+1
+    grade_summary = " · ".join("%s %s: %s" % (escape(k[0]),escape(k[1]),v) for k,v in sorted(grade_totals.items())) or "No grade entries"
+    grade_columns = []
+    for assessment in types:
+        for grade in grades_by_type.get(assessment, []):
+            pair=(assessment,grade)
+            if pair not in grade_columns:
+                grade_columns.append(pair)
+    for row in rows:
+        pair=(str(row.get("assessment_type") or ""),str(row.get("official_grade") or "—"))
+        if pair not in grade_columns:
+            grade_columns.append(pair)
+    distribution_headers = (["Assessment","Subject"] if section == "school" else
+        ["Assessment","Teacher","Subject","Class","Stream"] if section == "teacher" else
+        ["Assessment","Class","Stream","Subject"] if section == "stream" else
+        ["Assessment","Year","Examination","Subject"])
+    distribution_headers += ["%s %s"%(atype,grade) for atype,grade in grade_columns] + ["Total entries"]
+    distribution_rows = []
+    for g in groups:
+        if section == "school": identity=[g["assessment_type"],g["subject"]]
+        elif section == "teacher": identity=[g["assessment_type"],g["teacher"],g["subject"],g["class_name"],g["stream"]]
+        elif section == "stream": identity=[g["assessment_type"],g["class_name"],g["stream"],g["subject"]]
+        else: identity=[g["assessment_type"],g["year"],g["exam_name"],g["subject"]]
+        distribution_rows.append(identity+[g["grade_counts"].get(grade,0) if g["assessment_type"]==atype else 0 for atype,grade in grade_columns]+[g["entries"]])
+    distribution_table = _cbe_analysis_html_table(distribution_headers,distribution_rows,
+        "No grade distribution is available for the selected filters.")
+    chart_items = sorted(groups,key=lambda x:x["mean"] if x["mean"] is not None else -1,reverse=True)[:12]
+    chart_max_by_type={}
+    for group in chart_items:
+        atype=group["assessment_type"]
+        chart_max_by_type[atype]=max(chart_max_by_type.get(atype,0),group["mean"] or 0)
+    chart_max=max(chart_max_by_type.values() or [1])
+    bar_parts = []
+    for g in chart_items:
+        if section == "teacher":
+            label = "%s · %s · %s" % (g.get("teacher",""),g.get("subject",""),g.get("class_name",""))
+        elif section == "stream":
+            label = "%s · %s · %s" % (g.get("class_name",""),g.get("stream",""),g.get("subject",""))
+        elif section == "comparative":
+            label = "%s · %s · %s" % (g.get("year",""),g.get("exam_name",""),g.get("subject",""))
+        else:
+            label = "%s · %s" % (g.get("assessment_type",""),g.get("subject",""))
+        bar_parts.append("<div class='bar-row'><span>%s</span><div><i style='width:%.1f%%'></i></div><b>%.2f pts</b></div>" % (
+            escape(label)[:90],max(0,min(100,(g["mean"] or 0)*100/(chart_max_by_type.get(g["assessment_type"]) or chart_max or 1))),g["mean"] or 0))
+    bars = "".join(bar_parts)
+    body = """<section class='hero'><div class='crumb' style='color:#dcefe2'>EXTERNAL EXAMINATION INTELLIGENCE</div><h1>%s</h1>
+    <p>Independent points-and-grade analysis for KJSEA and KSSEA. Internal marks and report-card calculations are not used.</p></section>
+    <div class='actions'><a class='btn alt' href='/app/academics/external-analysis'>External Examination Home</a>%s%s</div>
+    <section class='tiles'><div class='tile'><h3>%s</h3><p>Distinct candidates in this selection</p></div>
+    <div class='tile'><h3>%s</h3><p>Mean points within the selected assessment scale</p></div>
+    <div class='tile'><h3>%s</h3><p>Subject / analysis groups</p></div><div class='tile'><h3>%s</h3><p>Grade distribution</p></div></section>
+    <section class='panel'><h2>Performance overview</h2><div class='bars'>%s</div></section>
+    <section class='panel'><h2>%s register</h2>%s</section>
+    <section class='panel'><h2>Candidate Performance and Ranking</h2>%s</section>
+    <section class='panel'><h2>Gender Performance Summary</h2>%s</section>
+    <section class='panel'><h2>Assessment Performance Trend</h2>%s</section>
+    <section class='panel'><h2>Grade Distribution Analysis per Subject and Assigned Group</h2>%s</section>
+    <style>.bars{display:grid;gap:9px}.bar-row{display:grid;grid-template-columns:minmax(100px,190px) 1fr 80px;gap:10px;align-items:center;font-size:11px}.bar-row>div{height:12px;border-radius:20px;background:#edf3ee;overflow:hidden}.bar-row i{display:block;height:100%%;background:linear-gradient(90deg,#267647,#86b992);border-radius:20px}.bar-row b{text-align:right;color:#245c39}.tile h3{font-size:21px}.btn.dark{background:#176b3a}@media(max-width:700px){.bar-row{grid-template-columns:90px 1fr 65px}}</style>
+    """ % (title,nav,filter_dialog,total_candidates,mean_label,len(groups),grade_summary,bars,title,
+           _cbe_analysis_html_table(headers,display_rows),
+           _cbe_analysis_html_table(["Assessment","Year","Examination","Rank","Candidate No.","Learner","Class","Stream","Subjects","Mean points"],top_rows),
+           _cbe_analysis_html_table(["Assessment","Gender","Candidates","Mean points"],gender_rows),
+           _cbe_analysis_html_table(["Assessment","Year","Examination","Candidates","Mean points"],trend_rows),
+           distribution_table)
+    return _cbe_page(title,body)
+
+
+@router.get("/app/academics/external-analysis/cbe/analysis/{section}")
+def cbe_analysis_page(request: Request, section: str):
+    return _cbe_analysis_page(request,section)
+
+
+@router.get("/app/academics/external-analysis/cbe/analysis/{section}/csv")
+def cbe_analysis_csv(request: Request, section: str):
+    sid, denied = _cbe_guard(request)
+    if denied:
+        return denied
+    if section not in ("school","teacher","stream","comparative"):
+        return HTMLResponse("External analysis section not found.",404)
+    import csv
+    from io import StringIO
+    _db,_,_,_ = _cbe_helpers()
+    con=_db()
+    try:
+        cur=con.cursor()
+        _cbe_schema(cur)
+        _all,rows,_filters=_cbe_filtered_rows(cur,sid,request)
+    finally:
+        con.close()
+    groups=_cbe_analysis_groups(rows,section,_cbe_benchmark_scope(_all,_filters))
+    output=StringIO()
+    writer=csv.writer(output)
+    if section=="school": writer.writerow(["Assessment","Subject","Learners assessed","Entries","Mean points","Highest","Lowest","Rank"])
+    elif section=="teacher": writer.writerow(["Assessment","Teacher","Subject","Class","Stream","Learners","Mean points","School mean","Vs school mean","Highest","Lowest","Subject rank","Overall rank"])
+    elif section=="stream": writer.writerow(["Assessment","Class","Stream","Class teacher by cohort","Subject","Learners","Mean points","Class mean","Vs class mean","Highest","Lowest","Subject rank","Overall rank"])
+    else: writer.writerow(["Assessment type","Year","Examination","Subject","Learners","Entries","Mean points","Previous mean","Change","Highest","Lowest","Subject rank","Overall rank"])
+    for g in groups:
+        if section=="school": row=[g["assessment_type"],g["subject"],g["learners"],g["entries"],g["mean"],g["highest"],g["lowest"],g["rank"]]
+        elif section=="teacher": row=[g["assessment_type"],g["teacher"],g["subject"],g["class_name"],g["stream"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]]
+        elif section=="stream": row=[g["assessment_type"],g["class_name"],g["stream"]," | ".join("%s: %s"%(year,name) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),g["subject"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]]
+        else: row=[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],g["mean"],g.get("previous_mean"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]]
+        writer.writerow(row)
+    from fastapi.responses import Response
+    return Response(content="\ufeff"+output.getvalue(),media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition":'attachment; filename="Mabale_ICT_External_%s_Analysis.csv"'%section.title()})
+
+
+@router.get("/app/academics/external-analysis/cbe/analysis/{section}/pdf")
+def cbe_analysis_pdf(request: Request, section: str):
+    sid, denied = _cbe_guard(request)
+    if denied:
+        return denied
+    if section not in ("school","teacher","stream","comparative"):
+        return HTMLResponse("External analysis section not found.",404)
+    from io import BytesIO
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4,landscape
+    from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle,PageBreak,KeepInFrame
+    from reportlab.graphics.shapes import Drawing,Rect,String
+    _db,_,_,_=_cbe_helpers()
+    con=_db()
+    try:
+        cur=con.cursor()
+        _cbe_schema(cur)
+        all_rows,rows,filters=_cbe_filtered_rows(cur,sid,request)
+        school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
+    finally:
+        con.close()
+    groups=_cbe_analysis_groups(rows,section,_cbe_benchmark_scope(all_rows,filters))
+    historical_class_teachers={}
+    current_class_teachers={}
+    selected_years=sorted({int(str(item.get("exam_year") or "")) for item in rows if str(item.get("exam_year") or "").isdigit()})
+    latest_selected_year=max(selected_years) if selected_years else None
+    latest_school_exam_year=0
+    if section=="stream":
+        teacher_con=_db()
+        try:
+            teacher_cur=teacher_con.cursor()
+            try:
+                teacher_cur.execute("SAVEPOINT cbe_latest_school_exam_year")
+                latest_row=teacher_cur.execute("SELECT MAX(CAST(year AS INTEGER)) AS latest_year FROM exams WHERE school_id=?",(sid,)).fetchone()
+                teacher_cur.execute("RELEASE SAVEPOINT cbe_latest_school_exam_year")
+                latest_school_exam_year=int(latest_row["latest_year"] or 0) if latest_row and latest_row["latest_year"] else 0
+            except Exception:
+                try:
+                    teacher_cur.execute("ROLLBACK TO SAVEPOINT cbe_latest_school_exam_year")
+                    teacher_cur.execute("RELEASE SAVEPOINT cbe_latest_school_exam_year")
+                except Exception:
+                    pass
+            try:
+                teacher_cur.execute("SAVEPOINT cbe_current_class_teacher")
+                current_rows=teacher_cur.execute("""SELECT a.class_id,a.teacher_id,t.name AS teacher_name
+                    FROM class_teacher_assignments a LEFT JOIN teachers t
+                      ON t.id=a.teacher_id AND t.school_id=a.school_id
+                    WHERE a.school_id=? ORDER BY a.id DESC""",(sid,)).fetchall()
+                teacher_cur.execute("RELEASE SAVEPOINT cbe_current_class_teacher")
+                for item in current_rows:
+                    current_class_teachers.setdefault(int(item["class_id"]),str(item["teacher_name"] or "Not assigned"))
+            except Exception as current_exc:
+                try:
+                    teacher_cur.execute("ROLLBACK TO SAVEPOINT cbe_current_class_teacher")
+                    teacher_cur.execute("RELEASE SAVEPOINT cbe_current_class_teacher")
+                except Exception:
+                    pass
+                print("MABALE_ICT CBE CURRENT CLASS TEACHER WARNING:",repr(current_exc),flush=True)
+        finally:
+            teacher_con.close()
+    if section=="teacher" and not filters["teacher_id"]:
+        packets=[]
+        seen=set()
+        for g in groups:
+            teacher_key=(g["teacher_id"],g["teacher"])
+            if teacher_key not in seen:
+                seen.add(teacher_key);packets.append(teacher_key)
+        # The report is a multi-sheet packet: one independently headed sheet per teacher.
+    elif section=="stream" and not (filters["class_id"] and filters["stream"]):
+        packets=[]
+        seen=set()
+        for g in groups:
+            stream_key=(g["class_id"],g["class_name"],g["stream"])
+            if stream_key not in seen:
+                seen.add(stream_key);packets.append(stream_key)
+    else:
+        packets=[]
+    buffer=BytesIO()
+    doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=10*mm,leftMargin=10*mm,topMargin=11*mm,bottomMargin=14*mm)
+    styles=getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="CBEHead",parent=styles["Title"],fontSize=16,leading=19,alignment=1,textColor=colors.HexColor("#205a36"),spaceAfter=2))
+    styles.add(ParagraphStyle(name="CBESub",parent=styles["Normal"],fontSize=8,leading=10,alignment=1,textColor=colors.HexColor("#526b59")))
+    styles.add(ParagraphStyle(name="CBESection",parent=styles["Heading2"],fontSize=10,leading=12,textColor=colors.HexColor("#205a36"),spaceBefore=6,spaceAfter=4))
+    styles.add(ParagraphStyle(name="CBECell",parent=styles["BodyText"],fontSize=7,leading=8,wordWrap="CJK"))
+    styles.add(ParagraphStyle(name="CBECellHead",parent=styles["BodyText"],fontName="Helvetica-Bold",fontSize=7,leading=8,wordWrap="CJK"))
+    story=[]
+    school_name=str(school["name"] or "Mabale_ICT") if school else "Mabale_ICT"
+    def add_sheet(sheet_title,sheet_groups):
+        sheet_story=[]
+        sheet_story.append(Paragraph(escape(school_name),styles["CBEHead"]))
+        sheet_story.append(Paragraph("EXTERNAL EXAMINATION ANALYSIS · %s"%escape(sheet_title.upper()),styles["CBESub"]))
+        exam_summary=sorted({"%s ◇ %s ◇ %s"%(item["assessment_type"],item["exam_year"],item["exam_name"]) for g in sheet_groups for item in g["items"]})
+        sheet_story.append(Paragraph(escape("   |   ".join(exam_summary)),styles["CBESub"]))
+        sheet_story.append(Spacer(1,5))
+        if section=="teacher" and sheet_groups:
+            sheet_story.append(Paragraph("Teacher: "+escape(sheet_groups[0]["teacher"]),styles["CBESection"]))
+        if section=="stream" and sheet_groups:
+            sheet_story.append(Paragraph("Class / Stream: "+escape(sheet_groups[0]["class_name"]+" / "+sheet_groups[0]["stream"]),styles["CBESection"]))
+            class_id=int(sheet_groups[0]["class_id"] or 0)
+            class_teacher_details=[]
+            saved_class_teacher_map=sheet_groups[0].get("class_teacher_by_year",{})
+            for selected_year in selected_years:
+                class_teacher=saved_class_teacher_map.get(str(selected_year))
+                if class_teacher in (None,"","Not assigned","Not recorded"):
+                    class_teacher=historical_class_teachers.get((class_id,selected_year))
+                if not class_teacher and (not latest_school_exam_year or selected_year>=latest_school_exam_year):
+                    class_teacher=current_class_teachers.get(class_id,"Not assigned")
+                class_teacher_details.append("%s: %s"%(selected_year,class_teacher or "Not assigned"))
+            if class_teacher_details:
+                sheet_story.append(Paragraph("Class teacher by cohort: "+escape("   |   ".join(class_teacher_details)),styles["CBESub"]))
+        if section=="school":
+            headers=["Assessment","Subject","Learners","Entries","Mean points","Highest","Lowest","Overall rank"]
+            data=[[g["assessment_type"],g["subject"],g["learners"],g["entries"],g["mean"],g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
+        elif section=="teacher":
+            headers=["Subject","Class","Stream","Learners","Mean points","School mean","Gap","Highest","Lowest","Subject rank","Overall rank"]
+            data=[[g["subject"],g["class_name"],g["stream"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]] for g in sheet_groups]
+        elif section=="stream":
+            headers=["Subject","Class teacher by cohort","Learners","Mean points","Class mean","Gap","Highest","Lowest","Subject rank","Overall rank"]
+            data=[[g["subject"]," | ".join("%s: %s"%(year,name) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]] for g in sheet_groups]
+        else:
+            headers=["Assessment","Year","Examination","Subject","Learners","Entries","Mean points","Previous mean","Change","Highest","Lowest","Subject rank","Overall rank"]
+            data=[[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],g["mean"],g.get("previous_mean"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]] for g in sheet_groups]
+        section_heading={
+            "school":"Whole-school external subject outcomes",
+            "teacher":"Teacher-level subject outcomes and school benchmarks",
+            "stream":"Stream-level subject outcomes and class benchmarks",
+            "comparative":"Comparative external subject outcomes and trends",
+        }[section]
+        sheet_story.append(Paragraph("<u>%s</u>"%escape(section_heading),styles["CBESection"]))
+        table_data=[[Paragraph(escape(str(h)),styles["CBECellHead"]) for h in headers]]
+        for row in data:
+            table_data.append([Paragraph(escape("—" if v is None else str(v)),styles["CBECell"]) for v in row])
+        widths=[(landscape(A4)[0]-22*mm)/len(headers)]*len(headers)
+        table=Table(table_data,colWidths=widths,repeatRows=1,hAlign="LEFT")
+        table.setStyle(TableStyle([
+            ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee")),
+            ("TEXTCOLOR",(0,0),(-1,0),colors.HexColor("#254b35")),
+            ("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),
+            ("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+            ("LEFTPADDING",(0,0),(-1,-1),4),("RIGHTPADDING",(0,0),(-1,-1),4),
+            ("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4),
+        ]))
+        sheet_story.append(table)
+        sheet_story.append(Spacer(1,5))
+        chart_items=sorted(sheet_groups,key=lambda group:group["mean"] if group["mean"] is not None else -1,reverse=True)[:10]
+        if chart_items:
+            sheet_story.append(Paragraph("Visual Performance Dashboard · Mean Points",styles["CBESection"]))
+            chart=Drawing(doc.width,76)
+            maximum_by_type={}
+            for group in chart_items:
+                atype=group["assessment_type"]
+                maximum_by_type[atype]=max(maximum_by_type.get(atype,0),float(group["mean"] or 0))
+            label_width=min(90,doc.width*.24)
+            plot_width=doc.width-label_width-42
+            for chart_index,group in enumerate(chart_items):
+                y=65-chart_index*7
+                if section=="teacher": label="%s · %s"%(group["teacher"],group["subject"])
+                elif section=="stream": label="%s · %s"%(group["class_name"],group["subject"])
+                elif section=="comparative": label="%s · %s"%(group["exam_name"],group["subject"])
+                else: label="%s · %s"%(group["assessment_type"],group["subject"])
+                chart.add(String(0,y,label[:26],fontName="Helvetica",fontSize=5.8,fillColor=colors.HexColor("#40594a")))
+                bar_width=max(1,plot_width*float(group["mean"] or 0)/(maximum_by_type.get(group["assessment_type"]) or 1))
+                chart.add(Rect(label_width,y-2,bar_width,4,fillColor=colors.HexColor("#398052"),strokeColor=None))
+                chart.add(String(label_width+bar_width+4,y,str(round(float(group["mean"] or 0),2)),fontName="Helvetica",fontSize=5.8,fillColor=colors.HexColor("#40594a")))
+            sheet_story.append(chart)
+        sheet_story.append(Spacer(1,7))
+        grade_columns=[]
+        for group in sheet_groups:
+            for grade in group["grade_counts"]:
+                pair=(group["assessment_type"],grade)
+                if pair not in grade_columns: grade_columns.append(pair)
+        if grade_columns:
+            sheet_story.append(Paragraph("Grade Distribution Analysis per Subject, Class and Stream",styles["CBESection"]))
+            grade_headers=["%s %s"%(atype,grade) for atype,grade in grade_columns]
+            dist_data=[[Paragraph(escape(x),styles["CBECellHead"]) for x in (["Subject / Group"]+grade_headers+["Total"])]]
+            for group in sheet_groups:
+                if section=="school": descriptor=group["subject"]
+                elif section=="teacher": descriptor=group["subject"]+" · "+group["class_name"]+" · "+group["stream"]
+                elif section=="stream": descriptor=group["subject"]
+                else: descriptor=group["year"]+" · "+group["exam_name"]+" · "+group["subject"]
+                dist_data.append([Paragraph(escape(descriptor),styles["CBECell"])]+
+                    [Paragraph(str(group["grade_counts"].get(grade,0) if group["assessment_type"]==atype else 0),styles["CBECell"]) for atype,grade in grade_columns]+
+                    [Paragraph(str(group["entries"]),styles["CBECell"])])
+            dist_widths=[70*mm]+[max(12*mm,min(20*mm,190*mm/max(1,len(grade_columns))))]*len(grade_columns)+[18*mm]
+            dist_table=Table(dist_data,colWidths=dist_widths,repeatRows=1,hAlign="LEFT")
+            dist_table.setStyle(TableStyle([
+                ("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),
+                ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee")),
+                ("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+                ("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),
+                ("TOPPADDING",(0,0),(-1,-1),3),("BOTTOMPADDING",(0,0),(-1,-1),3),
+            ]))
+            sheet_story.append(dist_table)
+        sheet_story.append(Spacer(1,7))
+        grade_counts={}
+        for g in sheet_groups:
+            for grade,count in g["grade_counts"].items():
+                grade_key=(g["assessment_type"],grade)
+                grade_counts[grade_key]=grade_counts.get(grade_key,0)+count
+        if grade_counts:
+            sheet_story.append(Paragraph("Overall grade totals",styles["CBESection"]))
+            grade_data=[[Paragraph("Assessment / Grade",styles["CBECellHead"]),Paragraph("Entries",styles["CBECellHead"])]]
+            grade_data += [[Paragraph(escape(k[0]+" "+k[1]),styles["CBECell"]),Paragraph(str(v),styles["CBECell"])] for k,v in sorted(grade_counts.items())]
+            gt=Table(grade_data,colWidths=[35*mm,25*mm])
+            gt.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee"))]))
+            sheet_story.append(gt)
+        sheet_rows=[item for group in sheet_groups for item in group["items"]]
+        learner_rankings=_cbe_candidate_summaries(sheet_rows)
+        max_candidate_rank=5 if section in ("teacher","stream") else 10
+        learner_rankings=[item for item in learner_rankings if item["rank"]<=max_candidate_rank]
+        if section in ("teacher","stream"):
+            learner_rankings=learner_rankings[:5]
+        if learner_rankings:
+            sheet_story.append(Spacer(1,6))
+            sheet_story.append(Paragraph("Leading Learner Performance Register",styles["CBESection"]))
+            learner_data=[[Paragraph(escape(x),styles["CBECellHead"]) for x in
+                ["Assessment","Year","Rank","Candidate No.","Learner","Class / Stream","Subjects","Mean points"]]]
+            for learner in learner_rankings:
+                learner_data.append([Paragraph(escape(str(value)),styles["CBECell"]) for value in [
+                    learner["assessment_type"],learner["year"],learner["rank"],learner["candidate_no"],
+                    learner["candidate_name"],learner["class_name"]+" / "+learner["stream"],
+                    learner["subjects"],"%.2f"%learner["mean"] if learner["mean"] is not None else "—"
+                ]])
+            learner_table=Table(learner_data,colWidths=[24*mm,15*mm,12*mm,28*mm,48*mm,55*mm,16*mm,22*mm],repeatRows=1)
+            learner_table.setStyle(TableStyle([
+                ("GRID",(0,0),(-1,-1),0.4,colors.HexColor("#9eafa2")),
+                ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee")),
+                ("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+                ("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),
+                ("TOPPADDING",(0,0),(-1,-1),3),("BOTTOMPADDING",(0,0),(-1,-1),3),
+            ]))
+            sheet_story.append(learner_table)
+        gender_summary={}
+        for learner in _cbe_candidate_summaries(sheet_rows):
+            key=(learner["assessment_type"],learner["gender"])
+            gender_summary.setdefault(key,[]).append(learner["mean"])
+        if gender_summary:
+            sheet_story.append(Spacer(1,5))
+            sheet_story.append(Paragraph("Gender Performance Summary",styles["CBESection"]))
+            gender_data=[[Paragraph("Assessment",styles["CBECellHead"]),Paragraph("Gender",styles["CBECellHead"]),
+                          Paragraph("Candidates",styles["CBECellHead"]),Paragraph("Mean points",styles["CBECellHead"])]]
+            for (atype,gender),values in sorted(gender_summary.items()):
+                clean=[value for value in values if value is not None]
+                gender_data.append([Paragraph(escape(atype),styles["CBECell"]),Paragraph(escape(gender),styles["CBECell"]),
+                    Paragraph(str(len(values)),styles["CBECell"]),
+                    Paragraph("%.2f"%(sum(clean)/len(clean)) if clean else "—",styles["CBECell"])])
+            gender_table=Table(gender_data,colWidths=[35*mm,35*mm,30*mm,35*mm],repeatRows=1)
+            gender_table.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.4,colors.HexColor("#9eafa2")),
+                ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee"))]))
+            sheet_story.append(gender_table)
+        if section == "school":
+            sheet_story.append(Spacer(1,8))
+            sheet_story.append(Paragraph("Declaration and Approvals",styles["CBESection"]))
+            sheet_story.append(Paragraph(
+                "This external examination analysis has been compiled from the learner results saved in the Mabale_ICT External Examination workspace. "
+                "The points and achievement grades shown are retained as recorded for the selected assessment scope.",
+                styles["CBECell"]
+            ))
+            approval_data=[
+                [Paragraph("<b>Prepared by</b><br/><br/>Name: __________________________<br/>Signature: ______________________<br/>Date: __________________________",styles["CBECell"]),
+                 Paragraph("<b>Verified by</b><br/><br/>Name: __________________________<br/>Signature: ______________________<br/>Date: __________________________",styles["CBECell"]),
+                 Paragraph("<b>Approved by</b><br/><br/>Name: __________________________<br/>Signature: ______________________<br/>Date: __________________________",styles["CBECell"])]
+            ]
+            approval_table=Table(approval_data,colWidths=[doc.width/3]*3,rowHeights=[32*mm])
+            approval_table.setStyle(TableStyle([
+                ("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),
+                ("VALIGN",(0,0),(-1,-1),"TOP"),
+                ("LEFTPADDING",(0,0),(-1,-1),7),("RIGHTPADDING",(0,0),(-1,-1),7),
+                ("TOPPADDING",(0,0),(-1,-1),7),("BOTTOMPADDING",(0,0),(-1,-1),7),
+            ]))
+            sheet_story.append(approval_table)
+        if section in ("teacher","stream"):
+            story.append(KeepInFrame(doc.width,doc.height,sheet_story,mode="shrink",hAlign="CENTER",vAlign="TOP"))
+        else:
+            story.extend(sheet_story)
+    if packets:
+        for index,packet in enumerate(packets):
+            if index: story.append(PageBreak())
+            if section=="teacher":
+                sheet_groups=[g for g in groups if (g["teacher_id"],g["teacher"])==packet]
+                add_sheet(packet[1],sheet_groups)
+            else:
+                sheet_groups=[g for g in groups if (g["class_id"],g["class_name"],g["stream"])==packet]
+                add_sheet(packet[1]+" "+packet[2],sheet_groups)
+    else:
+        add_sheet({"school":"Whole School","teacher":"Teacher Analysis","stream":"Stream Analysis","comparative":"Comparative Analysis"}[section],groups)
+    school_logo_data = str(school["logo_data"] or "") if school and "logo_data" in school.keys() else ""
+    def footer(canvas,document):
+        canvas.saveState()
+        page_width,page_height=landscape(A4)
+        if section in ("teacher","stream") and school_logo_data:
+            try:
+                import base64
+                from reportlab.lib.utils import ImageReader
+                raw_logo=school_logo_data.split(",",1)[1] if school_logo_data.startswith("data:") and "," in school_logo_data else school_logo_data
+                logo_reader=ImageReader(BytesIO(base64.b64decode(raw_logo)))
+                logo_size=15*mm
+                logo_y=page_height-21*mm
+                canvas.drawImage(logo_reader,11*mm,logo_y,width=logo_size,height=logo_size,preserveAspectRatio=True,anchor="c",mask="auto")
+                canvas.drawImage(logo_reader,page_width-11*mm-logo_size,logo_y,width=logo_size,height=logo_size,preserveAspectRatio=True,anchor="c",mask="auto")
+            except Exception as logo_exc:
+                print("MABALE_ICT CBE ANALYSIS LOGO WARNING:",repr(logo_exc),flush=True)
+        canvas.setStrokeColor(colors.HexColor("#9aab9e"))
+        canvas.setLineWidth(.65)
+        canvas.rect(6*mm,6*mm,page_width-12*mm,page_height-12*mm,stroke=1,fill=0)
+        canvas.setStrokeColor(colors.HexColor("#d7e3d9"))
+        canvas.setLineWidth(.45)
+        canvas.line(11*mm,11*mm,page_width-11*mm,11*mm)
+        canvas.setFont("Helvetica",7)
+        canvas.setFillColor(colors.HexColor("#617468"))
+        canvas.drawString(11*mm,7*mm,"Mabale_ICT Software · Generated "+datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%d %B %Y"))
+        canvas.drawRightString(page_width-11*mm,7*mm,"Page %s"%document.page)
+        canvas.restoreState()
+    doc.build(story,onFirstPage=footer,onLaterPages=footer)
+    from fastapi.responses import Response
+    filename="Mabale_ICT_External_%s_Analysis.pdf"%section.title()
+    return Response(content=buffer.getvalue(),media_type="application/pdf",
+        headers={"Content-Disposition":'attachment; filename="%s"'%filename})
+
+
+
+
+
+@router.get("/app/academics/external-analysis/cbe/analysis/school/executive-pdf")
+def cbe_school_executive_pdf(request: Request):
+    return cbe_analysis_pdf(request,"school")
+
+
+@router.get("/app/academics/external-analysis/cbe/marksheet")
+def cbe_marksheet_page(request: Request):
+    sid, denied = _cbe_guard(request)
+    if denied:
+        return denied
+    _db,_,_,_=_cbe_helpers()
+    con=_db()
+    try:
+        cur=con.cursor()
+        _cbe_schema(cur)
+        all_rows,rows,filters=_cbe_filtered_rows(cur,sid,request)
+    finally:
+        con.close()
+    def opts(items,selected,label):
+        return "<option value=''>%s</option>"%escape(label)+"".join(
+            "<option value='%s' %s>%s</option>"%(escape(str(k),quote=True),"selected" if str(k)==str(selected) else "",escape(str(v)))
+            for k,v in items)
+    type_opts=opts([(x,x) for x in sorted({r["assessment_type"] for r in all_rows})],filters["assessment_type"],"All assessment types")
+    year_opts=opts([(x,x) for x in sorted({r["exam_year"] for r in all_rows},reverse=True)],filters["year"],"All years")
+    exam_opts=opts([(x,x) for x in sorted({r["exam_name"] for r in all_rows})],filters["exam_name"],"All examinations")
+    class_values={}
+    subject_values={}
+    teacher_values={}
+    for r in all_rows:
+        if r.get("class_id") is not None: class_values[str(r["class_id"])]=str(r.get("class_name") or "")
+        if r.get("subject_id") is not None: subject_values[str(r["subject_id"])]=str(r.get("subject_name") or "")
+        if r.get("teacher_id") is not None: teacher_values[str(r["teacher_id"])]=str(r.get("teacher_name") or "")
+    class_opts=opts(sorted(class_values.items(),key=lambda x:x[1]),filters["class_id"],"All classes")
+    subject_opts=opts(sorted(subject_values.items(),key=lambda x:x[1]),filters["subject_id"],"All subjects")
+    teacher_opts=opts(sorted(teacher_values.items(),key=lambda x:x[1]),filters["teacher_id"],"All subject teachers")
+    stream_opts=opts([(v,v) for v in sorted({str(r.get("stream_name") or "No stream") for r in all_rows})],filters["stream"],"All streams")
+    total_candidates=len({(r["assessment_type"],r["exam_year"],r["exam_name"],r["candidate_no"]) for r in rows})
+    selected_types={str(r.get("assessment_type") or "") for r in rows}
+    candidate_points={}
+    if len(selected_types)==1:
+        for r in rows:
+            key=(str(r.get("exam_year") or ""),str(r.get("exam_name") or ""),str(r.get("candidate_no") or r.get("candidate_name") or ""))
+            try:candidate_points.setdefault(key,[]).append(float(r.get("points")))
+            except (TypeError,ValueError):pass
+    mean=(sum(sum(v)/len(v) for v in candidate_points.values())/len(candidate_points)) if candidate_points else None
+    mean_label="%.2f"%mean if mean is not None else "—"
+    body_rows=[[r.get("candidate_no"),r.get("candidate_name"),r.get("gender") or "—",r.get("class_name"),
+                r.get("stream_name") or "No stream",r.get("subject_name"),r.get("points"),r.get("official_grade"),
+                r.get("teacher_name") or "Unassigned",r.get("class_teacher_name") or "Not assigned"] for r in rows]
+    table=_cbe_analysis_html_table(["Candidate No.","Learner","Gender","Class","Stream","Subject","Points","Grade","Subject teacher","Class teacher"],body_rows)
+    query=request.url.query
+    entry_params={key:filters[key] for key in ("assessment_type","year","exam_name","class_id","subject_id") if filters.get(key)}
+    edit_link=("<a class='btn alt' href='/app/academics/external-analysis/cbe/entry?%s'>Edit selected MarkSheet</a>"%urlencode(entry_params)) if all(filters.get(key) for key in ("assessment_type","year","exam_name","class_id","subject_id")) else ""
+    body="""<section class='hero'><div class='crumb' style='color:#dcefe2'>CBE RESULT SHEETS</div><h1>External Examination MarkSheet</h1>
+    <p>View, print and export saved KJSEA and KSSEA learner results in class-and-subject MarkSheet sheets.</p></section>
+    <div class='actions'><a class='btn alt' href='/app/academics/external-analysis'>External Examination Home</a>
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/entry'>Enter results</a>%s
+    <button class='btn' type='button' onclick="document.getElementById('cbeMarksheetFilters').showModal()">Select Filters</button>
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/csv?%s'>Download CSV</a>
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/pdf?%s'>Download PDF sheets</a>
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/pdf?%s' target='_blank' rel='noopener'>Print MarkSheet</a></div>
+    <section class='tiles'><div class='tile'><h3>%s</h3><p>Learners represented</p></div><div class='tile'><h3>%s</h3><p>Subject result entries</p></div>
+    <div class='tile'><h3>%s</h3><p>Mean points within the selected assessment scale</p></div></section>
+    <section class='panel'><h2>Saved learner MarkSheet</h2>%s</section>
+    <dialog id='cbeMarksheetFilters'><form method='get'><div class='modal-head'><h3>Filter MarkSheet records</h3><button type='button' class='close' onclick="this.closest('dialog').close()">✕</button></div>
+    <div class='modal-body'><div class='filters'><label>Assessment type<select name='assessment_type'>%s</select></label>
+    <label>Year<select name='year'>%s</select></label><label>Examination<select name='exam_name'>%s</select></label>
+    <label>Class<select name='class_id'>%s</select></label><label>Stream<select name='stream'>%s</select></label>
+    <label>Subject<select name='subject_id'>%s</select></label><label>Subject teacher<select name='teacher_id'>%s</select></label></div></div>
+    <div class='modal-foot'><a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet'>Clear</a><button class='btn' type='submit'>Apply filters</button></div></form></dialog>""" % (
+        edit_link,query,query,query,total_candidates,len(rows),mean_label,table,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts,teacher_opts)
+    return _cbe_page("External Examination MarkSheet",body)
+
+
+@router.get("/app/academics/external-analysis/cbe/marksheet/csv")
+def cbe_marksheet_csv(request: Request):
+    sid,denied=_cbe_guard(request)
+    if denied:return denied
+    import csv
+    from io import StringIO
+    _db,_,_,_=_cbe_helpers()
+    con=_db()
+    try:
+        cur=con.cursor()
+        _cbe_schema(cur)
+        _all,rows,_filters=_cbe_filtered_rows(cur,sid,request)
+    finally:con.close()
+    output=StringIO();writer=csv.writer(output)
+    writer.writerow(["Assessment type","Year","Examination","Candidate No.","Learner","Gender","Class","Stream","Subject","Points","Official grade","Subject teacher","Class teacher"])
+    for r in rows:
+        writer.writerow([r.get("assessment_type"),r.get("exam_year"),r.get("exam_name"),r.get("candidate_no"),
+            r.get("candidate_name"),r.get("gender"),r.get("class_name"),r.get("stream_name"),r.get("subject_name"),
+            r.get("points"),r.get("official_grade"),r.get("teacher_name"),r.get("class_teacher_name")])
+    from fastapi.responses import Response
+    return Response(content="\ufeff"+output.getvalue(),media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition":'attachment; filename="Mabale_ICT_External_MarkSheet.csv"'})
+
+
+@router.get("/app/academics/external-analysis/cbe/marksheet/pdf")
+def cbe_marksheet_pdf(request: Request):
+    sid,denied=_cbe_guard(request)
+    if denied:return denied
+    from io import BytesIO
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4,landscape
+    from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle,PageBreak
+    _db,_,_,_=_cbe_helpers()
+    con=_db()
+    try:
+        cur=con.cursor()
+        _cbe_schema(cur)
+        _all,rows,_filters=_cbe_filtered_rows(cur,sid,request)
+        school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
+    finally:con.close()
+    grouped={}
+    for r in rows:
+        key=(r.get("assessment_type"),r.get("exam_year"),r.get("exam_name"),r.get("class_name"),r.get("stream_name"),r.get("subject_name"))
+        grouped.setdefault(key,[]).append(r)
+    buffer=BytesIO()
+    doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=10*mm,leftMargin=10*mm,topMargin=12*mm,bottomMargin=15*mm)
+    styles=getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="CBE_Mark_Head",parent=styles["Title"],fontSize=16,leading=19,alignment=1,textColor=colors.HexColor("#205a36")))
+    styles.add(ParagraphStyle(name="CBE_Mark_Sub",parent=styles["Normal"],fontSize=8,leading=10,alignment=1,textColor=colors.HexColor("#526b59")))
+    styles.add(ParagraphStyle(name="CBE_Mark_Cell",parent=styles["BodyText"],fontSize=7,leading=8))
+    styles.add(ParagraphStyle(name="CBE_Mark_Cell_Head",parent=styles["BodyText"],fontName="Helvetica-Bold",fontSize=7,leading=8))
+    story=[]
+    school_name=str(school["name"] or "Mabale_ICT") if school else "Mabale_ICT"
+    for index,(key,items) in enumerate(sorted(grouped.items(),key=lambda x:tuple(str(v or "") for v in x[0]))):
+        if index:story.append(PageBreak())
+        atype,year,exam,class_name,stream,subject=key
+        story.append(Paragraph(escape(school_name),styles["CBE_Mark_Head"]))
+        story.append(Paragraph("EXTERNAL EXAMINATION MARKSHEET",styles["CBE_Mark_Sub"]))
+        story.append(Spacer(1,4))
+        details="%s  ◇  %s  ◇  %s<br/>Class: %s  ◇  Stream: %s  ◇  Subject: %s" % (
+            escape(str(atype)),escape(str(year)),escape(str(exam)),escape(str(class_name)),
+            escape(str(stream or "No stream")),escape(str(subject)))
+        story.append(Paragraph(details,styles["CBE_Mark_Sub"]))
+        story.append(Spacer(1,7))
+        teacher_label=str(items[0].get("teacher_name") or "Unassigned")
+        class_teacher_label=str(items[0].get("class_teacher_name") or "Not assigned")
+        details += "<br/>Subject teacher: %s   ◇   Class teacher: %s" % (escape(teacher_label),escape(class_teacher_label))
+        story[-2]=Paragraph(details,styles["CBE_Mark_Sub"])
+        headers=["No.","Candidate No.","Learner","Gender","Points","Grade","Subject teacher","Class teacher"]
+        data=[[Paragraph(escape(x),styles["CBE_Mark_Cell_Head"]) for x in headers]]
+        for pos,r in enumerate(sorted(items,key=lambda x:str(x.get("candidate_name") or "").casefold()),1):
+            vals=[pos,r.get("candidate_no"),r.get("candidate_name"),r.get("gender") or "—",r.get("points"),r.get("official_grade"),r.get("teacher_name") or "Unassigned",r.get("class_teacher_name") or "Not assigned"]
+            data.append([Paragraph(escape(str(v if v is not None else "—")),styles["CBE_Mark_Cell"]) for v in vals])
+        widths=[10*mm,28*mm,65*mm,16*mm,18*mm,18*mm,48*mm,48*mm]
+        table=Table(data,colWidths=widths,repeatRows=1,hAlign="LEFT")
+        table.setStyle(TableStyle([
+            ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee")),
+            ("GRID",(0,0),(-1,-1),0.5,colors.HexColor("#8fa294")),
+            ("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+            ("LEFTPADDING",(0,0),(-1,-1),5),("RIGHTPADDING",(0,0),(-1,-1),5),
+            ("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5),
+        ]))
+        story.append(table)
+        story.append(Spacer(1,7))
+        story.append(Paragraph("Learners assessed: %s   |   Mean points: %.2f" % (
+            len({r.get("candidate_no") for r in items}),
+            sum(float(r.get("points") or 0) for r in items)/max(1,len(items))),styles["CBE_Mark_Sub"]))
+        grade_counts={}
+        for r in items:
+            grade=str(r.get("official_grade") or "—")
+            grade_counts[grade]=grade_counts.get(grade,0)+1
+        grade_data=[[Paragraph("Grade",styles["CBE_Mark_Cell_Head"]),Paragraph("Entries",styles["CBE_Mark_Cell_Head"]),Paragraph("Share",styles["CBE_Mark_Cell_Head"])]]
+        grade_data += [[Paragraph(escape(grade),styles["CBE_Mark_Cell"]),Paragraph(str(count),styles["CBE_Mark_Cell"]),
+                        Paragraph("%.1f%%"%(count*100/max(1,len(items))),styles["CBE_Mark_Cell"])]
+                       for grade,count in sorted(grade_counts.items())]
+        grade_table=Table(grade_data,colWidths=[30*mm,25*mm,25*mm])
+        grade_table.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#8fa294")),
+            ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee"))]))
+        story.append(Spacer(1,4));story.append(grade_table)
+    if not story:
+        story.append(Paragraph("No external examination results match the selected MarkSheet filters.",styles["CBE_Mark_Sub"]))
+    school_logo_data=str(school["logo_data"] or "") if school and "logo_data" in school.keys() else ""
+    def footer(canvas,document):
+        canvas.saveState()
+        page_width,page_height=landscape(A4)
+        if school_logo_data:
+            try:
+                import base64
+                from reportlab.lib.utils import ImageReader
+                raw_logo=school_logo_data.split(",",1)[1] if school_logo_data.startswith("data:") and "," in school_logo_data else school_logo_data
+                logo_reader=ImageReader(BytesIO(base64.b64decode(raw_logo)))
+                logo_size=15*mm;logo_y=page_height-21*mm
+                canvas.drawImage(logo_reader,11*mm,logo_y,width=logo_size,height=logo_size,preserveAspectRatio=True,anchor="c",mask="auto")
+                canvas.drawImage(logo_reader,page_width-11*mm-logo_size,logo_y,width=logo_size,height=logo_size,preserveAspectRatio=True,anchor="c",mask="auto")
+            except Exception as logo_exc:
+                print("MABALE_ICT CBE MARKSHEET LOGO WARNING:",repr(logo_exc),flush=True)
+        canvas.setStrokeColor(colors.HexColor("#9aab9e"));canvas.setLineWidth(.65)
+        canvas.rect(6*mm,6*mm,page_width-12*mm,page_height-12*mm,stroke=1,fill=0)
+        canvas.setFont("Helvetica",7);canvas.setFillColor(colors.HexColor("#718077"))
+        canvas.drawString(11*mm,7*mm,"Mabale_ICT Software · "+datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%d %B %Y"))
+        canvas.drawRightString(page_width-11*mm,7*mm,"Page %s"%document.page)
+        canvas.restoreState()
+    doc.build(story,onFirstPage=footer,onLaterPages=footer)
+    from fastapi.responses import Response
+    return Response(content=buffer.getvalue(),media_type="application/pdf",
+        headers={"Content-Disposition":'attachment; filename="Mabale_ICT_External_MarkSheet.pdf"'})
+
