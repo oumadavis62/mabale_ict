@@ -51,12 +51,31 @@ def _cbe_schema(cur):
         )
     """)
     # Safe additive migration for databases that already created the first CBE schema.
+    existing_columns = set()
     try:
-        existing_columns = {
-            str(row["name"]) for row in cur.execute("PRAGMA table_info(cbe_external_results)").fetchall()
-        }
+        cur.execute("SAVEPOINT cbe_schema_columns_pragma")
+        pragma_rows = cur.execute("PRAGMA table_info(cbe_external_results)").fetchall()
+        cur.execute("RELEASE SAVEPOINT cbe_schema_columns_pragma")
+        existing_columns = {str(row["name"]) for row in pragma_rows}
     except Exception:
-        existing_columns = set()
+        try:
+            cur.execute("ROLLBACK TO SAVEPOINT cbe_schema_columns_pragma")
+            cur.execute("RELEASE SAVEPOINT cbe_schema_columns_pragma")
+        except Exception:
+            pass
+    if not existing_columns:
+        try:
+            cur.execute("SAVEPOINT cbe_schema_columns_info")
+            info_rows = cur.execute("""SELECT column_name FROM information_schema.columns
+                WHERE table_name='cbe_external_results'""").fetchall()
+            cur.execute("RELEASE SAVEPOINT cbe_schema_columns_info")
+            existing_columns = {str(row["column_name"]) for row in info_rows}
+        except Exception:
+            try:
+                cur.execute("ROLLBACK TO SAVEPOINT cbe_schema_columns_info")
+                cur.execute("RELEASE SAVEPOINT cbe_schema_columns_info")
+            except Exception:
+                pass
     for column_name, definition in (
         ("student_id", "INTEGER"),
         ("class_id", "INTEGER"),
@@ -66,6 +85,7 @@ def _cbe_schema(cur):
     ):
         if column_name not in existing_columns:
             cur.execute("ALTER TABLE cbe_external_results ADD COLUMN %s %s" % (column_name, definition))
+            existing_columns.add(column_name)
 
 
 def _cbe_guard(request):
