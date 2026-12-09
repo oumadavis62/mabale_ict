@@ -661,8 +661,7 @@ async def cbe_results_save(request: Request):
             if not class_teacher_id_text.isdigit():
                 con.rollback()
                 return HTMLResponse("Select a valid class teacher.",400)
-            selected_teacher=cur.execute("""SELECT id,name FROM teachers
-                WHERE id=? AND school_id=? AND lower(coalesce(role,'')) LIKE '%teacher%'""",
+            selected_teacher=cur.execute("SELECT id,name FROM teachers WHERE id=? AND school_id=?",
                 (int(class_teacher_id_text),sid)).fetchone()
             if not selected_teacher:
                 con.rollback()
