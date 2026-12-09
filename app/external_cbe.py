@@ -170,7 +170,7 @@ def cbe_legacy_external_page(request: Request, exam_type: str = "", year: str = 
             "action='/app/academics/external-analysis'",
             "action='/app/academics/external-analysis/legacy'"
         )
-        return HTMLResponse(page, status_code=response.status_code, headers=dict(response.headers))
+        return HTMLResponse(page, status_code=response.status_code)
     return response
 
 
