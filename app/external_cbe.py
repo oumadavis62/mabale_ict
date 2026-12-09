@@ -44,6 +44,7 @@ def _cbe_schema(cur):
             subject_name TEXT NOT NULL,
             teacher_id INTEGER,
             teacher_name TEXT NOT NULL DEFAULT '',
+            class_teacher_name TEXT NOT NULL DEFAULT '',
             points REAL NOT NULL,
             official_grade TEXT NOT NULL,
             recorded_at TEXT NOT NULL DEFAULT '',
@@ -82,6 +83,7 @@ def _cbe_schema(cur):
         ("subject_id", "INTEGER"),
         ("teacher_id", "INTEGER"),
         ("teacher_name", "TEXT NOT NULL DEFAULT ''"),
+        ("class_teacher_name", "TEXT NOT NULL DEFAULT ''"),
     ):
         if column_name not in existing_columns:
             cur.execute("ALTER TABLE cbe_external_results ADD COLUMN %s %s" % (column_name, definition))
