@@ -642,8 +642,8 @@ async def cbe_results_save(request: Request):
                     assigned = cur.execute("""SELECT a.teacher_id,t.name AS teacher_name
                         FROM teacher_allocations a JOIN teachers t
                           ON t.id=a.teacher_id AND t.school_id=a.school_id
-                        WHERE a.school_id=? AND a.class_id=? AND a.subject_id?
-                        LIMIT 1""".replace("a.subject_id?","a.subject_id=?"), (sid, class_id, subject_id)).fetchone()
+                        WHERE a.school_id=? AND a.class_id=? AND a.subject_id=?
+                        LIMIT 1""", (sid, class_id, subject_id)).fetchone()
                     cur.execute("RELEASE SAVEPOINT cbe_teacher_current_lookup")
                     if assigned:
                         teacher_id = int(assigned["teacher_id"])
