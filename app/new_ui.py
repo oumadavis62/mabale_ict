@@ -23363,7 +23363,7 @@ def class_marksheet_analysis(
             "<a href='/app/academics/marksheet-analysis/pdf?%s' target='_blank' rel='noopener'>Print report</a></div>"
         ) % (export_query, export_query, export_query, export_query)
         external_analysis_tile = (
-            "<section class='msa-external-tile'><a class='msa-external-tile-link' href='/app/academics/external-analysis'>"
+            "<section class='msa-external-tile'><a class='msa-external-tile-link' href='/app/academics/external-analysis' target='_top' rel='noopener'>"
             "<span class='msa-external-tile-icon' aria-hidden='true'>↗</span><span class='msa-external-tile-copy'>"
             "<strong>External Examination Analysis</strong><small>Analyse KCSE, KJSEA and KCBE results using manual entry or Excel/CSV import, candidate and subject insights, year comparisons and branded exports.</small>"
             "</span><span class='msa-external-tile-arrow' aria-hidden='true'>→</span></a></section>"
