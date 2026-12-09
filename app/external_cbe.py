@@ -824,7 +824,9 @@ def _cbe_analysis_page(request, section):
     streams = sorted({str(r.get("stream_name") or "No stream") for r in all_rows})
     teachers = {}
     for r in all_rows:
-        teachers[str(r.get("teacher_id") or "0")] = str(r.get("teacher_name") or "Unassigned")
+        teacher_key=str(r.get("teacher_id") or "0")
+        if teacher_key != "0":
+            teachers[teacher_key] = str(r.get("teacher_name") or "Unassigned")
     subjects = {}
     for r in all_rows:
         subjects[str(r.get("subject_id") or "")] = str(r.get("subject_name") or "Unknown subject")
@@ -900,6 +902,10 @@ def _cbe_analysis_page(request, section):
         for grade in grades_by_type.get(assessment, []):
             if grade not in grade_columns:
                 grade_columns.append(grade)
+    for row in rows:
+        observed_grade=str(row.get("official_grade") or "—")
+        if observed_grade not in grade_columns:
+            grade_columns.append(observed_grade)
     distribution_headers = (["Assessment","Subject"] if section == "school" else
         ["Assessment","Teacher","Subject","Class","Stream"] if section == "teacher" else
         ["Assessment","Class","Stream","Subject"] if section == "stream" else
