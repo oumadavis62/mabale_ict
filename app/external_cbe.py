@@ -649,7 +649,7 @@ def _cbe_analysis_html_table(headers, rows, empty="No external examination resul
     body = "".join("<tr>" + "".join("<td>%s</td>" % escape(str(value if value is not None else "—")) for value in row) + "</tr>" for row in rows)
     if not body:
         body = "<tr><td colspan='%s'>%s</td></tr>" % (len(headers), escape(empty))
-    return "<div class='table-wrap'><table><%s>%s</table></div>" % ("tbody", head + body)
+    return "<div class='table-wrap'><table>%s<tbody>%s</tbody></table></div>" % (head, body)
 
 
 def _cbe_analysis_page(request, section):
@@ -862,7 +862,7 @@ def cbe_analysis_pdf(request: Request, section: str):
     def add_sheet(sheet_title,sheet_groups):
         story.append(Paragraph(escape(school_name),styles["CBEHead"]))
         story.append(Paragraph("EXTERNAL EXAMINATION ANALYSIS · %s"%escape(sheet_title.upper()),styles["CBESub"]))
-        exam_summary=sorted({"%s ◇ %s ◇ %s"%(g["assessment_type"],g["items"][0]["exam_year"],g["items"][0]["exam_name"]) for g in sheet_groups})
+        exam_summary=sorted({"%s ◇ %s ◇ %s"%(item["assessment_type"],item["exam_year"],item["exam_name"]) for g in sheet_groups for item in g["items"]})
         story.append(Paragraph(escape("   |   ".join(exam_summary)),styles["CBESub"]))
         story.append(Spacer(1,5))
         if section=="teacher" and sheet_groups:
