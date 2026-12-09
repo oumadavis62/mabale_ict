@@ -1168,8 +1168,8 @@ def cbe_analysis_pdf(request: Request, section: str):
             headers=["Subject","Class","Stream","Learners","Mean points","School mean","Gap","Highest","Lowest","Rank"]
             data=[[g["subject"],g["class_name"],g["stream"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
         elif section=="stream":
-            headers=["Subject","Learners","Mean points","Class mean","Gap","Highest","Lowest","Rank"]
-            data=[[g["subject"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
+            headers=["Subject","Class teacher by cohort","Learners","Mean points","Class mean","Gap","Highest","Lowest","Rank"]
+            data=[[g["subject"]," | ".join("%s: %s"%(year,name) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
         else:
             headers=["Assessment","Year","Examination","Subject","Learners","Entries","Mean points","Previous mean","Change","Highest","Lowest","Rank"]
             data=[[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],g["mean"],g.get("previous_mean"),g.get("gap"),g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
