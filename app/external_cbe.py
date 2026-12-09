@@ -701,7 +701,7 @@ async def cbe_results_save(request: Request):
             cur.execute("""INSERT INTO cbe_external_results
                 (school_id,assessment_type,exam_year,exam_name,candidate_no,candidate_name,
                  student_id,gender,class_id,class_name,stream_name,subject_id,subject_name,
-                 teacher_id,teacher_name,class_teacher_name,points,official_grade,recorded_at)
+                 teacher_id,teacher_name,class_teacher_id,class_teacher_name,points,official_grade,recorded_at)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(school_id,assessment_type,exam_year,exam_name,candidate_no,subject_name)
                 DO UPDATE SET candidate_name=excluded.candidate_name,student_id=excluded.student_id,
