@@ -504,6 +504,17 @@ async def cbe_results_save(request: Request):
         class_name = str(class_row["name"] or "")
         stream_snapshot = str(class_row["stream"] or "")
         subject_name = str(subject_row["name"] or "")
+        allowed_student_ids = None
+        try:
+            from app.new_ui import _msa_historical_roster
+            roster_key=(class_name,stream_snapshot or "No stream")
+            roster_data=_msa_historical_roster(cur,sid,[{
+                "class_id":class_id,"student_id":0,"exam_year":exam_year,
+                "class_name":roster_key[0],"stream":roster_key[1]
+            }])
+            allowed_student_ids=set(roster_data.get("by_exam_group",{}).get((int(exam_year),roster_key),set()))
+        except Exception as roster_exc:
+            print("MABALE_ICT CBE SAVE COHORT VALIDATION WARNING:",repr(roster_exc),flush=True)
         scheme_rows = cur.execute("SELECT points,grade FROM cbe_grade_points_config WHERE school_id=? AND assessment_type=? AND active=1",
                                   (sid, assessment_type)).fetchall()
         grade_map = {float(r["points"]): str(r["grade"]) for r in scheme_rows}
@@ -573,8 +584,11 @@ async def cbe_results_save(request: Request):
             gender = ""
             if student_id_text.isdigit():
                 student_id = int(student_id_text)
+                if allowed_student_ids is not None and student_id not in allowed_student_ids:
+                    rejected += 1
+                    continue
                 learner = cur.execute("""SELECT id,gender FROM students
-                    WHERE id=? AND school_id=? AND class_id=?""", (student_id, sid, class_id)).fetchone()
+                    WHERE id=? AND school_id=?""", (student_id, sid)).fetchone()
                 if not learner:
                     rejected += 1
                     continue
