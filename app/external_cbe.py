@@ -269,7 +269,8 @@ async def cbe_grade_points_delete(request: Request):
 
 
 @router.get("/app/academics/external-analysis/cbe/entry")
-def cbe_entry_page(request: Request, assessment_type: str = "KJSEA"):
+def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: str = "",
+                   subject_id: str = "", year: str = "", exam_name: str = ""):
     sid, denied = _cbe_guard(request)
     if denied:
         return denied
@@ -282,54 +283,102 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA"):
         _cbe_schema(cur)
         rules = cur.execute("SELECT points,grade FROM cbe_grade_points_config WHERE school_id=? AND assessment_type=? AND active=1 ORDER BY points DESC",
                             (sid, assessment_type)).fetchall()
+        classes = cur.execute("SELECT id,name,stream FROM classes WHERE school_id=? ORDER BY name,stream", (sid,)).fetchall()
+        subjects = cur.execute("SELECT id,name FROM subjects WHERE school_id=? ORDER BY name", (sid,)).fetchall()
+        selected_class = None
+        selected_subject = None
+        students = []
+        try:
+            cid = int(class_id) if str(class_id).isdigit() else 0
+            subid = int(subject_id) if str(subject_id).isdigit() else 0
+        except Exception:
+            cid, subid = 0, 0
+        if cid:
+            selected_class = cur.execute("SELECT id,name,stream FROM classes WHERE id=? AND school_id=?", (cid, sid)).fetchone()
+        if subid:
+            selected_subject = cur.execute("SELECT id,name FROM subjects WHERE id=? AND school_id=?", (subid, sid)).fetchone()
+        if selected_class and selected_subject:
+            students = cur.execute("""SELECT s.id,s.admission_no,s.assessment_no,s.name,s.gender
+                FROM students s WHERE s.school_id=? AND s.class_id=?
+                  AND lower(coalesce(s.status,'active'))='active'
+                  AND NOT EXISTS (SELECT 1 FROM student_graduations sg
+                                  WHERE sg.school_id=s.school_id AND sg.student_id=s.id)
+                ORDER BY s.name""", (sid, cid)).fetchall()
     finally:
         con.close()
     import json
     option_data = json.dumps([{"points": str(r["points"]), "grade": str(r["grade"])} for r in rules]).replace("<", "\\u003c")
     setup_note = "" if rules else "<div class='status'>No grade-and-points mappings are configured for %s yet. Configure the official scheme before entering results.</div>" % assessment_type
+    class_options = "<option value=''>Select class</option>" + "".join(
+        "<option value='%s' %s>%s %s</option>" % (r["id"], "selected" if selected_class and int(r["id"]) == int(selected_class["id"]) else "",
+        escape(str(r["name"] or "")), escape(str(r["stream"] or ""))) for r in classes)
+    subject_options = "<option value=''>Select subject</option>" + "".join(
+        "<option value='%s' %s>%s</option>" % (r["id"], "selected" if selected_subject and int(r["id"]) == int(selected_subject["id"]) else "",
+        escape(str(r["name"] or ""))) for r in subjects)
+    class_label = (str(selected_class["name"] or "") + (" " + str(selected_class["stream"] or "") if str(selected_class["stream"] or "").strip() else "")) if selected_class else ""
+    subject_label = str(selected_subject["name"] or "") if selected_subject else ""
+    entry_rows = ""
+    if students and selected_class and selected_subject:
+        for student in students:
+            candidate_no = str(student["assessment_no"] or student["admission_no"] or "")
+            entry_rows += """<tr>
+<td><input class="grid-input" name="candidate_no" value="%s" required></td>
+<td><input class="grid-input" name="candidate_name" value="%s" required></td>
+<td><input class="grid-input" name="stream_name" value="%s"></td>
+<td><input class="grid-input" name="subject_name" value="%s" required></td>
+<td><select class="point-input cbe-point-select" name="points" required><option value="">Select</option></select></td>
+<td class="grade-preview">—</td></tr>""" % (escape(candidate_no), escape(str(student["name"] or "")),
+          escape(str(selected_class["stream"] or "")), escape(subject_label))
+    selection_note = ("<div class='status'>Loaded %s learner(s) · %s · %s</div>" %
+                      (len(students), escape(class_label), escape(subject_label))) if selected_class and selected_subject else \
+                     "<div class='note'>Open Select Filters to choose the assessment year, examination, class and subject. The selected class roster will load automatically.</div>"
+    manual_button = "" if students else "<button class='btn alt' type='button' id='addCbeRow'>＋ Add learner / subject manually</button>"
     body = """
-<section class="hero"><div class="crumb" style="color:#dcefe2">POINTS-BASED ENTRY</div><h1>%s MarkSheet</h1><p>Enter the official points for each learner and subject. The grade is filled automatically from your configured scheme.</p></section>
-<div class="actions"><a class="btn alt" href="/app/academics/external-analysis">← External Examination</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=%s">Configure grade points</a></div>
+<section class="hero"><div class="crumb" style="color:#dcefe2">POINTS-BASED ENTRY</div><h1>%s MarkSheet</h1><p>Choose a class and subject, load the learner roster, enter points only and let Mabale_ICT resolve each grade.</p></section>
+<div class="actions"><a class="btn alt" href="/app/academics/external-analysis">← External Examination</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=%s">Configure grade points</a>
+<button class="btn" type="button" onclick="document.getElementById('cbeFilterModal').showModal()">Select Filters</button></div>
+%s
 <section class="panel"><h2>Assessment details</h2><form method="post" action="/app/academics/external-analysis/cbe/save" id="cbeEntryForm">
-<input type="hidden" name="assessment_type" value="%s">
+<input type="hidden" name="assessment_type" value="%s"><input type="hidden" name="class_name" value="%s">
 <div class="filters">
-<label>Assessment year<input name="exam_year" inputmode="numeric" pattern="[0-9]{4}" placeholder="2026" required></label>
-<label>Assessment name<input name="exam_name" placeholder="e.g. KJSEA 2026" required></label>
-<label>Class<input name="class_name" placeholder="e.g. Grade 9"></label>
+<label>Assessment year<input name="exam_year" inputmode="numeric" pattern="[0-9]{4}" placeholder="2026" value="%s" required></label>
+<label>Assessment name<input name="exam_name" placeholder="e.g. KJSEA 2026" value="%s" required></label>
+<label>Class / Stream<input value="%s" readonly placeholder="Choose from Select Filters"></label>
 </div>
-<div class="note">This is an independent CBE marksheet. It does not write to internal marks, internal grading rules or report-card calculations.</div>
+<div class="note">This CBE MarkSheet stores results independently. It does not write to internal marks, internal grading rules or report-card calculations.</div>
 %s
 <h2 style="margin-top:20px">Learner subject entries</h2>
-<div class="table-wrap"><table id="cbeEntryTable"><thead><tr><th>Candidate / Assessment No.</th><th>Learner name</th><th>Stream</th><th>Subject</th><th>Points</th><th>Auto grade</th><th></th></tr></thead><tbody id="cbeEntryRows"></tbody></table></div>
-<div class="actions"><button class="btn alt" type="button" id="addCbeRow">＋ Add learner / subject</button><button class="btn" type="submit" %s>Save CBE results</button></div>
+<div class="table-wrap"><table id="cbeEntryTable"><thead><tr><th>Candidate / Assessment No.</th><th>Learner name</th><th>Stream</th><th>Subject</th><th>Points</th><th>Auto grade</th></tr></thead><tbody id="cbeEntryRows">%s</tbody></table></div>
+<div class="actions">%s<button class="btn" type="submit" %s>Save CBE results</button></div>
 </form></section>
+<dialog id="cbeFilterModal"><form method="get" action="/app/academics/external-analysis/cbe/entry">
+<div class="modal-head"><h3>Select CBE MarkSheet Filters</h3><button type="button" class="close" onclick="this.closest('dialog').close()">✕</button></div>
+<div class="modal-body"><input type="hidden" name="assessment_type" value="%s"><div class="filters">
+<label>Assessment year<input name="year" inputmode="numeric" pattern="[0-9]{4}" placeholder="2026" value="%s"></label>
+<label>Assessment name<input name="exam_name" placeholder="e.g. KJSEA 2026" value="%s"></label>
+<label>Class<select name="class_id">%s</select></label>
+<label>Subject<select name="subject_id">%s</select></label>
+</div></div><div class="modal-foot"><button class="btn alt" type="button" onclick="this.closest('dialog').close()">Cancel</button><button class="btn" type="submit">Load learners</button></div></form></dialog>
 <script>
 const cbeOptions = __CBE_OPTIONS__;
 const tbody=document.getElementById('cbeEntryRows');
+function wireCbeSelect(select){
+ cbeOptions.forEach(function(item){const option=document.createElement('option');option.value=item.points;option.textContent=item.points+' points';option.dataset.grade=item.grade;select.appendChild(option);});
+ select.addEventListener('change',function(){select.closest('tr').querySelector('.grade-preview').textContent=select.selectedOptions[0].dataset.grade||'—';});
+}
+document.querySelectorAll('.cbe-point-select').forEach(wireCbeSelect);
 function addCbeRow(){
  const tr=document.createElement('tr');
- tr.innerHTML='<td><input class="grid-input" name="candidate_no" required></td>'+
- '<td><input class="grid-input" name="candidate_name" required></td>'+
- '<td><input class="grid-input" name="stream_name"></td>'+
- '<td><input class="grid-input" name="subject_name" required></td>'+
- '<td><select class="point-input" name="points" required><option value="">Select</option></select></td>'+
- '<td class="grade-preview">—</td><td><button type="button" class="close" aria-label="Remove row">Remove</button></td>';
- const select=tr.querySelector('select');
- cbeOptions.forEach(function(item){
-   const option=document.createElement('option');
-   option.value=item.points; option.textContent=item.points+' points';
-   option.dataset.grade=item.grade; select.appendChild(option);
- });
- select.addEventListener('change',function(){
-   tr.querySelector('.grade-preview').textContent=select.selectedOptions[0].dataset.grade||'—';
- });
- tr.querySelector('button').addEventListener('click',function(){tr.remove();});
- tbody.appendChild(tr);
+ tr.innerHTML='<td><input class="grid-input" name="candidate_no" required></td><td><input class="grid-input" name="candidate_name" required></td><td><input class="grid-input" name="stream_name"></td><td><input class="grid-input" name="subject_name" required></td><td><select class="point-input cbe-point-select" name="points" required><option value="">Select</option></select></td><td class="grade-preview">—</td>';
+ wireCbeSelect(tr.querySelector('select'));tbody.appendChild(tr);
 }
-document.getElementById('addCbeRow').addEventListener('click',addCbeRow);
-addCbeRow();
+const addButton=document.getElementById('addCbeRow');if(addButton)addButton.addEventListener('click',addCbeRow);
+if(!tbody.children.length && addButton)addCbeRow();
 </script>
-""" % (assessment_type, assessment_type, assessment_type, setup_note, "disabled" if not rules else "")
+""" % (assessment_type, assessment_type, selection_note, assessment_type, escape(class_label),
+       escape(year), escape(exam_name), escape(class_label), setup_note, entry_rows,
+       manual_button, "disabled" if not rules else "", assessment_type, escape(year), escape(exam_name),
+       class_options, subject_options)
     body = body.replace("__CBE_OPTIONS__", option_data)
     return _cbe_page("CBE MarkSheet", body)
 
