@@ -930,3 +930,151 @@ def cbe_analysis_pdf(request: Request, section: str):
         headers={"Content-Disposition":'attachment; filename="%s"'%filename})
 
 
+
+
+
+@router.get("/app/academics/external-analysis/cbe/marksheet")
+def cbe_marksheet_page(request: Request):
+    sid, denied = _cbe_guard(request)
+    if denied:
+        return denied
+    _db,_,_,_=_cbe_helpers()
+    con=_db()
+    try:
+        cur=con.cursor()
+        all_rows,rows,filters=_cbe_filtered_rows(cur,sid,request)
+    finally:
+        con.close()
+    def opts(items,selected,label):
+        return "<option value=''>%s</option>"%escape(label)+"".join(
+            "<option value='%s' %s>%s</option>"%(escape(str(k),quote=True),"selected" if str(k)==str(selected) else "",escape(str(v)))
+            for k,v in items)
+    type_opts=opts(sorted({r["assessment_type"] for r in all_rows}),filters["assessment_type"],"All assessment types")
+    year_opts=opts(sorted({r["exam_year"] for r in all_rows},reverse=True),filters["year"],"All years")
+    exam_opts=opts(sorted({r["exam_name"] for r in all_rows}),filters["exam_name"],"All examinations")
+    class_values={}
+    subject_values={}
+    for r in all_rows:
+        if r.get("class_id") is not None: class_values[str(r["class_id"])]=str(r.get("class_name") or "")
+        if r.get("subject_id") is not None: subject_values[str(r["subject_id"])]=str(r.get("subject_name") or "")
+    class_opts=opts(sorted(class_values.items(),key=lambda x:x[1]),filters["class_id"],"All classes")
+    subject_opts=opts(sorted(subject_values.items(),key=lambda x:x[1]),filters["subject_id"],"All subjects")
+    stream_opts=opts([(v,v) for v in sorted({str(r.get("stream_name") or "No stream") for r in all_rows})],filters["stream"],"All streams")
+    total_candidates=len({(r["assessment_type"],r["exam_year"],r["exam_name"],r["candidate_no"]) for r in rows})
+    points=[float(r["points"]) for r in rows if r.get("points") is not None]
+    mean=sum(points)/len(points) if points else 0
+    body_rows=[[r.get("candidate_no"),r.get("candidate_name"),r.get("gender") or "—",r.get("class_name"),
+                r.get("stream_name") or "No stream",r.get("subject_name"),r.get("points"),r.get("official_grade"),r.get("teacher_name") or "Unassigned"] for r in rows]
+    table=_cbe_analysis_html_table(["Candidate No.","Learner","Gender","Class","Stream","Subject","Points","Grade","Teacher"],body_rows)
+    query=request.url.query
+    body="""<section class='hero'><div class='crumb' style='color:#dcefe2'>CBE RESULT SHEETS</div><h1>External Examination MarkSheet</h1>
+    <p>View, print and export saved KJSEA and KSSEA learner results in class-and-subject MarkSheet sheets.</p></section>
+    <div class='actions'><a class='btn alt' href='/app/academics/external-analysis'>External Examination Home</a>
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/entry'>Enter results</a>
+    <button class='btn' type='button' onclick="document.getElementById('cbeMarksheetFilters').showModal()">Select Filters</button>
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/csv?%s'>Download CSV</a>
+    <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/pdf?%s'>Download PDF sheets</a></div>
+    <section class='tiles'><div class='tile'><h3>%s</h3><p>Learners represented</p></div><div class='tile'><h3>%s</h3><p>Subject result entries</p></div>
+    <div class='tile'><h3>%.2f</h3><p>Mean points</p></div></section>
+    <section class='panel'><h2>Saved learner MarkSheet</h2>%s</section>
+    <dialog id='cbeMarksheetFilters'><form method='get'><div class='modal-head'><h3>Filter MarkSheet records</h3><button type='button' class='close' onclick="this.closest('dialog').close()">✕</button></div>
+    <div class='modal-body'><div class='filters'><label>Assessment type<select name='assessment_type'>%s</select></label>
+    <label>Year<select name='year'>%s</select></label><label>Examination<select name='exam_name'>%s</select></label>
+    <label>Class<select name='class_id'>%s</select></label><label>Stream<select name='stream'>%s</select></label>
+    <label>Subject<select name='subject_id'>%s</select></label></div></div>
+    <div class='modal-foot'><a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet'>Clear</a><button class='btn' type='submit'>Apply filters</button></div></form></dialog>""" % (
+        query,query,total_candidates,len(rows),mean,table,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts)
+    return _cbe_page("External Examination MarkSheet",body)
+
+
+@router.get("/app/academics/external-analysis/cbe/marksheet/csv")
+def cbe_marksheet_csv(request: Request):
+    sid,denied=_cbe_guard(request)
+    if denied:return denied
+    import csv
+    from io import StringIO
+    _db,_,_,_=_cbe_helpers()
+    con=_db()
+    try:
+        cur=con.cursor()
+        _all,rows,_filters=_cbe_filtered_rows(cur,sid,request)
+    finally:con.close()
+    output=StringIO();writer=csv.writer(output)
+    writer.writerow(["Assessment type","Year","Examination","Candidate No.","Learner","Gender","Class","Stream","Subject","Points","Official grade","Teacher"])
+    for r in rows:
+        writer.writerow([r.get("assessment_type"),r.get("exam_year"),r.get("exam_name"),r.get("candidate_no"),
+            r.get("candidate_name"),r.get("gender"),r.get("class_name"),r.get("stream_name"),r.get("subject_name"),
+            r.get("points"),r.get("official_grade"),r.get("teacher_name")])
+    from fastapi.responses import Response
+    return Response(content="\ufeff"+output.getvalue(),media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition":'attachment; filename="Mabale_ICT_External_MarkSheet.csv"'})
+
+
+@router.get("/app/academics/external-analysis/cbe/marksheet/pdf")
+def cbe_marksheet_pdf(request: Request):
+    sid,denied=_cbe_guard(request)
+    if denied:return denied
+    from io import BytesIO
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4,landscape
+    from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle,PageBreak
+    _db,_,_,_=_cbe_helpers()
+    con=_db()
+    try:
+        cur=con.cursor()
+        _all,rows,_filters=_cbe_filtered_rows(cur,sid,request)
+        school=cur.execute("SELECT name FROM schools WHERE id=?",(sid,)).fetchone()
+    finally:con.close()
+    grouped={}
+    for r in rows:
+        key=(r.get("assessment_type"),r.get("exam_year"),r.get("exam_name"),r.get("class_name"),r.get("stream_name"),r.get("subject_name"))
+        grouped.setdefault(key,[]).append(r)
+    buffer=BytesIO()
+    doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=10*mm,leftMargin=10*mm,topMargin=12*mm,bottomMargin=15*mm)
+    styles=getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="CBE_Mark_Head",parent=styles["Title"],fontSize=16,leading=19,alignment=1,textColor=colors.HexColor("#205a36")))
+    styles.add(ParagraphStyle(name="CBE_Mark_Sub",parent=styles["Normal"],fontSize=8,leading=10,alignment=1,textColor=colors.HexColor("#526b59")))
+    styles.add(ParagraphStyle(name="CBE_Mark_Cell",parent=styles["BodyText"],fontSize=7,leading=8))
+    styles.add(ParagraphStyle(name="CBE_Mark_Cell_Head",parent=styles["BodyText"],fontName="Helvetica-Bold",fontSize=7,leading=8))
+    story=[]
+    school_name=str(school["name"] or "Mabale_ICT") if school else "Mabale_ICT"
+    for index,(key,items) in enumerate(sorted(grouped.items(),key=lambda x:tuple(str(v or "") for v in x[0]))):
+        if index:story.append(PageBreak())
+        atype,year,exam,class_name,stream,subject=key
+        story.append(Paragraph(escape(school_name),styles["CBE_Mark_Head"]))
+        story.append(Paragraph("EXTERNAL EXAMINATION MARKSHEET",styles["CBE_Mark_Sub"]))
+        story.append(Spacer(1,4))
+        details="%s  ◇  %s  ◇  %s<br/>Class: %s  ◇  Stream: %s  ◇  Subject: %s" % (
+            escape(str(atype)),escape(str(year)),escape(str(exam)),escape(str(class_name)),
+            escape(str(stream or "No stream")),escape(str(subject)))
+        story.append(Paragraph(details,styles["CBE_Mark_Sub"]))
+        story.append(Spacer(1,7))
+        headers=["No.","Candidate No.","Learner","Gender","Points","Grade"]
+        data=[[Paragraph(escape(x),styles["CBE_Mark_Cell_Head"]) for x in headers]]
+        for pos,r in enumerate(sorted(items,key=lambda x:str(x.get("candidate_name") or "").casefold()),1):
+            vals=[pos,r.get("candidate_no"),r.get("candidate_name"),r.get("gender") or "—",r.get("points"),r.get("official_grade")]
+            data.append([Paragraph(escape(str(v if v is not None else "—")),styles["CBE_Mark_Cell"]) for v in vals])
+        widths=[12*mm,34*mm,85*mm,25*mm,25*mm,25*mm]
+        table=Table(data,colWidths=widths,repeatRows=1,hAlign="LEFT")
+        table.setStyle(TableStyle([
+            ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee")),
+            ("GRID",(0,0),(-1,-1),0.5,colors.HexColor("#8fa294")),
+            ("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+            ("LEFTPADDING",(0,0),(-1,-1),5),("RIGHTPADDING",(0,0),(-1,-1),5),
+            ("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5),
+        ]))
+        story.append(table)
+        story.append(Spacer(1,7))
+        story.append(Paragraph("Learners assessed: %s   |   Mean points: %.2f" % (
+            len({r.get("candidate_no") for r in items}),
+            sum(float(r.get("points") or 0) for r in items)/max(1,len(items))),styles["CBE_Mark_Sub"]))
+    def footer(canvas,document):
+        canvas.saveState();canvas.setFont("Helvetica",7);canvas.setFillColor(colors.HexColor("#718077"))
+        canvas.drawCentredString(landscape(A4)[0]/2,7*mm,"Mabale_ICT Software");canvas.restoreState()
+    doc.build(story,onFirstPage=footer,onLaterPages=footer)
+    from fastapi.responses import Response
+    return Response(content=buffer.getvalue(),media_type="application/pdf",
+        headers={"Content-Disposition":'attachment; filename="Mabale_ICT_External_MarkSheet.pdf"'})
+
