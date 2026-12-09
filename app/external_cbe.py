@@ -139,9 +139,13 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
 <label>Year<select name="year">%s</select></label><label>Assessment name<select name="exam_name">%s</select></label></div></div>
 <div class="modal-foot"><a class="btn alt" href="/app/academics/external-analysis">Clear</a><button class="btn" type="submit">Apply filters</button></div></form></dialog>
 """ % (scheme_map.get("KJSEA", 0), scheme_map.get("KSSEA", 0), candidates, subjects,
-       "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s %s</td><td>%s</td><td>%s</td><td>%s</td></tr>" %
-       tuple(escape(str(r.get(k) or "—")) for k in ("assessment_type","exam_year","candidate_no","candidate_name","class_name","stream_name","subject_name","points","official_grade"))
-       for r in filtered) if filtered else "<tr><td colspan='8'>No CBE results match this filter.</td></tr>",
+       "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" %
+       (escape(str(r.get("assessment_type") or "—")), escape(str(r.get("exam_year") or "—")),
+        escape(str(r.get("candidate_no") or "—")), escape(str(r.get("candidate_name") or "—")),
+        escape(" / ".join(x for x in (str(r.get("class_name") or "").strip(), str(r.get("stream_name") or "").strip()) if x) or "—"),
+        escape(str(r.get("subject_name") or "—")), escape(str(r.get("points") if r.get("points") is not None else "—")),
+        escape(str(r.get("official_grade") or "—"))) for r in filtered)
+       if filtered else "<tr><td colspan='8'>No CBE results match this filter.</td></tr>",
        type_opts, year_opts, name_opts)
     return _cbe_page("External Examination", body)
 
