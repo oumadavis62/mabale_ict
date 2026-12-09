@@ -678,7 +678,7 @@ async def cbe_results_save(request: Request):
 def _cbe_filtered_rows(cur, school_id, request):
     rows = cur.execute("""SELECT assessment_type,exam_year,exam_name,candidate_no,candidate_name,
         student_id,gender,class_id,class_name,stream_name,subject_id,subject_name,
-        teacher_id,teacher_name,points,official_grade,recorded_at
+        teacher_id,teacher_name,class_teacher_name,points,official_grade,recorded_at
         FROM cbe_external_results WHERE school_id=?
         ORDER BY assessment_type,exam_year,exam_name,class_name,stream_name,subject_name,candidate_name""",
         (school_id,)).fetchall()
@@ -744,12 +744,17 @@ def _cbe_analysis_groups(rows, section, benchmark_rows=None):
             grade_counts[grade] = grade_counts.get(grade, 0) + 1
         learner_means = [sum(values)/len(values) for values in by_candidate.values() if values]
         mean = sum(learner_means)/len(learner_means) if learner_means else None
+        class_teacher_by_year={}
+        for item in items:
+            cohort_year=str(item.get("exam_year") or "")
+            cohort_teacher=str(item.get("class_teacher_name") or "Not assigned")
+            class_teacher_by_year.setdefault(cohort_year,cohort_teacher)
         result = {
             "key": key, "items": items, "assessment_type": key[0],
             "learners": len(by_candidate), "entries": len(items),
             "mean": mean, "highest": max(learner_means) if learner_means else None,
             "lowest": min(learner_means) if learner_means else None,
-            "grade_counts": grade_counts,
+            "grade_counts": grade_counts,"class_teacher_by_year":class_teacher_by_year,
         }
         if section == "school":
             result.update({"subject": key[1]})
