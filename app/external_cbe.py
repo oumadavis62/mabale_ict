@@ -415,6 +415,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
                     FROM students WHERE school_id=? AND id IN (%s) ORDER BY name"""%placeholders,
                     tuple([sid]+roster_ids)).fetchall()
         saved_by_candidate = {}
+        saved_by_student = {}
         if selected_class and selected_subject and str(year).isdigit() and exam_name.strip():
             saved_rows = cur.execute("""SELECT student_id,candidate_no,candidate_name,points,official_grade
                 FROM cbe_external_results WHERE school_id=? AND assessment_type=?
