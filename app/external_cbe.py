@@ -541,9 +541,9 @@ function addCbeRow(){
 const addButton=document.getElementById('addCbeRow');if(addButton)addButton.addEventListener('click',addCbeRow);
 if(!tbody.children.length && addButton)addCbeRow();
 </script>
-""" % (assessment_type, assessment_type, selection_note, assessment_type, escape(class_label),class_teacher_options,
+""" % (assessment_type, assessment_type, selection_note, assessment_type, escape(class_label),
        str(int(selected_class["id"])) if selected_class else "", str(int(selected_subject["id"])) if selected_subject else "",
-       escape(year), escape(exam_name), escape(class_label), setup_note, entry_rows,
+       escape(year), escape(exam_name), escape(class_label), class_teacher_options, setup_note, entry_rows,
        manual_button, "disabled" if not rules else "", assessment_type, escape(year), escape(exam_name),
        class_options, subject_options)
     body = body.replace("__CBE_OPTIONS__", option_data)
