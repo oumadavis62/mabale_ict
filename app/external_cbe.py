@@ -2308,17 +2308,17 @@ def cbe_marksheet_csv(request: Request):
         header_top=["ADM NO.","LEARNER","GENDER"]
         header_bottom=["","",""]
         if merge_all_classes:
-            header_top.append("STREAM");header_bottom.append("")
+            header_top.append("STRM");header_bottom.append("")
         for sk,name in subs:
             label=subject_initials.get(sk,name)
             header_top.extend([label,label]);header_bottom.extend(["PTS","GRD"])
         header_top.extend(["OVERALL","OVERALL","OVERALL"])
-        header_bottom.extend(["POINTS","MEAN","GRADE"])
+        header_bottom.extend(["PTS","MEAN","GRD"])
         writer.writerow(header_top);writer.writerow(header_bottom)
         for learner in learners:
             overall_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
             values=[learner["candidate_no"],learner["candidate_name"],str(learner["gender"] or "").strip()[:1].upper()]
-            if merge_all_classes: values.append(learner.get("stream_name",""))
+            if merge_all_classes: values.append(str(learner.get("stream_name") or "").strip()[:1].upper())
             for sk,_name in subs:
                 cell=learner["results"].get(sk,{});values.extend([cell.get("points",""),cell.get("grade","")])
             values.extend(["%.2f"%learner["total_points"] if learner["total_points"] is not None else "",
@@ -2392,19 +2392,19 @@ def cbe_marksheet_pdf(request: Request):
         story.extend([meta_table,Spacer(1,7)])
         data=[[Paragraph("ADM NO.",styles["CBESheetCell"]),Paragraph("LEARNER",styles["CBESheetCell"]),Paragraph("GENDER",styles["CBESheetCell"])],["","",""]]
         if merge_all_classes:
-            data[0].append(Paragraph("STREAM",styles["CBESheetCell"]));data[1].append("")
+            data[0].append(Paragraph("STRM",styles["CBESheetCell"]));data[1].append("")
         for sk,name in subs:
             data[0].extend([Paragraph(escape(subject_initials.get(sk,name)),styles["CBESheetCell"]),""])
             data[1].extend([Paragraph("PTS",styles["CBESheetCell"]),Paragraph("GRD",styles["CBESheetCell"])])
         overall_start=3+(1 if merge_all_classes else 0)+2*len(subs)
         data[0].extend([Paragraph("OVERALL",styles["CBESheetCell"]),"",""])
-        data[1].extend([Paragraph("POINTS",styles["CBESheetCell"]),Paragraph("MEAN",styles["CBESheetCell"]),Paragraph("GRADE",styles["CBESheetCell"])])
+        data[1].extend([Paragraph("PTS",styles["CBESheetCell"]),Paragraph("MEAN",styles["CBESheetCell"]),Paragraph("GRD",styles["CBESheetCell"])])
         for learner in learners:
             overall_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
             gender_initial=str(learner["gender"] or "").strip()[:1].upper() or "—"
             vals=[Paragraph(escape(str(learner["candidate_no"] or "—")),styles["CBESheetCell"]),Paragraph(escape(str(learner["candidate_name"] or "—")),styles["CBESheetName"]),Paragraph(escape(gender_initial),styles["CBESheetCell"])]
             if merge_all_classes:
-                vals.append(Paragraph(escape(str(learner.get("stream_name") or "—")),styles["CBESheetCell"]))
+                vals.append(Paragraph(escape(str(learner.get("stream_name") or "").strip()[:1].upper() or "—"),styles["CBESheetCell"]))
             for sk,_name in subs:
                 cell=learner["results"].get(sk,{})
                 vals.extend([Paragraph(escape(str(cell.get("points") if cell.get("points") is not None else "—")),styles["CBESheetCell"]),Paragraph(escape(str(cell.get("grade") or "—")),styles["CBESheetCell"])])
