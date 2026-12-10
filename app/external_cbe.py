@@ -154,7 +154,12 @@ def _cbe_guard(request):
     return sid, None
 
 
-def _cbe_page(title, content):
+def _cbe_page(title, content, hide_navigation=False):
+    page_navigation = "" if hide_navigation else '''<nav class="top-links" aria-label="External examination workspaces">
+<a href="/app/academics/external-analysis">Home</a><a href="/app/academics/external-analysis/cbe/analysis/school">Whole School</a>
+<a href="/app/academics/external-analysis/cbe/analysis/teacher">Teacher</a><a href="/app/academics/external-analysis/cbe/analysis/stream">Stream</a>
+<a href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative</a><a href="/app/academics/external-analysis/cbe/entry">Enter results</a><a href="/app/academics/external-analysis/cbe/marksheet">MarkSheet</a></nav>'''
+    dashboard_link = "" if hide_navigation else '<a class="btn alt" href="/app">Back to dashboard</a>'
     return HTMLResponse("""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>%s | Mabale_ICT</title>
 <style>
@@ -186,12 +191,8 @@ dialog::backdrop{background:#14291d88}.modal-head{padding:17px 19px;border-botto
 .note{padding:11px;border-radius:9px;background:#f5f8f5;color:#69796e;font-size:12px;margin-top:10px}
 @media(max-width:700px){.wrap{padding:12px}.top{padding:12px}.assessment-grid{grid-template-columns:1fr}.assessment-card{align-items:flex-start;flex-direction:column}.tiles{grid-template-columns:1fr}.filters{grid-template-columns:1fr}.hero{padding:19px}.panel{padding:13px}.actions .btn{flex:1}}
 </style></head><body><header class="top"><div><div class="brand">Mabale_ICT</div><div class="crumb">Academics / External Examination Centre</div></div>
-<nav class="top-links" aria-label="External examination workspaces">
-<a href="/app/academics/external-analysis">Home</a><a href="/app/academics/external-analysis/cbe/analysis/school">Whole School</a>
-<a href="/app/academics/external-analysis/cbe/analysis/teacher">Teacher</a><a href="/app/academics/external-analysis/cbe/analysis/stream">Stream</a>
-<a href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative</a><a href="/app/academics/external-analysis/cbe/entry">Enter results</a><a href="/app/academics/external-analysis/cbe/marksheet">MarkSheet</a></nav>
-<a class="btn alt" href="/app">Back to dashboard</a></header>
-<main class="wrap">%s</main></body></html>""" % (escape(title), content))
+%s%s</header>
+<main class="wrap">%s</main></body></html>""" % (escape(title), page_navigation, dashboard_link, content))
 
 
 @router.get("/app/academics/external-analysis")
@@ -1346,7 +1347,7 @@ def _cbe_analysis_page(request, section):
         """ % (title,nav,filter_dialog,export_links,summary_tiles,bars,title,
                _cbe_analysis_html_table(headers,display_rows,compact=True),candidate_panel,gender_panel,trend_panel,
                distribution_table)
-    return _cbe_page(title,body)
+    return _cbe_page(title,body,hide_navigation=(section == "comparative"))
 
 
 @router.get("/app/academics/external-analysis/cbe/analysis/{section}")
