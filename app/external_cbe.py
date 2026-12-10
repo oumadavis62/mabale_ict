@@ -600,7 +600,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 %s
 <h2 style="margin-top:20px">Learner subject entries</h2>
 <div class="cbe-entry-tools"><label for="cbeEntrySearch">Search learner or candidate number</label><input id="cbeEntrySearch" type="search" placeholder="Type a name or admission number"><span id="cbeEntryCount" aria-live="polite"></span><div class="cbe-entry-pager"><button type="button" class="btn alt" id="cbeEntryPrev">Previous</button><span id="cbeEntryPage">Page 1</span><button type="button" class="btn alt" id="cbeEntryNext">Next</button></div></div>
-<div class="table-wrap"><table id="cbeEntryTable"><thead><tr><th>Candidate / Assessment No.</th><th>Learner name</th><th>Stream</th><th>Subject</th><th>Points</th><th>Auto grade</th></tr></thead><tbody id="cbeEntryRows">%s</tbody></table></div>
+<div class="table-wrap"><table id="cbeEntryTable"><thead><tr><th>ADM NO</th><th>Learner name</th><th>Stream</th><th>Subject</th><th>Points</th><th>Auto grade</th></tr></thead><tbody id="cbeEntryRows">%s</tbody></table></div>
 <div class="actions">%s<button class="btn" type="submit" %s>Save CBE results</button></div>
 </form></section>
 <dialog id="cbeFilterModal"><form method="get" action="/app/academics/external-analysis/cbe/entry">
