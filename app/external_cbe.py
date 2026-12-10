@@ -1140,11 +1140,9 @@ def _cbe_analysis_page(request, section):
     <p class='muted'>Leave the multi-select fields empty to include every year and examination in the current scope.</p></div>
     <div class='modal-foot'><a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s'>Clear</a><button class='btn' type='submit'>Apply filters</button></div></form></dialog>""" % (
         active_count,type_opts,year_opts,exam_opts,years_multi_opts,exams_multi_opts,class_opts,stream_opts,teacher_opts,subject_opts,section)
-    # The global External Examination header already provides these four tabs.
-    # Repeating them as large page tiles made Stream Analysis unnecessarily long.
-    nav = "" if section in ("school", "teacher", "stream") else "".join("<a class='btn %s' href='/app/academics/external-analysis/cbe/analysis/%s'>%s</a>" % (
-        "dark" if key==section else "alt", key, label) for key,label in (
-        ("school","Whole School"),("teacher","Teacher"),("stream","Stream"),("comparative","Comparative")))
+    # Comparative is a focused workspace: omit section/home navigation and
+    # retain only its filter control and report export actions.
+    nav = "" if section in ("school", "teacher", "stream", "comparative") else ""
     export_query = request.url.query
     export_links = """<a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s/csv?%s'>Download CSV</a>
     <a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s/pdf?%s'>Download PDF</a>
@@ -1290,22 +1288,64 @@ def _cbe_analysis_page(request, section):
         ["Assessment","Gender","Candidates","Mean points"],gender_rows)
     trend_panel = "" if section in focused_sections else "<section class='panel'><h2>Assessment Performance Trend</h2>%s</section>" % _cbe_analysis_html_table(
         ["Assessment","Year","Examination","Candidates","Mean points"],trend_rows)
-    body = """<section class='hero'><div class='crumb' style='color:#dcefe2'>EXTERNAL EXAMINATION INTELLIGENCE</div><h1>%s</h1>
-    <p>Independent points-and-grade analysis for KJSEA and KSSEA. Internal marks and report-card calculations are not used.</p></section>
-    <div class='actions'><a class='btn alt' href='/app/academics/external-analysis'>External Examination Home</a>%s%s%s</div>
-    %s
-    <section class='panel'><h2>Performance overview</h2><div class='bars'>%s</div></section>
-    <section class='panel'><h2>%s register</h2>%s</section>
-    %s%s%s
-    <section class='panel'><h2>Grade Distribution Analysis per Subject and Assigned Group</h2>%s</section>
-    <style>.bars{display:grid;gap:9px}.bar-row{display:grid;grid-template-columns:minmax(100px,190px) 1fr 80px;gap:10px;align-items:center;font-size:11px}.bar-row>div{height:12px;border-radius:20px;background:#edf3ee;overflow:hidden}.bar-row i{display:block;height:100%%;background:linear-gradient(90deg,#267647,#86b992);border-radius:20px}.bar-row b{text-align:right;color:#245c39}.tile h3{font-size:21px}.btn.dark{background:#176b3a}
-    .actions{align-items:center}.actions .btn{min-height:38px}.panel{margin:10px 0;padding:13px}.panel h2{margin-bottom:9px;font-size:15px}
-    .cbe-compact-table{max-height:470px;overflow:auto}.cbe-compact-table table{min-width:760px;table-layout:fixed}.cbe-compact-table th,.cbe-compact-table td{padding:6px 7px;font-size:10px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cbe-compact-table thead th{position:sticky;top:0;z-index:2}.cbe-compact-table tbody tr:nth-child(even) td{background:#f8fbf8}
-    .bars{gap:7px}.bar-row{grid-template-columns:minmax(100px,170px) 1fr 66px;gap:7px}.bar-row>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bar-row>div{height:9px}
-    @media(max-width:700px){.bar-row{grid-template-columns:minmax(80px,112px) 1fr 56px;font-size:10px}.bar-row b{font-size:10px}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.actions .btn{font-size:11px;padding:8px}.panel{padding:10px}.cbe-compact-table{max-height:390px}.cbe-compact-table table{min-width:700px}.hero{padding:16px 18px}.hero p{font-size:12px}}</style>
-    """ % (title,nav,filter_dialog,export_links,summary_tiles,bars,title,
-           _cbe_analysis_html_table(headers,display_rows,compact=True),candidate_panel,gender_panel,trend_panel,
-           distribution_table)
+    if section == "comparative":
+        body = """<div class='comparative-workspace'>
+        <section class='hero comparative-hero'><div class='crumb' style='color:#dcefe2'>EXTERNAL EXAMINATION INTELLIGENCE · PERFORMANCE OVER TIME</div><h1>Comparative External Analysis</h1>
+        <p>Compare learner achievement across assessment years and examinations, track subject-level movement, and review grade distributions in one focused workspace.</p></section>
+        <div class='actions comparative-actions'>%s%s</div>
+        %s
+        <section class='panel comparative-panel comparative-overview'><div class='comparative-heading'><div><span class='comparative-kicker'>PERFORMANCE MOVEMENT</span><h2>Assessment performance overview</h2><p>Mean points across the selected examinations and subjects.</p></div></div><div class='bars'>%s</div></section>
+        <section class='panel comparative-panel'><div class='comparative-heading'><div><span class='comparative-kicker'>SUBJECT COMPARISON</span><h2>Comparative results register</h2><p>Previous mean and change show movement against the preceding examination in sequence.</p></div></div>%s</section>
+        %s%s
+        <section class='panel comparative-panel'><div class='comparative-heading'><div><span class='comparative-kicker'>GRADE PROFILE</span><h2>Grade distribution by subject and examination</h2><p>Achievement grades across the selected assessment periods.</p></div></div>%s</section>
+        <style>
+        .comparative-workspace{display:grid;gap:17px;min-width:0}
+        .comparative-hero{padding:27px 30px;border-radius:19px;background:linear-gradient(120deg,#123f2c 0%,#17623d 58%,#258052 100%);box-shadow:0 12px 30px #123f2c18}
+        .comparative-hero h1{font-size:clamp(25px,3vw,35px);letter-spacing:-.7px;margin:12px 0 7px}
+        .comparative-hero p{max-width:760px;font-size:13px;line-height:1.65;color:#e0efe4}
+        .comparative-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:12px 14px;background:#fff;border:1px solid #e1ebe3;border-radius:13px}
+        .comparative-actions .btn{min-height:37px;display:inline-flex;align-items:center;justify-content:center}
+        .comparative-panel{margin:0;padding:18px;border:1px solid #e1eae3;border-radius:15px;box-shadow:0 5px 18px #173a2506;background:#fff}
+        .comparative-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:13px}
+        .comparative-heading h2{margin:4px 0;color:#214a31;font-size:17px;letter-spacing:-.2px}
+        .comparative-heading p{margin:0;color:#78867d;font-size:11px}
+        .comparative-kicker{font-size:9px;font-weight:900;letter-spacing:1px;color:#398052}
+        .comparative-workspace .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0}
+        .comparative-workspace .tile{padding:15px;border:1px solid #e3ece5;border-radius:12px;background:linear-gradient(145deg,#fff,#f7fbf8)}
+        .comparative-workspace .tile h3{margin:0 0 5px;color:#194d31;font-size:23px;font-weight:900}
+        .comparative-workspace .tile p{margin:0;color:#7a887e;font-size:10px;line-height:1.4}
+        .comparative-workspace .bars{display:grid;gap:10px}
+        .comparative-workspace .bar-row{display:grid;grid-template-columns:minmax(130px,220px) minmax(70px,1fr) 75px;gap:11px;align-items:center;font-size:11px}
+        .comparative-workspace .bar-row>div{height:11px;border-radius:20px;background:#edf3ee;overflow:hidden}
+        .comparative-workspace .bar-row i{display:block;height:100%%;background:linear-gradient(90deg,#267647,#86b992);border-radius:20px}
+        .comparative-workspace .bar-row b{text-align:right;color:#245c39;font-variant-numeric:tabular-nums}
+        .comparative-workspace .cbe-compact-table{max-height:480px;overflow:auto;border:1px solid #e7eee8;border-radius:10px}
+        .comparative-workspace .cbe-compact-table table{min-width:820px;table-layout:fixed;margin:0}
+        .comparative-workspace .cbe-compact-table th,.comparative-workspace .cbe-compact-table td{padding:8px 9px;font-size:10px;line-height:1.35}
+        .comparative-workspace .cbe-compact-table thead th{position:sticky;top:0;z-index:2}
+        .comparative-workspace .cbe-compact-table tbody tr:nth-child(even) td{background:#f7faf8}
+        .comparative-workspace .cbe-compact-table tbody tr:hover td{background:#edf6ef}
+        @media(max-width:760px){.comparative-hero{padding:21px 18px}.comparative-actions{justify-content:stretch}.comparative-actions .btn{flex:1 1 42%;font-size:11px;padding:8px}.comparative-workspace .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.comparative-panel{padding:12px}.comparative-heading h2{font-size:15px}.comparative-workspace .bar-row{grid-template-columns:minmax(90px,125px) 1fr 55px;gap:7px;font-size:10px}.comparative-workspace .bar-row b{font-size:10px}.comparative-workspace .cbe-compact-table{max-height:390px}.comparative-workspace .cbe-compact-table table{min-width:760px}}
+        </style></div>""" % (filter_dialog,export_links,summary_tiles,bars,
+            _cbe_analysis_html_table(headers,display_rows,compact=True),trend_panel,gender_panel,
+            distribution_table)
+    else:
+        body = """<section class='hero'><div class='crumb' style='color:#dcefe2'>EXTERNAL EXAMINATION INTELLIGENCE</div><h1>%s</h1>
+        <p>Independent points-and-grade analysis for KJSEA and KSSEA. Internal marks and report-card calculations are not used.</p></section>
+        <div class='actions'><a class='btn alt' href='/app/academics/external-analysis'>External Examination Home</a>%s%s%s</div>
+        %s
+        <section class='panel'><h2>Performance overview</h2><div class='bars'>%s</div></section>
+        <section class='panel'><h2>%s register</h2>%s</section>
+        %s%s%s
+        <section class='panel'><h2>Grade Distribution Analysis per Subject and Assigned Group</h2>%s</section>
+        <style>.bars{display:grid;gap:9px}.bar-row{display:grid;grid-template-columns:minmax(100px,190px) 1fr 80px;gap:10px;align-items:center;font-size:11px}.bar-row>div{height:12px;border-radius:20px;background:#edf3ee;overflow:hidden}.bar-row i{display:block;height:100%%;background:linear-gradient(90deg,#267647,#86b992);border-radius:20px}.bar-row b{text-align:right;color:#245c39}.tile h3{font-size:21px}.btn.dark{background:#176b3a}
+        .actions{align-items:center}.actions .btn{min-height:38px}.panel{margin:10px 0;padding:13px}.panel h2{margin-bottom:9px;font-size:15px}
+        .cbe-compact-table{max-height:470px;overflow:auto}.cbe-compact-table table{min-width:760px;table-layout:fixed}.cbe-compact-table th,.cbe-compact-table td{padding:6px 7px;font-size:10px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cbe-compact-table thead th{position:sticky;top:0;z-index:2}.cbe-compact-table tbody tr:nth-child(even) td{background:#f8fbf8}
+        .bars{gap:7px}.bar-row{grid-template-columns:minmax(100px,170px) 1fr 66px;gap:7px}.bar-row>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bar-row>div{height:9px}
+        @media(max-width:700px){.bar-row{grid-template-columns:minmax(80px,112px) 1fr 56px;font-size:10px}.bar-row b{font-size:10px}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.actions .btn{font-size:11px;padding:8px}.panel{padding:10px}.cbe-compact-table{max-height:390px}.cbe-compact-table table{min-width:700px}.hero{padding:16px 18px}.hero p{font-size:12px}}</style>
+        """ % (title,nav,filter_dialog,export_links,summary_tiles,bars,title,
+               _cbe_analysis_html_table(headers,display_rows,compact=True),candidate_panel,gender_panel,trend_panel,
+               distribution_table)
     return _cbe_page(title,body)
 
 
