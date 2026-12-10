@@ -189,6 +189,153 @@ def _cbe_page(request, title, content, hide_navigation=False, hide_dashboard_lin
 .external-cbe-content label{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:800;color:#496151}
 .external-cbe-content input,.external-cbe-content select{width:100%;min-width:0;min-height:40px;border:1px solid #d5e1d8;border-radius:8px;padding:9px 10px;background:#fff;color:#20382b;font:inherit}
 .external-cbe-content .status,.external-cbe-content .note{padding:10px 12px;border-radius:9px;background:#edf7ef;color:#205b35;font-size:12px;margin:12px 0}
+
+/* EXTERNAL EXAMINATION MODAL REDESIGN */
+.external-cbe-page dialog{
+  width:min(920px,calc(100vw - 48px));
+  max-width:calc(100vw - 48px);
+  max-height:min(88vh,900px);
+  margin:auto;
+  padding:0;
+  overflow:auto;
+  border:1px solid #b9d1bf;
+  border-radius:20px;
+  background:linear-gradient(135deg,#f2f8f2 0%,#e4f0e6 48%,#d7e8da 100%);
+  color:#203b2a;
+  box-shadow:0 24px 70px rgba(24,63,39,.28);
+}
+.external-cbe-page dialog::backdrop{
+  background:rgba(18,39,27,.52);
+  backdrop-filter:blur(4px);
+}
+.external-cbe-page dialog>form{
+  display:flex;
+  flex-direction:column;
+  width:100%;
+  min-width:0;
+  margin:0;
+}
+.external-cbe-page dialog .modal-head{
+  position:relative;
+  display:flex;
+  align-items:center;
+  min-height:88px;
+  padding:20px 76px 18px 26px;
+  border-bottom:1px solid rgba(76,119,86,.22);
+  background:linear-gradient(112deg,#dcecdf 0%,#c8dfcd 52%,#b8d4be 100%);
+}
+.external-cbe-page dialog .modal-head h3{
+  margin:0;
+  color:#174a2d;
+  font-size:clamp(18px,2vw,22px);
+  line-height:1.25;
+  font-weight:900;
+  letter-spacing:-.35px;
+}
+.external-cbe-page dialog .close{
+  position:absolute;
+  top:16px;
+  right:18px;
+  display:grid;
+  place-items:center;
+  width:42px;
+  height:42px;
+  min-width:42px;
+  padding:0;
+  border:1px solid #a9c5af;
+  border-radius:12px;
+  background:rgba(255,255,255,.82);
+  color:#245638;
+  font-size:23px;
+  font-weight:700;
+  line-height:1;
+  cursor:pointer;
+  box-shadow:0 3px 10px rgba(25,70,40,.08);
+}
+.external-cbe-page dialog .close:hover{
+  background:#fff;
+  border-color:#6e9c79;
+  color:#123d25;
+  transform:translateY(-1px);
+}
+.external-cbe-page dialog .modal-body{
+  display:block;
+  padding:24px 26px 20px;
+  background:linear-gradient(135deg,rgba(248,252,248,.72),rgba(226,240,229,.58));
+}
+.external-cbe-page dialog .filters{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:18px 16px;
+}
+.external-cbe-page dialog label{
+  gap:8px;
+  color:#315b3d;
+  font-size:12px;
+  font-weight:800;
+}
+.external-cbe-page dialog input,
+.external-cbe-page dialog select{
+  min-height:46px;
+  padding:11px 13px;
+  border:1px solid #b9cfbd;
+  border-radius:10px;
+  background:rgba(255,255,255,.9);
+  color:#203b2a;
+  font-size:13px;
+  box-shadow:inset 0 1px 2px rgba(26,65,39,.035);
+}
+.external-cbe-page dialog input:focus,
+.external-cbe-page dialog select:focus{
+  outline:3px solid rgba(92,145,105,.2);
+  border-color:#6f9d79;
+}
+.external-cbe-page dialog .modal-foot{
+  display:flex;
+  justify-content:flex-end;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+  padding:17px 26px 22px;
+  border-top:1px solid rgba(76,119,86,.2);
+  background:rgba(211,230,215,.72);
+}
+.external-cbe-page dialog .modal-foot .btn{
+  min-width:132px;
+  min-height:43px;
+  padding:11px 18px;
+  border-radius:10px;
+  font-size:12px;
+}
+.external-cbe-page dialog .modal-foot .btn.alt{
+  background:rgba(255,255,255,.84);
+  border:1px solid #a9c5af;
+  color:#28583a;
+}
+@media(max-width:760px){
+  .external-cbe-page dialog{
+    width:calc(100vw - 28px);
+    max-width:calc(100vw - 28px);
+    max-height:90vh;
+    border-radius:16px;
+  }
+  .external-cbe-page dialog .filters{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:14px 12px;
+  }
+  .external-cbe-page dialog .modal-head{min-height:76px;padding:17px 66px 15px 18px}
+  .external-cbe-page dialog .close{top:13px;right:13px;width:38px;height:38px;min-width:38px}
+  .external-cbe-page dialog .modal-body{padding:19px 18px}
+  .external-cbe-page dialog .modal-foot{padding:14px 18px 18px}
+}
+@media(max-width:480px){
+  .external-cbe-page dialog .filters{grid-template-columns:minmax(0,1fr)}
+  .external-cbe-page dialog .modal-head h3{font-size:17px}
+  .external-cbe-page dialog .modal-foot{justify-content:stretch}
+  .external-cbe-page dialog .modal-foot .btn{flex:1 1 100%;width:100%}
+}
+/* END EXTERNAL EXAMINATION MODAL REDESIGN */
+
 @media(max-width:760px){.external-cbe-nav{flex-wrap:nowrap;max-width:100%;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-x}.external-cbe-nav a{flex:0 0 auto}.external-cbe-content .hero{padding:18px}.external-cbe-content .panel{padding:13px}.external-cbe-content .tiles,.external-cbe-content .filters{grid-template-columns:1fr}.external-cbe-content .actions .btn{flex:1}.external-cbe-content table{min-width:680px}}
 </style>
 __PAGE_NAVIGATION__
