@@ -1301,7 +1301,7 @@ def _cbe_analysis_page(request, section):
         <section class='panel comparative-panel'><div class='comparative-heading'><div><span class='comparative-kicker'>GRADE PROFILE</span><h2>Grade distribution by subject and examination</h2><p>Achievement grades across the selected assessment periods.</p></div></div>%s</section>
         <style>
         .comparative-workspace{display:grid;gap:17px;min-width:0}
-        .comparative-hero{padding:27px 30px;border-radius:19px;background:linear-gradient(120deg,#123f2c 0%,#17623d 58%,#258052 100%);box-shadow:0 12px 30px #123f2c18}
+        .comparative-hero{padding:27px 30px;border-radius:19px;background:linear-gradient(120deg,#123f2c 0%%,#17623d 58%%,#258052 100%%);box-shadow:0 12px 30px #123f2c18}
         .comparative-hero h1{font-size:clamp(25px,3vw,35px);letter-spacing:-.7px;margin:12px 0 7px}
         .comparative-hero p{max-width:760px;font-size:13px;line-height:1.65;color:#e0efe4}
         .comparative-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:12px 14px;background:#fff;border:1px solid #e1ebe3;border-radius:13px}
