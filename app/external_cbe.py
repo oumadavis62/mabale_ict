@@ -164,7 +164,7 @@ def _cbe_page(title, content):
 @media(max-width:850px){.top-links{order:3;width:100%%;overflow-x:auto;flex-wrap:nowrap}.top-links a{white-space:nowrap}}
 .wrap{max-width:1420px;margin:auto;padding:22px}.hero{padding:24px 26px;border-radius:16px;background:linear-gradient(120deg,#145b38,#23824d);color:#fff}
 .hero h1{margin:0 0 5px;font-size:clamp(23px,3vw,32px)}.hero p{margin:0;color:#e0f1e5}
-.actions{display:flex;gap:9px;flex-wrap:wrap;margin:15px 0}.btn{border:0;border-radius:9px;background:#176b3a;color:white;padding:11px 15px;font-weight:800;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin:15px 0}.assessment-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.assessment-card{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:15px;border:1px solid #dce9df;border-radius:11px;background:#fff}.assessment-card h3{margin:0 0 4px;color:#195c36}.assessment-card p{margin:0 0 8px;color:#6b7a70;font-size:12px}.home-actions{margin:12px 0}.results-panel{margin-top:12px}.btn{border:0;border-radius:9px;background:#176b3a;color:white;padding:11px 15px;font-weight:800;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .btn.alt{background:white;color:#176b3a;border:1px solid #d4e3d8}.btn.dark{background:#254b35}
 .panel{background:#fff;border:1px solid #e0e9e2;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 4px 16px #173a2508}
 .panel h2{margin:0 0 12px;font-size:17px;color:#1d442d}.muted{color:#718077;font-size:12px}
@@ -183,7 +183,7 @@ dialog::backdrop{background:#14291d88}.modal-head{padding:17px 19px;border-botto
 .row-actions{display:flex;gap:8px;flex-wrap:wrap}.status{padding:10px 12px;border-radius:9px;background:#edf7ef;color:#205b35;font-weight:700;margin:12px 0}
 .grid-input{min-width:110px}.point-input{max-width:120px}.grade-preview{font-weight:900;color:#176b3a}
 .note{padding:11px;border-radius:9px;background:#f5f8f5;color:#69796e;font-size:12px;margin-top:10px}
-@media(max-width:700px){.wrap{padding:12px}.top{padding:12px}.tiles{grid-template-columns:1fr}.filters{grid-template-columns:1fr}.hero{padding:19px}.panel{padding:13px}.actions .btn{flex:1}}
+@media(max-width:700px){.wrap{padding:12px}.top{padding:12px}.assessment-grid{grid-template-columns:1fr}.assessment-card{align-items:flex-start;flex-direction:column}.tiles{grid-template-columns:1fr}.filters{grid-template-columns:1fr}.hero{padding:19px}.panel{padding:13px}.actions .btn{flex:1}}
 </style></head><body><header class="top"><div><div class="brand">Mabale_ICT</div><div class="crumb">Academics / External Examination Centre</div></div>
 <nav class="top-links" aria-label="External examination workspaces">
 <a href="/app/academics/external-analysis">Home</a><a href="/app/academics/external-analysis/cbe/analysis/school">Whole School</a>
@@ -238,19 +238,15 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
 <section class="hero"><div class="crumb" style="color:#dcefe2">EXTERNAL ASSESSMENT WORKSPACE</div><h1>External Examination</h1>
 <p>Manage CBE achievement results separately from internal marks and legacy external examination records.</p></section>
 %s
-<div class="actions"><a class="btn alt" href="/app/academics/external-analysis/cbe/analysis/school">Whole School Analysis</a>
-<a class="btn alt" href="/app/academics/external-analysis/cbe/analysis/teacher">Teacher Analysis</a>
-<a class="btn alt" href="/app/academics/external-analysis/cbe/analysis/stream">Stream Analysis</a>
-<a class="btn alt" href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative Analysis</a>
-<a class="btn alt" href="/app/academics/external-analysis/cbe/marksheet">CBE MarkSheet Register</a></div>
-<div class="actions"><button class="btn" onclick="document.getElementById('filterModal').showModal()">Filter assessments</button>
+<div class="actions home-actions"><button class="btn" onclick="document.getElementById('filterModal').showModal()">Filter saved results</button>
 <a class="btn alt" href="/app/academics/external-analysis/cbe/config">Grade &amp; points configuration</a>
-<a class="btn dark" href="/app/academics/external-analysis/legacy">Legacy external results (KCSE / KCBE)</a></div>
-<section class="tiles">
-<div class="tile"><h3>KJSEA</h3><p>Enter learner subject points and automatically resolve the configured achievement grade.</p><div class="row-actions"><a class="btn" href="/app/academics/external-analysis/cbe/entry?assessment_type=KJSEA">Open KJSEA MarkSheet</a></div><p class="muted" style="margin-top:10px">Configured grade mappings: %s</p></div>
-<div class="tile"><h3>KSSEA</h3><p>Use a separately configured grade-and-points scheme for this assessment.</p><div class="row-actions"><a class="btn" href="/app/academics/external-analysis/cbe/entry?assessment_type=KSSEA">Open KSSEA MarkSheet</a></div><p class="muted" style="margin-top:10px">Configured grade mappings: %s</p></div>
-</section>
-<section class="panel"><h2>Saved CBE results</h2><div class="muted">%s learner(s) · %s subject(s) in the current selection</div>
+<a class="btn alt" href="/app/academics/external-analysis/legacy">Legacy results (KCSE / KCBE)</a>
+<a class="btn alt" href="/app/academics/external-analysis/cbe/marksheet">Open CBE MarkSheet</a></div>
+<section class="panel"><h2>Assessment workspaces</h2><div class="assessment-grid">
+<article class="assessment-card"><div><h3>KJSEA</h3><p>Enter learner subject points and resolve achievement grades using the KJSEA configuration.</p><span class="muted">%s configured grade mappings</span></div><a class="btn" href="/app/academics/external-analysis/cbe/entry?assessment_type=KJSEA">Open KJSEA entry</a></article>
+<article class="assessment-card"><div><h3>KSSEA</h3><p>Manage KSSEA results with its independent grade-and-points configuration.</p><span class="muted">%s configured grade mappings</span></div><a class="btn" href="/app/academics/external-analysis/cbe/entry?assessment_type=KSSEA">Open KSSEA entry</a></article>
+</div></section>
+<section class="panel results-panel"><h2>Saved CBE results</h2><div class="muted">%s learner(s) · %s subject(s) in the current selection</div>
 <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Assessment</th><th>Year</th><th>Candidate No.</th><th>Learner</th><th>Class / Stream</th><th>Subject</th><th>Points</th><th>Grade</th></tr></thead><tbody>%s</tbody></table></div></section>
 <dialog id="filterModal"><form method="get" action="/app/academics/external-analysis"><div class="modal-head"><h3>Filter external assessments</h3><button type="button" class="close" onclick="this.closest('dialog').close()">✕</button></div>
 <div class="modal-body"><div class="filters"><label>Assessment type<select name="assessment_type"><option value="">All CBE types</option>%s</select></label>
@@ -1062,7 +1058,7 @@ def _cbe_analysis_page(request, section):
         active_count,type_opts,year_opts,exam_opts,years_multi_opts,exams_multi_opts,class_opts,stream_opts,teacher_opts,subject_opts,section)
     # The global External Examination header already provides these four tabs.
     # Repeating them as large page tiles made Stream Analysis unnecessarily long.
-    nav = "" if section == "stream" else "".join("<a class='btn %s' href='/app/academics/external-analysis/cbe/analysis/%s'>%s</a>" % (
+    nav = "" if section in ("school", "teacher", "stream") else "".join("<a class='btn %s' href='/app/academics/external-analysis/cbe/analysis/%s'>%s</a>" % (
         "dark" if key==section else "alt", key, label) for key,label in (
         ("school","Whole School"),("teacher","Teacher"),("stream","Stream"),("comparative","Comparative")))
     export_query = request.url.query
@@ -1196,18 +1192,19 @@ def _cbe_analysis_page(request, section):
         bar_parts.append("<div class='bar-row'><span>%s</span><div><i style='width:%.1f%%'></i></div><b>%.2f pts</b></div>" % (
             escape(label)[:90],max(0,min(100,(g["mean"] or 0)*100/(chart_max_by_type.get(g["assessment_type"]) or chart_max or 1))),g["mean"] or 0))
     bars = "".join(bar_parts)
-    # Stream Analysis is intentionally a focused workspace: the top-level tabs
-    # remain in the shared header, while the page contains its own filters,
-    # performance summary, stream register and grade distribution only.
-    summary_tiles = "" if section == "stream" else """<section class='tiles'><div class='tile'><h3>%s</h3><p>Distinct candidates in this selection</p></div>
+    # Home-level navigation is already provided by the shared header. Keep
+    # Stream, Whole School and Teacher as focused workspaces without duplicate
+    # KPI tiles or secondary candidate/gender/trend panels.
+    focused_sections = ("stream", "school", "teacher")
+    summary_tiles = "" if section in focused_sections else """<section class='tiles'><div class='tile'><h3>%s</h3><p>Distinct candidates in this selection</p></div>
     <div class='tile'><h3>%s</h3><p>Mean points within the selected assessment scale</p></div>
     <div class='tile'><h3>%s</h3><p>Subject / analysis groups</p></div><div class='tile'><h3>%s</h3><p>Grade distribution</p></div></section>""" % (
         total_candidates,mean_label,len(groups),grade_summary)
-    candidate_panel = "" if section == "stream" else "<section class='panel'><h2>Candidate Performance and Ranking</h2>%s</section>" % _cbe_analysis_html_table(
+    candidate_panel = "" if section in focused_sections else "<section class='panel'><h2>Candidate Performance and Ranking</h2>%s</section>" % _cbe_analysis_html_table(
         ["Assessment","Year","Examination","Rank","Candidate No.","Learner","Class","Stream","Subjects","Mean points"],top_rows)
-    gender_panel = "" if section == "stream" else "<section class='panel'><h2>Gender Performance Summary</h2>%s</section>" % _cbe_analysis_html_table(
+    gender_panel = "" if section in focused_sections else "<section class='panel'><h2>Gender Performance Summary</h2>%s</section>" % _cbe_analysis_html_table(
         ["Assessment","Gender","Candidates","Mean points"],gender_rows)
-    trend_panel = "" if section == "stream" else "<section class='panel'><h2>Assessment Performance Trend</h2>%s</section>" % _cbe_analysis_html_table(
+    trend_panel = "" if section in focused_sections else "<section class='panel'><h2>Assessment Performance Trend</h2>%s</section>" % _cbe_analysis_html_table(
         ["Assessment","Year","Examination","Candidates","Mean points"],trend_rows)
     body = """<section class='hero'><div class='crumb' style='color:#dcefe2'>EXTERNAL EXAMINATION INTELLIGENCE</div><h1>%s</h1>
     <p>Independent points-and-grade analysis for KJSEA and KSSEA. Internal marks and report-card calculations are not used.</p></section>
