@@ -2207,7 +2207,8 @@ def cbe_marksheet_page(request: Request):
                 "<td><b>%s</b></td>"%("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "—"),
                 "<td><b>%s</b></td>"%escape(overall_grade)])
             body.append("<tr data-cbe-row>%s</tr>"%"".join(cells))
-        class_detail="ALL CLASSES" if merge_all_classes else str(class_name or "CLASS").strip().upper()
+        class_names=sorted({str(learner.get("class_name") or "").strip().upper() for learner in learners if str(learner.get("class_name") or "").strip()})
+        class_detail=" / ".join(class_names) if merge_all_classes and class_names else ("ALL CLASSES" if merge_all_classes else str(class_name or "CLASS").strip().upper())
         stream_detail="ALL STREAMS" if merge_all_classes or not str(stream or "").strip() or str(stream).strip().lower()=="no stream" else str(stream).strip().upper()
         meta=" ◆ ".join(escape(v) for v in ("CLASS: "+class_detail,"STREAM: "+stream_detail,"ASSESSMENT: "+str(atype or "").upper(),"YEAR: "+str(year or "")))
         sheets.append("<section class='cbe-sheet-card'><div class='cbe-sheet-meta'>%s</div><div class='cbe-marksheet-scroll'><table class='cbe-marksheet'><colgroup>%s</colgroup><thead><tr>%s</tr><tr>%s</tr></thead><tbody>%s</tbody></table></div><div class='cbe-sheet-footer'><p class='cbe-sheet-count'>Learners: <b>%s</b> &nbsp; | &nbsp; Subjects: <b>%s</b></p><div class='cbe-roster-search'><input type='search' data-cbe-search placeholder='Search learner or admission number' aria-label='Search learners in this MarkSheet'><span data-cbe-count></span></div><div class='cbe-pager' data-cbe-pager><button type='button' class='btn alt' data-cbe-prev>Previous</button><span data-cbe-page-label>Page 1</span><button type='button' class='btn alt' data-cbe-next>Next</button></div></div></section>"%(meta,"".join(colgroup),"".join(top),"".join(bottom),"".join(body),len(learners),len(subs)))
@@ -2306,7 +2307,8 @@ def cbe_marksheet_csv(request: Request):
         if school and school["email"]:writer.writerow(["Email: "+str(school["email"])])
         if school and school["phone"]:writer.writerow(["Phone: "+str(school["phone"])])
         writer.writerow(["STUDENT MARKSHEET"])
-        class_detail="ALL CLASSES" if merge_all_classes else str(class_name or "CLASS").strip().upper()
+        class_names=sorted({str(learner.get("class_name") or "").strip().upper() for learner in learners if str(learner.get("class_name") or "").strip()})
+        class_detail=" / ".join(class_names) if merge_all_classes and class_names else ("ALL CLASSES" if merge_all_classes else str(class_name or "CLASS").strip().upper())
         stream_detail="ALL STREAMS" if merge_all_classes or not str(stream or "").strip() or str(stream).strip().lower()=="no stream" else str(stream).strip().upper()
         writer.writerow(["CLASS",class_detail,"◆","STREAM",stream_detail,"◆","ASSESSMENT",str(atype or "").upper(),"YEAR",str(year or "").upper()])
         header_top=["ADM NO.","LEARNER","GENDER"]
@@ -2370,7 +2372,9 @@ def cbe_marksheet_pdf(request: Request):
     for i,(key,subs,learners) in enumerate(groups):
         if i:story.append(PageBreak())
         atype,year,exam,_cid,class_name,stream=key
-        class_label="CLASS: "+("ALL CLASSES" if merge_all_classes else str(class_name or "CLASS").strip().upper())
+        class_names=sorted({str(learner.get("class_name") or "").strip().upper() for learner in learners if str(learner.get("class_name") or "").strip()})
+        class_value=" / ".join(class_names) if merge_all_classes and class_names else ("ALL CLASSES" if merge_all_classes else str(class_name or "CLASS").strip().upper())
+        class_label="CLASS: "+class_value
         stream_label="STREAM: "+("ALL STREAMS" if merge_all_classes or not str(stream or "").strip() or str(stream).strip().lower()=="no stream" else str(stream).strip().upper())
         from app.new_ui import _pdf_styles
         story.extend(_pdf_school_header(school,_pdf_styles(),"",""))
