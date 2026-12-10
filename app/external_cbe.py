@@ -1296,7 +1296,7 @@ def _cbe_analysis_page(request, section):
         %s
         <section class='panel comparative-panel comparative-overview'><div class='comparative-heading'><div><span class='comparative-kicker'>PERFORMANCE MOVEMENT</span><h2>Assessment performance overview</h2><p>Mean points across the selected examinations and subjects.</p></div></div><div class='bars'>%s</div></section>
         <section class='panel comparative-panel'><div class='comparative-heading'><div><span class='comparative-kicker'>SUBJECT COMPARISON</span><h2>Comparative results register</h2><p>Previous mean and change show movement against the preceding examination in sequence.</p></div></div>%s</section>
-        %s%s
+        %s%s%s
         <section class='panel comparative-panel'><div class='comparative-heading'><div><span class='comparative-kicker'>GRADE PROFILE</span><h2>Grade distribution by subject and examination</h2><p>Achievement grades across the selected assessment periods.</p></div></div>%s</section>
         <style>
         .comparative-workspace{display:grid;gap:17px;min-width:0}
@@ -1327,7 +1327,7 @@ def _cbe_analysis_page(request, section):
         .comparative-workspace .cbe-compact-table tbody tr:hover td{background:#edf6ef}
         @media(max-width:760px){.comparative-hero{padding:21px 18px}.comparative-actions{justify-content:stretch}.comparative-actions .btn{flex:1 1 42%;font-size:11px;padding:8px}.comparative-workspace .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.comparative-panel{padding:12px}.comparative-heading h2{font-size:15px}.comparative-workspace .bar-row{grid-template-columns:minmax(90px,125px) 1fr 55px;gap:7px;font-size:10px}.comparative-workspace .bar-row b{font-size:10px}.comparative-workspace .cbe-compact-table{max-height:390px}.comparative-workspace .cbe-compact-table table{min-width:760px}}
         </style></div>""" % (filter_dialog,export_links,summary_tiles,bars,
-            _cbe_analysis_html_table(headers,display_rows,compact=True),trend_panel,gender_panel,
+            _cbe_analysis_html_table(headers,display_rows,compact=True),candidate_panel,gender_panel,trend_panel,
             distribution_table)
     else:
         body = """<section class='hero'><div class='crumb' style='color:#dcefe2'>EXTERNAL EXAMINATION INTELLIGENCE</div><h1>%s</h1>
