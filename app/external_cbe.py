@@ -2315,7 +2315,7 @@ def cbe_marksheet_page(request: Request):
     subject_opts=opts(sorted(subjects_map.items(),key=lambda x:x[1]),filters["subject_id"],"All subjects")
     teacher_opts=opts(sorted(teachers.items(),key=lambda x:x[1]),filters["teacher_id"],"All subject teachers")
     stream_opts=opts([(v,v) for v in sorted({str(r.get("stream_name") or "No stream") for r in all_rows})],filters["stream"],"All streams")
-    merge_all_classes=not bool(filters.get("class_id"))
+    merge_all_classes=not bool(filters.get("class_id")) and not bool(filters.get("stream"))
     groups=_cbe_marksheet_groups(rows,subject_order,merge_classes=merge_all_classes)
     learners_total=sum(len(ls) for _,_,ls in groups)
     means=[l["mean_points"] for _,_,ls in groups for l in ls if l["mean_points"] is not None]
@@ -2447,7 +2447,7 @@ def cbe_marksheet_csv(request: Request):
     school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
     school_name=str(school["name"] or "Mabale_ICT") if school else "Mabale_ICT"
     school_postal=" ".join(x for x in [("P.O. Box "+str(school["postal_address"])) if school and "postal_address" in school.keys() and school["postal_address"] else "",str(school["postal_code"]) if school and "postal_code" in school.keys() and school["postal_code"] else ""] if x)
-    merge_all_classes=not bool(_filters.get("class_id"))
+    merge_all_classes=not bool(_filters.get("class_id")) and not bool(_filters.get("stream"))
     for i,(key,subs,learners) in enumerate(_cbe_marksheet_groups(rows,subject_order,merge_classes=merge_all_classes)):
         if i:writer.writerow([])
         atype,year,exam,_cid,class_name,stream=key
@@ -2500,7 +2500,7 @@ def cbe_marksheet_pdf(request: Request):
         subject_order=_cbe_subject_sort_order(cur,sid,rows)
         grade_rules=_cbe_grade_rules(cur,sid)
     finally:con.close()
-    merge_all_classes=not bool(_filters.get("class_id"))
+    merge_all_classes=not bool(_filters.get("class_id")) and not bool(_filters.get("stream"))
     groups=_cbe_marksheet_groups(rows,subject_order,merge_classes=merge_all_classes);buffer=BytesIO()
     doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=7*mm,leftMargin=7*mm,topMargin=10*mm,bottomMargin=13*mm)
     styles=getSampleStyleSheet()
