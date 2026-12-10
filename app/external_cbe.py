@@ -191,8 +191,9 @@ def _cbe_page(request, title, content, hide_navigation=False, hide_dashboard_lin
 .external-cbe-content .status,.external-cbe-content .note{padding:10px 12px;border-radius:9px;background:#edf7ef;color:#205b35;font-size:12px;margin:12px 0}
 @media(max-width:760px){.external-cbe-nav{flex-wrap:nowrap;max-width:100%;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-x}.external-cbe-nav a{flex:0 0 auto}.external-cbe-content .hero{padding:18px}.external-cbe-content .panel{padding:13px}.external-cbe-content .tiles,.external-cbe-content .filters{grid-template-columns:1fr}.external-cbe-content .actions .btn{flex:1}.external-cbe-content table{min-width:680px}}
 </style>
-%s
-<div class="external-cbe-content">%s</div></div>""" % (page_navigation, content)
+__PAGE_NAVIGATION__
+<div class="external-cbe-content">__PAGE_CONTENT__</div></div>"""
+    portal_body = portal_body.replace("__PAGE_NAVIGATION__", page_navigation).replace("__PAGE_CONTENT__", content)
     from app.new_ui import _school_page
     return _school_page(request, title, portal_body)
 
