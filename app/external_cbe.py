@@ -2182,8 +2182,8 @@ def cbe_marksheet_page(request: Request):
         bottom=[]
         colgroup=["<col class='adm-col' style='width:84px'><col class='learner-col' style='width:175px'><col class='gender-col' style='width:42px'>"]
         if merge_all_classes:
-            top.extend(["<th rowspan='2'>CLASS</th>","<th rowspan='2'>STREAM</th>"])
-            colgroup.extend(["<col style='width:90px'>","<col style='width:85px'>"])
+            top.append("<th rowspan='2'>STREAM</th>")
+            colgroup.append("<col style='width:85px'>")
         for sk,sname in subs:
             top.append("<th colspan='2' class='subject-head'>%s</th>"%escape(subject_initials.get(sk,sname)))
             bottom.extend(["<th>PTS</th>","<th>GRD</th>"])
@@ -2197,7 +2197,7 @@ def cbe_marksheet_page(request: Request):
             overall_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
             cells=["<td>%s</td>"%escape(str(learner["candidate_no"] or "—")),"<td class='learner-cell'>%s</td>"%escape(str(learner["candidate_name"] or "—")),"<td>%s</td>"%escape(gender_initial)]
             if merge_all_classes:
-                cells.extend(["<td>%s</td>"%escape(str(learner.get("class_name") or "—")),"<td>%s</td>"%escape(str(learner.get("stream_name") or "—"))])
+                cells.append("<td>%s</td>"%escape(str(learner.get("stream_name") or "—")))
             for sk,_ in subs:
                 cell=learner["results"].get(sk,{})
                 try:p="%g"%float(cell.get("points"))
@@ -2308,7 +2308,7 @@ def cbe_marksheet_csv(request: Request):
         header_top=["ADM NO.","LEARNER","GENDER"]
         header_bottom=["","",""]
         if merge_all_classes:
-            header_top.extend(["CLASS","STREAM"]);header_bottom.extend(["",""])
+            header_top.append("STREAM");header_bottom.append("")
         for sk,name in subs:
             label=subject_initials.get(sk,name)
             header_top.extend([label,label]);header_bottom.extend(["PTS","GRD"])
@@ -2318,7 +2318,7 @@ def cbe_marksheet_csv(request: Request):
         for learner in learners:
             overall_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
             values=[learner["candidate_no"],learner["candidate_name"],str(learner["gender"] or "").strip()[:1].upper()]
-            if merge_all_classes: values.extend([learner.get("class_name",""),learner.get("stream_name","")])
+            if merge_all_classes: values.append(learner.get("stream_name",""))
             for sk,_name in subs:
                 cell=learner["results"].get(sk,{});values.extend([cell.get("points",""),cell.get("grade","")])
             values.extend(["%.2f"%learner["total_points"] if learner["total_points"] is not None else "",
@@ -2392,11 +2392,11 @@ def cbe_marksheet_pdf(request: Request):
         story.extend([meta_table,Spacer(1,7)])
         data=[[Paragraph("ADM NO.",styles["CBESheetCell"]),Paragraph("LEARNER",styles["CBESheetCell"]),Paragraph("GENDER",styles["CBESheetCell"])],["","",""]]
         if merge_all_classes:
-            data[0].extend([Paragraph("CLASS",styles["CBESheetCell"]),Paragraph("STREAM",styles["CBESheetCell"])]);data[1].extend(["",""])
+            data[0].append(Paragraph("STREAM",styles["CBESheetCell"]));data[1].append("")
         for sk,name in subs:
             data[0].extend([Paragraph(escape(subject_initials.get(sk,name)),styles["CBESheetCell"]),""])
             data[1].extend([Paragraph("PTS",styles["CBESheetCell"]),Paragraph("GRD",styles["CBESheetCell"])])
-        overall_start=3+(2 if merge_all_classes else 0)+2*len(subs)
+        overall_start=3+(1 if merge_all_classes else 0)+2*len(subs)
         data[0].extend([Paragraph("OVERALL",styles["CBESheetCell"]),"",""])
         data[1].extend([Paragraph("POINTS",styles["CBESheetCell"]),Paragraph("MEAN",styles["CBESheetCell"]),Paragraph("GRADE",styles["CBESheetCell"])])
         for learner in learners:
@@ -2404,21 +2404,21 @@ def cbe_marksheet_pdf(request: Request):
             gender_initial=str(learner["gender"] or "").strip()[:1].upper() or "—"
             vals=[Paragraph(escape(str(learner["candidate_no"] or "—")),styles["CBESheetCell"]),Paragraph(escape(str(learner["candidate_name"] or "—")),styles["CBESheetName"]),Paragraph(escape(gender_initial),styles["CBESheetCell"])]
             if merge_all_classes:
-                vals.extend([Paragraph(escape(str(learner.get("class_name") or "—")),styles["CBESheetCell"]),Paragraph(escape(str(learner.get("stream_name") or "—")),styles["CBESheetCell"])])
+                vals.append(Paragraph(escape(str(learner.get("stream_name") or "—")),styles["CBESheetCell"]))
             for sk,_name in subs:
                 cell=learner["results"].get(sk,{})
                 vals.extend([Paragraph(escape(str(cell.get("points") if cell.get("points") is not None else "—")),styles["CBESheetCell"]),Paragraph(escape(str(cell.get("grade") or "—")),styles["CBESheetCell"])])
             vals.extend([Paragraph("%.2f"%learner["total_points"] if learner["total_points"] is not None else "—",styles["CBESheetCell"]),
                 Paragraph("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "—",styles["CBESheetCell"]),
                 Paragraph(escape(overall_grade),styles["CBESheetCell"])]);data.append(vals)
-        fixed=[25*mm,43*mm,16*mm]+([22*mm,22*mm] if merge_all_classes else []);usable=landscape(A4)[0]-14*mm-sum(fixed)-48*mm
+        fixed=[25*mm,43*mm,16*mm]+([22*mm] if merge_all_classes else []);usable=landscape(A4)[0]-14*mm-sum(fixed)-48*mm
         sw=max(7*mm,usable/max(1,2*len(subs)));widths=fixed+[sw]*(2*len(subs))+[16*mm,16*mm,16*mm]
         table=Table(data,colWidths=widths,repeatRows=2,hAlign="LEFT")
         cmds=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(1,1)),("SPAN",(2,0),(2,1)),("SPAN",(overall_start,0),(overall_start+2,0)),("GRID",(0,0),(-1,-1),.65,colors.black),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#f3f7f4")),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]
         if merge_all_classes:
-            cmds.extend([("SPAN",(3,0),(3,1)),("SPAN",(4,0),(4,1))])
+            cmds.append(("SPAN",(3,0),(3,1)))
         for j in range(len(subs)):
-            col=3+(2 if merge_all_classes else 0)+j*2;cmds.append(("SPAN",(col,0),(col+1,0)))
+            col=3+(1 if merge_all_classes else 0)+j*2;cmds.append(("SPAN",(col,0),(col+1,0)))
         table.setStyle(TableStyle(cmds));story.extend([table,Spacer(1,5),Paragraph("Learners represented: %s · Subjects: %s"%(len(learners),len(subs)),styles["CBESheetMeta"])])
         # Keep the dedicated grade-distribution page that is shown after each
         # on-screen MarkSheet in the exported PDF as well.
