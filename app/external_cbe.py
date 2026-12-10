@@ -608,6 +608,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 <div class="modal-body"><div class="filters">
 <label>Assessment name<select name="assessment_type"><option value="KJSEA" %s>KJSEA</option><option value="KSSEA" %s>KSSEA</option><option value="KCBE" %s>KCBE</option></select></label>
 <label>Assessment year<input name="year" inputmode="numeric" pattern="[0-9]{4}" placeholder="2026" value="%s"></label>
+<label>Saved assessment name<input name="exam_name" placeholder="Enter the exact assessment name used when results were saved" value="%s"></label>
 <label>Class<select name="class_id">%s</select></label>
 <label>Subject<select name="subject_id">%s</select></label>
 </div></div><div class="modal-foot"><button class="btn alt" type="button" onclick="this.closest('dialog').close()">Cancel</button><button class="btn" type="submit">Load learners</button></div></form></dialog>
@@ -635,7 +636,7 @@ const addButton=document.getElementById('addCbeRow');if(addButton)addButton.addE
 """ % (assessment_type, assessment_type, selection_note, assessment_type, escape(class_label),
        str(int(selected_class["id"])) if selected_class else "", str(int(selected_subject["id"])) if selected_subject else "",
        escape(year), escape(exam_name), escape(class_label), class_teacher_options, setup_note, entry_rows,
-       manual_button, "disabled" if not rules else "", "selected" if assessment_type=="KJSEA" else "", "selected" if assessment_type=="KSSEA" else "", "selected" if assessment_type=="KCBE" else "", escape(year),
+       manual_button, "disabled" if not rules else "", "selected" if assessment_type=="KJSEA" else "", "selected" if assessment_type=="KSSEA" else "", "selected" if assessment_type=="KCBE" else "", escape(year), escape(exam_name),
        class_options, subject_options)
     body = body.replace("__CBE_OPTIONS__", option_data)
     body = body.replace("__CBE_STREAM__", json.dumps(stream_snapshot).replace("<", "\\u003c"))
