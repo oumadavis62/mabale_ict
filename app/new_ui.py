@@ -1096,7 +1096,7 @@ def _shell(title, name, role, body, school_id=None, request=None):
                 "Grading":"grading", "Subject Grade":"grading", "Overall Grade":"grading",
                 "Marks Status":"audit", "Marks Review":"correction", "Promotion":"allocation", "Class MarkSheets":"marks",
                 "Class MarkSheet Analysis":"analysis", "Exam Analysis":"chart", "Marks Entry":"marks", "Report Cards":"report",
-                "SBA/CBA":"book-open", "Classes and Streams":"school",
+                "SBA/CBA":"book-open", "External Examination":"chart", "Classes and Streams":"school",
                 "Book Catalogue":"book-open", "Book Register":"book-open", "Issue Books":"book-open", "Book Returns":"book-open",
                 "Overdue Books":"calendar", "Library Members":"users", "Library Reports":"chart",
                 "Inventory Register":"report", "Stock Receipts & Issues":"clipboard-check", "Stock Requisitions & Approvals":"clipboard-check",
@@ -1235,6 +1235,7 @@ def _shell(title, name, role, body, school_id=None, request=None):
             + _academic_dropdown("Spreadsheet", spreadsheet_routes, spreadsheet_active, "academicSpreadsheetNav")
             + _nav_sub("/app/report-cards", "Report Cards")
             + _nav_sub("/app/academics/assessments", "SBA/CBA")
+            + _nav_sub("/app/academics/external-analysis", "External Examination")
             + _nav_sub("/app/classes", "Classes and Streams")
             + "</div></details>"
         )

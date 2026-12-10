@@ -154,45 +154,66 @@ def _cbe_guard(request):
     return sid, None
 
 
-def _cbe_page(title, content, hide_navigation=False, hide_dashboard_link=False):
-    page_navigation = "" if hide_navigation else '''<nav class="top-links" aria-label="External examination workspaces">
+def _cbe_page(request, title, content, hide_navigation=False, hide_dashboard_link=False):
+    page_navigation = "" if hide_navigation else '''<nav class="external-cbe-nav" aria-label="External examination workspaces">
 <a href="/app/academics/external-analysis">Home</a><a href="/app/academics/external-analysis/cbe/analysis/school">Whole School</a>
 <a href="/app/academics/external-analysis/cbe/analysis/teacher">Teacher</a><a href="/app/academics/external-analysis/cbe/analysis/stream">Stream</a>
 <a href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative</a><a href="/app/academics/external-analysis/cbe/entry">Enter results</a><a href="/app/academics/external-analysis/cbe/marksheet">MarkSheet</a></nav>'''
-    dashboard_link = "" if (hide_navigation or hide_dashboard_link) else '<a class="btn alt" href="/app">Back to dashboard</a>'
-    return HTMLResponse("""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>%s | Mabale_ICT</title>
+    portal_body = """<div class="external-cbe-page">
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f4f8f5;color:#20382b;font:14px/1.5 Arial,Helvetica,sans-serif}
-.top{background:#fff;border-bottom:1px solid #dce8df;padding:12px 20px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
-.brand{font-weight:900;color:#176b3a;font-size:17px}.crumb{color:#718077;font-size:12px}
-.top-links{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.top-links a{padding:7px 9px;border-radius:8px;color:#315b3e;text-decoration:none;font-size:11px;font-weight:800}.top-links a:hover{background:#edf6ef}
-@media(max-width:850px){.top-links{order:3;flex:0 0 100%%;width:100%%;max-width:100%%;min-width:0;overflow-x:auto;overflow-y:hidden;flex-wrap:nowrap;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-x}.top-links a{white-space:nowrap;flex:0 0 auto}}
-.wrap{max-width:1420px;margin:auto;padding:22px}.hero{padding:24px 26px;border-radius:16px;background:linear-gradient(120deg,#145b38,#23824d);color:#fff}
-.hero h1{margin:0 0 5px;font-size:clamp(23px,3vw,32px)}.hero p{margin:0;color:#e0f1e5}
-.actions{display:flex;gap:9px;flex-wrap:wrap;margin:15px 0}.assessment-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.assessment-card{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:15px;border:1px solid #dce9df;border-radius:11px;background:#fff}.assessment-card h3{margin:0 0 4px;color:#195c36}.assessment-card p{margin:0 0 8px;color:#6b7a70;font-size:12px}.home-actions{margin:12px 0}.results-panel{margin-top:12px}.btn{border:0;border-radius:9px;background:#176b3a;color:white;padding:11px 15px;font-weight:800;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
-.btn.alt{background:white;color:#176b3a;border:1px solid #d4e3d8}.btn.dark{background:#254b35}
-.panel{background:#fff;border:1px solid #e0e9e2;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 4px 16px #173a2508}
-.panel h2{margin:0 0 12px;font-size:17px;color:#1d442d}.muted{color:#718077;font-size:12px}
-.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.tile{border:1px solid #dce9df;border-radius:12px;padding:17px;background:linear-gradient(145deg,#fff,#f6fbf7)}
-.tile h3{margin:0 0 4px;color:#195c36}.tile p{margin:0 0 12px;color:#6b7a70;font-size:12px}
-table{width:100%%;border-collapse:collapse;min-width:760px}th,td{padding:10px;border:1px solid #e2e9e4;text-align:left;font-size:12px}th{background:#f3f7f4;color:#31553d}td{background:#fff}
-.table-wrap{overflow:auto;border:1px solid #e2e9e4;border-radius:10px}
-.filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-label{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:800;color:#496151}
-input,select{width:100%%;min-height:40px;border:1px solid #d5e1d8;border-radius:8px;padding:9px 10px;background:#fff;color:#20382b;font:inherit}
-dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100%% - 24px));box-shadow:0 20px 70px #102b1c55}
-dialog::backdrop{background:#14291d88}.modal-head{padding:17px 19px;border-bottom:1px solid #e3ebe5;display:flex;justify-content:space-between;align-items:center}
-.modal-body{padding:18px}.modal-foot{padding:14px 18px;border-top:1px solid #e3ebe5;display:flex;justify-content:flex-end;gap:8px}
-.modal-head h3{margin:0;color:#1d442d}.close{border:0;background:#f0f5f1;border-radius:8px;padding:7px 10px;cursor:pointer}
-.row-actions{display:flex;gap:8px;flex-wrap:wrap}.status{padding:10px 12px;border-radius:9px;background:#edf7ef;color:#205b35;font-weight:700;margin:12px 0}
-.grid-input{min-width:110px}.point-input{max-width:120px}.grade-preview{font-weight:900;color:#176b3a}
-.note{padding:11px;border-radius:9px;background:#f5f8f5;color:#69796e;font-size:12px;margin-top:10px}
-@media(max-width:700px){.wrap{padding:12px}.top{padding:12px}.assessment-grid{grid-template-columns:1fr}.assessment-card{align-items:flex-start;flex-direction:column}.tiles{grid-template-columns:1fr}.filters{grid-template-columns:1fr}.hero{padding:19px}.panel{padding:13px}.actions .btn{flex:1}}
-</style></head><body><header class="top"><div><div class="brand">Mabale_ICT</div><div class="crumb">Academics / External Examination Centre</div></div>
-%s%s</header>
-<main class="wrap">%s</main></body></html>""" % (escape(title), page_navigation, dashboard_link, content))
+.external-cbe-page{width:100%;max-width:100%;min-width:0;color:#20382b;font:14px/1.5 Arial,Helvetica,sans-serif}
+.external-cbe-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 18px;padding:10px 12px;background:#fff;border:1px solid #dce8df;border-radius:12px}
+.external-cbe-nav a{display:inline-flex;align-items:center;padding:7px 10px;border-radius:8px;color:#315b3e;text-decoration:none;font-size:11px;font-weight:800;white-space:nowrap}
+.external-cbe-nav a:hover{background:#edf6ef}
+.external-cbe-content{width:100%;max-width:100%;min-width:0}
+.external-cbe-content .hero{padding:24px 26px;border-radius:16px;background:linear-gradient(120deg,#145b38,#23824d);color:#fff}
+.external-cbe-content .hero h1{margin:0 0 5px;font-size:clamp(23px,3vw,32px)}
+.external-cbe-content .hero p{margin:0;color:#e0f1e5}
+.external-cbe-content .actions,.external-cbe-content .row-actions{display:flex;gap:9px;flex-wrap:wrap;margin:15px 0}
+.external-cbe-content .btn{border:0;border-radius:9px;background:#176b3a;color:white;padding:11px 15px;font-weight:800;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.external-cbe-content .btn.alt{background:white;color:#176b3a;border:1px solid #d4e3d8}
+.external-cbe-content .btn.dark{background:#254b35}
+.external-cbe-content .panel{background:#fff;border:1px solid #e0e9e2;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 4px 16px #173a2508}
+.external-cbe-content .panel h2{margin:0 0 12px;font-size:17px;color:#1d442d}
+.external-cbe-content .muted,.external-cbe-content .crumb{color:#718077;font-size:12px}
+.external-cbe-content .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.external-cbe-content .tile{border:1px solid #dce9df;border-radius:12px;padding:17px;background:linear-gradient(145deg,#fff,#f6fbf7)}
+.external-cbe-content .tile h3{margin:0 0 4px;color:#195c36}
+.external-cbe-content .tile p{margin:0 0 12px;color:#6b7a70;font-size:12px}
+.external-cbe-content .table-wrap{max-width:100%;overflow:auto;border:1px solid #e2e9e4;border-radius:10px;-webkit-overflow-scrolling:touch}
+.external-cbe-content table{width:100%;border-collapse:collapse;min-width:600px}
+.external-cbe-content th,.external-cbe-content td{padding:10px;border:1px solid #e2e9e4;text-align:left;font-size:12px}
+.external-cbe-content th{background:#f3f7f4;color:#31553d}
+.external-cbe-content td{background:#fff}
+.external-cbe-content .filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.external-cbe-content label{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:800;color:#496151}
+.external-cbe-content input,.external-cbe-content select{width:100%;min-width:0;min-height:40px;border:1px solid #d5e1d8;border-radius:8px;padding:9px 10px;background:#fff;color:#20382b;font:inherit}
+.external-cbe-content .status,.external-cbe-content .note{padding:10px 12px;border-radius:9px;background:#edf7ef;color:#205b35;font-size:12px;margin:12px 0}
+@media(max-width:760px){.external-cbe-nav{flex-wrap:nowrap;max-width:100%;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-x}.external-cbe-nav a{flex:0 0 auto}.external-cbe-content .hero{padding:18px}.external-cbe-content .panel{padding:13px}.external-cbe-content .tiles,.external-cbe-content .filters{grid-template-columns:1fr}.external-cbe-content .actions .btn{flex:1}.external-cbe-content table{min-width:680px}}
+</style>
+%s
+<div class="external-cbe-content">%s</div></div>""" % (page_navigation, content)
+    from app.new_ui import _school_page
+    return _school_page(request, title, portal_body)
+
+
+def _cbe_portalize_legacy_response(request, response, title="External Examination"):
+    """Place the retained legacy entry/import view inside the standard school portal."""
+    if not isinstance(response, HTMLResponse) or response.status_code >= 400:
+        return response
+    document = response.body.decode("utf-8", errors="replace")
+    body_match = re.search(r"<body\b[^>]*>(.*?)</body\s*>", document, re.IGNORECASE | re.DOTALL)
+    if not body_match:
+        return response
+    head_match = re.search(r"<head\b[^>]*>(.*?)</head\s*>", document, re.IGNORECASE | re.DOTALL)
+    head_styles = re.findall(r"<style\b[^>]*>.*?</style\s*>", head_match.group(1), re.IGNORECASE | re.DOTALL) if head_match else []
+    fragment = body_match.group(1)
+    fragment = re.sub(
+        r"<header\b(?=[^>]*class=['\"][^'\"]*ee-system-top)[^>]*>.*?</header\s*>",
+        "", fragment, flags=re.IGNORECASE | re.DOTALL
+    )
+    from app.new_ui import _school_page
+    return _school_page(request, title, "".join(head_styles) + fragment)
 
 
 @router.get("/app/academics/external-analysis")
@@ -203,11 +224,12 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
     # Preserve all legacy external-exam filters, entry/import views and save notices.
     if request.query_params.get("exam_type") or request.query_params.get("view") or request.query_params.get("notice"):
         from app.new_ui import external_exam_analysis_page
-        return external_exam_analysis_page(
+        legacy_response = external_exam_analysis_page(
             request, request.query_params.get("exam_type", ""),
             request.query_params.get("year", ""), request.query_params.get("exam_name", ""),
             request.query_params.get("view", "")
         )
+        return _cbe_portalize_legacy_response(request, legacy_response)
     _db, _, _, _ = _cbe_helpers()
     con = _db()
     try:
@@ -334,7 +356,7 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
 <label>Year<select name="year">{year_opts}</select></label><label>Assessment name<select name="exam_name">{name_opts}</select></label></div></div>
 <div class="modal-foot"><a class="btn alt" href="/app/academics/external-analysis">Clear</a><button class="btn" type="submit">Apply filters</button></div></form></dialog>
 """
-    return _cbe_page("External Examination", body)
+    return _cbe_page(request, "External Examination", body)
 
 @router.get("/app/academics/external-analysis/legacy")
 def cbe_legacy_external_page(request: Request, exam_type: str = "", year: str = "", exam_name: str = "", view: str = ""):
@@ -345,8 +367,8 @@ def cbe_legacy_external_page(request: Request, exam_type: str = "", year: str = 
             "action='/app/academics/external-analysis'",
             "action='/app/academics/external-analysis/legacy'"
         )
-        return HTMLResponse(page, status_code=response.status_code)
-    return response
+        response = HTMLResponse(page, status_code=response.status_code)
+    return _cbe_portalize_legacy_response(request, response)
 
 
 @router.get("/app/academics/external-analysis/cbe/config")
@@ -376,7 +398,7 @@ def cbe_grade_points_page(request: Request, assessment_type: str = "KJSEA"):
 <div class="row-actions" style="grid-column:1/-1"><button class="btn" type="submit">Save grade mapping</button></div></form>
 <div class="table-wrap" style="margin-top:15px"><table style="min-width:400px"><thead><tr><th>Points</th><th>Grade / Level</th><th>Action</th></tr></thead><tbody>%s</tbody></table></div></section>
 """ % (assessment_type, assessment_type, rows or "<tr><td colspan='3'>No grade mappings configured yet. Add the official scheme before entering results.</td></tr>")
-    return _cbe_page("CBE Grade Configuration", body)
+    return _cbe_page(request, "CBE Grade Configuration", body)
 
 
 @router.post("/app/academics/external-analysis/cbe/config/save")
@@ -619,7 +641,7 @@ if(!tbody.children.length && addButton)addCbeRow();
     body = body.replace("__CBE_OPTIONS__", option_data)
     body = body.replace("__CBE_STREAM__", json.dumps(stream_snapshot).replace("<", "\\u003c"))
     body = body.replace("__CBE_SUBJECT__", json.dumps(subject_label).replace("<", "\\u003c"))
-    return _cbe_page("CBE MarkSheet", body)
+    return _cbe_page(request, "CBE MarkSheet", body)
 
 
 @router.post("/app/academics/external-analysis/cbe/save")
@@ -1347,7 +1369,7 @@ def _cbe_analysis_page(request, section):
         """ % (title,nav,filter_dialog,export_links,summary_tiles,bars,title,
                _cbe_analysis_html_table(headers,display_rows,compact=True),candidate_panel,gender_panel,trend_panel,
                distribution_table)
-    return _cbe_page(title,body,hide_dashboard_link=(section == "comparative"))
+    return _cbe_page(request, title, body, hide_dashboard_link=(section == "comparative"))
 
 
 @router.get("/app/academics/external-analysis/cbe/analysis/{section}")
@@ -2235,7 +2257,7 @@ def cbe_marksheet_page(request: Request):
       });
     })();
     </script>"""%(edit,query,query,_cbe_marksheet_school_header(school),sheet_html,distribution_html,learners_total,len(rows),mean_label,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts,teacher_opts)
-    return _cbe_page("External Examination MarkSheet",body)
+    return _cbe_page(request, "External Examination MarkSheet", body)
 
 
 
