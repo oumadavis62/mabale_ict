@@ -1326,7 +1326,7 @@ def _cbe_analysis_page(request, section):
         .comparative-workspace .cbe-compact-table thead th{position:sticky;top:0;z-index:2}
         .comparative-workspace .cbe-compact-table tbody tr:nth-child(even) td{background:#f7faf8}
         .comparative-workspace .cbe-compact-table tbody tr:hover td{background:#edf6ef}
-        @media(max-width:760px){.comparative-hero{padding:21px 18px}.comparative-actions{justify-content:stretch}.comparative-actions .btn{flex:1 1 42%;font-size:11px;padding:8px}.comparative-workspace .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.comparative-panel{padding:12px}.comparative-heading h2{font-size:15px}.comparative-workspace .bar-row{grid-template-columns:minmax(90px,125px) 1fr 55px;gap:7px;font-size:10px}.comparative-workspace .bar-row b{font-size:10px}.comparative-workspace .cbe-compact-table{max-height:390px}.comparative-workspace .cbe-compact-table table{min-width:760px}}
+        @media(max-width:760px){.comparative-hero{padding:21px 18px}.comparative-actions{justify-content:stretch}.comparative-actions .btn{flex:1 1 42%%;font-size:11px;padding:8px}.comparative-workspace .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.comparative-panel{padding:12px}.comparative-heading h2{font-size:15px}.comparative-workspace .bar-row{grid-template-columns:minmax(90px,125px) 1fr 55px;gap:7px;font-size:10px}.comparative-workspace .bar-row b{font-size:10px}.comparative-workspace .cbe-compact-table{max-height:390px}.comparative-workspace .cbe-compact-table table{min-width:760px}}
         </style></div>""" % (filter_dialog,export_links,summary_tiles,bars,
             _cbe_analysis_html_table(headers,display_rows,compact=True),candidate_panel,gender_panel,trend_panel,
             distribution_table)
@@ -1553,7 +1553,7 @@ def cbe_analysis_pdf(request: Request, section: str):
             sheet_story.append(Spacer(1,2*mm))
             if section=="teacher":
                 teacher_label=_cbe_person_initials(sheet_groups[0]["teacher"]) if sheet_groups else str(sheet_title)
-                sheet_story.append(Paragraph("<b>Teacher:</b> "+escape(teacher_label),styles["CBEExportPerson"]))
+                sheet_story.append(Paragraph("<b>Teacher:</b> <u>"+escape(teacher_label)+"</u>",styles["CBEExportPerson"]))
                 sheet_story.append(Paragraph("<b>EXAMINATIONS;</b> "+escape(exam_label),styles["CBEExportExam"]))
             else:
                 class_label=(sheet_groups[0]["class_name"] if sheet_groups else str(sheet_title))
@@ -1561,7 +1561,7 @@ def cbe_analysis_pdf(request: Request, section: str):
                 stream_heading=class_label+(
                     " "+stream_label if stream_label.casefold() not in ("no stream","none","unstreamed") else ""
                 )
-                sheet_story.append(Paragraph(escape(stream_heading),styles["CBEExportPerson"]))
+                sheet_story.append(Paragraph("<u>"+escape(stream_heading)+"</u>",styles["CBEExportPerson"]))
                 class_teacher_details=[]
                 teacher_map=sheet_groups[0].get("class_teacher_by_year",{}) if sheet_groups else {}
                 for selected_year in selected_years:
