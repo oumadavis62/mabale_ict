@@ -606,7 +606,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 <dialog id="cbeFilterModal"><form method="get" action="/app/academics/external-analysis/cbe/entry">
 <div class="modal-head"><h3>Select CBE MarkSheet Filters</h3><button type="button" class="close" onclick="this.closest('dialog').close()">✕</button></div>
 <div class="modal-body"><div class="filters">
-<label>Exam name<select name="assessment_type"><option value="KJSEA" %s>KJSEA</option><option value="KSSEA" %s>KSSEA</option><option value="KCBE" %s>KCBE</option></select></label>
+<label>Exam type<select name="assessment_type"><option value="KJSEA" %s>KJSEA</option><option value="KSSEA" %s>KSSEA</option><option value="KCBE" %s>KCBE</option></select></label>
 <label>Assessment year<input name="year" inputmode="numeric" pattern="[0-9]{4}" placeholder="2026" value="%s"></label>
 <label>Assessment name<input name="exam_name" placeholder="e.g. KJSEA 2026" value="%s"></label>
 <label>Class<select name="class_id">%s</select></label>
