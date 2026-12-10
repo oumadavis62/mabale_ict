@@ -579,7 +579,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
         saved_count=str(request.query_params.get("saved"))
         rejected_count=str(request.query_params.get("rejected") or "0")
         selection_note="<div class='status'>Saved %s CBE result row(s). Skipped %s invalid row(s). Saved points and grades have been reloaded below.</div>"%(saved_count,rejected_count)+selection_note
-    manual_button = "<button class='btn alt' type='button' id='addCbeRow'>＋ Add learner / subject manually</button>" if selected_class and selected_subject and not students else ""
+    manual_button = ""  # Learner identity and subject rows come from the selected school roster.
     body = """
 <style>.cbe-entry-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;margin:10px 0;padding:10px;border:1px solid #e1eae3;border-radius:10px;background:#fbfdfb}.cbe-entry-tools label{font-size:11px;font-weight:700;color:#526b59}.cbe-entry-tools input{grid-column:1/-1;width:100%%;padding:9px 11px;border:1px solid #d6e2d9;border-radius:8px;font:inherit}.cbe-entry-tools>span{font-size:11px;color:#607365}.cbe-entry-pager{display:flex;align-items:center;gap:7px;font-size:11px}.cbe-entry-pager .btn{padding:6px 10px;font-size:11px}.cbe-entry-pager button:disabled{opacity:.4;cursor:not-allowed}@media(max-width:650px){.cbe-entry-tools{grid-template-columns:1fr}.cbe-entry-pager{justify-content:space-between}}</style>
 <section class="hero"><div class="crumb" style="color:#dcefe2">POINTS-BASED ENTRY</div><h1>%s MarkSheet</h1><p>Choose a class and subject, load the learner roster, enter points only and let Mabale_ICT resolve each grade.</p></section>
