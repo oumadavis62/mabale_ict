@@ -307,6 +307,9 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
     <p>A dedicated workspace for managing KJSEA and KSSEA assessment records, capturing learner achievement points, and turning external results into clear academic insight.</p>
     <div class="hero-bottom">
       <div class="home-filter-note">Current view: {escape(active_filter)}</div>
+      <div class="hero-actions">
+        <button type="button" class="home-btn primary" onclick="document.getElementById('filterModal').showModal()">Filter external assessments <span aria-hidden="true">⌄</span></button>
+      </div>
     </div>
   </section>
   {saved_notice}
@@ -317,13 +320,6 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
     <article class="metric-card"><div class="metric-label">Result entries</div><div class="metric-value">{len(filtered):,}</div><div class="metric-foot">Saved learner-subject records</div></article>
   </section>
   <section class="analysis-panel">
-    <div class="home-section-head"><div><h2>Assessment programmes</h2><p>External assessment records are organised independently by programme.</p></div></div>
-    <div class="programme-summary">
-      <div><strong>KJSEA</strong><span>Junior school assessment · {scheme_map.get("KJSEA", 0)} active grade mappings</span></div>
-      <div><strong>KSSEA</strong><span>Senior school assessment · {scheme_map.get("KSSEA", 0)} active grade mappings</span></div>
-    </div>
-  </section>
-  <section class="analysis-panel">
     <div class="home-section-head"><div><h2>A simple assessment workflow</h2><p>From recording points to understanding achievement.</p></div></div>
     <div class="workflow-strip">
       <div class="workflow-step"><div class="workflow-number">01</div><div><strong>Select assessment</strong><span>Choose KJSEA or KSSEA to open the relevant entry workspace.</span></div></div>
@@ -332,10 +328,10 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
     </div>
   </section>
 </div>
-<dialog id="filterModal"><form method="get" action="/app/academics/external-analysis"><div class="modal-head"><h3>Filter assessment overview</h3><button type="button" class="close" onclick="this.closest('dialog').close()">✕</button></div>
+<dialog id="filterModal"><form method="get" action="/app/academics/external-analysis"><div class="modal-head"><h3>Filter external assessments</h3><button type="button" class="close" onclick="this.closest('dialog').close()">✕</button></div>
 <div class="modal-body"><div class="filters"><label>Assessment type<select name="assessment_type"><option value="">All CBE types</option>{type_opts}</select></label>
 <label>Year<select name="year">{year_opts}</select></label><label>Assessment name<select name="exam_name">{name_opts}</select></label></div></div>
-<div class="modal-foot"><a class="btn alt" href="/app/academics/external-analysis">Clear filters</a><button class="btn" type="submit">Apply filters</button></div></form></dialog>
+<div class="modal-foot"><a class="btn alt" href="/app/academics/external-analysis">Clear</a><button class="btn" type="submit">Apply filters</button></div></form></dialog>
 """
     return _cbe_page("External Examination", body)
 
