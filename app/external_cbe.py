@@ -1365,7 +1365,7 @@ def cbe_analysis_pdf(request: Request, section: str):
     else:
         packets=[]
     buffer=BytesIO()
-    doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=(11 if section in ("teacher","stream") else 8)*mm,leftMargin=(11 if section in ("teacher","stream") else 8)*mm,topMargin=(12 if section in ("teacher","stream") else 8)*mm,bottomMargin=(16 if section in ("teacher","stream") else 11)*mm)
+    doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=(11 if section in ("teacher","stream") else 8)*mm,leftMargin=(11 if section in ("teacher","stream") else 8)*mm,topMargin=(6 if section in ("teacher","stream") else 8)*mm,bottomMargin=(16 if section in ("teacher","stream") else 11)*mm)
     styles=getSampleStyleSheet()
     styles.add(ParagraphStyle(name="CBEHead",parent=styles["Title"],fontSize=16,leading=19,alignment=1,textColor=colors.HexColor("#205a36"),spaceAfter=2))
     styles.add(ParagraphStyle(name="CBESub",parent=styles["Normal"],fontSize=8,leading=10,alignment=1,textColor=colors.HexColor("#526b59")))

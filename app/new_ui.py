@@ -21655,7 +21655,7 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
         buffer = BytesIO()
         doc = SimpleDocTemplate(
             buffer, pagesize=landscape(A4), rightMargin=11*mm, leftMargin=11*mm,
-            topMargin=12*mm, bottomMargin=16*mm
+            topMargin=6*mm, bottomMargin=16*mm
         )
         styles = getSampleStyleSheet()
         styles.add(ParagraphStyle(
