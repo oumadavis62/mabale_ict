@@ -1273,8 +1273,6 @@ def cbe_analysis_pdf(request: Request, section: str):
         _cbe_schema(cur)
         all_rows,rows,filters=_cbe_filtered_rows(cur,sid,request)
         school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
-        subject_initials=_cbe_subject_initials(cur,sid,all_rows)
-        grade_rules=_cbe_grade_rules(cur,sid)
     finally:
         con.close()
     groups=_cbe_analysis_groups(rows,section,_cbe_benchmark_scope(all_rows,filters))
@@ -1654,6 +1652,8 @@ def cbe_marksheet_page(request: Request):
         cur=con.cursor();_cbe_schema(cur)
         all_rows,rows,filters=_cbe_filtered_rows(cur,sid,request)
         school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
+        subject_initials=_cbe_subject_initials(cur,sid,all_rows)
+        grade_rules=_cbe_grade_rules(cur,sid)
     finally:con.close()
     def opts(items,selected,label):
         return "<option value=''>%s</option>"%escape(label)+"".join("<option value='%s' %s>%s</option>"%(escape(str(k),quote=True),"selected" if str(k)==str(selected) else "",escape(str(v))) for k,v in items)
