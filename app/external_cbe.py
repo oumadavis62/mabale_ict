@@ -189,6 +189,23 @@ def _cbe_page(request, title, content, hide_navigation=False, hide_dashboard_lin
 .external-cbe-content label{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:800;color:#496151}
 .external-cbe-content input,.external-cbe-content select{width:100%;min-width:0;min-height:40px;border:1px solid #d5e1d8;border-radius:8px;padding:9px 10px;background:#fff;color:#20382b;font:inherit}
 .external-cbe-content .status,.external-cbe-content .note{padding:10px 12px;border-radius:9px;background:#edf7ef;color:#205b35;font-size:12px;margin:12px 0}
+/* Consistent, spacious treatment for every external-examination dialog. */
+.external-cbe-page dialog{width:min(760px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:min(88vh,820px);margin:auto;padding:0;overflow:auto;border:1px solid #bfd8c6;border-radius:20px;background:linear-gradient(135deg,#f4faf5 0%,#e7f3e9 48%,#d9ebdd 100%);color:#20382b;box-shadow:0 26px 80px #102b1c40;overscroll-behavior:contain}
+.external-cbe-page dialog::backdrop{background:rgba(18,43,29,.48);backdrop-filter:blur(4px)}
+.external-cbe-page dialog>form{width:100%;min-width:0;margin:0}
+.external-cbe-page dialog .modal-head{position:sticky;top:0;z-index:2;display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:21px 24px 16px;border-bottom:1px solid #c9ddce;background:linear-gradient(112deg,#dceee0 0%,#cce4d2 58%,#e6f3e8 100%)}
+.external-cbe-page dialog .modal-head h3{flex:1;min-width:0;margin:0;color:#17472d;font-size:18px;font-weight:850;line-height:1.35;letter-spacing:-.25px}
+.external-cbe-page dialog .modal-head .close{flex:0 0 38px;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;margin:-4px -5px 0 0;padding:0;border:1px solid #a9cbb2;border-radius:11px;background:#f7fcf8;color:#24583a;font-size:17px;font-weight:900;line-height:1;cursor:pointer;box-shadow:0 2px 7px #1d51300d}
+.external-cbe-page dialog .modal-head .close:hover{background:#245d3b;color:#fff;border-color:#245d3b;transform:translateY(-1px)}
+.external-cbe-page dialog .modal-body{display:grid;gap:16px;padding:22px 24px 24px}
+.external-cbe-page dialog .modal-body .filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.external-cbe-page dialog .modal-body label{min-width:0;gap:7px;color:#355b42;font-size:12px;font-weight:800}
+.external-cbe-page dialog .modal-body input,.external-cbe-page dialog .modal-body select{min-height:44px;border-color:#bfd5c5;border-radius:10px;background:#fbfefb;color:#20382b;padding:10px 12px}
+.external-cbe-page dialog .modal-body input:focus,.external-cbe-page dialog .modal-body select:focus{outline:3px solid #6da98140;border-color:#43845a}
+.external-cbe-page dialog .modal-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:16px 24px 21px;border-top:1px solid #c9ddce;background:#e8f3ea}
+.external-cbe-page dialog .modal-foot .btn{min-width:112px;min-height:42px;border-radius:10px}
+@media(max-width:600px){.external-cbe-page dialog{width:calc(100vw - 20px);max-width:calc(100vw - 20px);max-height:90vh;border-radius:16px}.external-cbe-page dialog .modal-head{padding:17px 17px 13px}.external-cbe-page dialog .modal-head h3{font-size:16px}.external-cbe-page dialog .modal-body{padding:17px;gap:13px}.external-cbe-page dialog .modal-body .filters{grid-template-columns:minmax(0,1fr);gap:12px}.external-cbe-page dialog .modal-foot{padding:13px 17px 17px;flex-wrap:wrap}.external-cbe-page dialog .modal-foot .btn{flex:1 1 110px}}
+
 @media(max-width:760px){.external-cbe-nav{flex-wrap:nowrap;max-width:100%;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-x}.external-cbe-nav a{flex:0 0 auto}.external-cbe-content .hero{padding:18px}.external-cbe-content .panel{padding:13px}.external-cbe-content .tiles,.external-cbe-content .filters{grid-template-columns:1fr}.external-cbe-content .actions .btn{flex:1}.external-cbe-content table{min-width:680px}}
 </style>
 __PAGE_NAVIGATION__
