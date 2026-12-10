@@ -721,7 +721,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
           escape(str(selected_class["stream"] or "")), escape(subject_label), escape(saved_points), escape(saved_grade), escape(saved_grade or "—"))
     selection_note = ("<div class='status'>Loaded %s learner(s) · %s · %s</div>" %
                       (len(students), escape(class_label), escape(subject_label))) if selected_class and selected_subject else \
-                     "<div class='note'>Open Select Filters to choose the assessment year, examination, class and subject. The selected class roster will load automatically.</div>"
+                     "<div class='note'>Use Select Filters to choose the assessment name, year, class and subject, then load the learner roster from that popup.</div>"
     if str(request.query_params.get("saved") or "").isdigit():
         saved_count=str(request.query_params.get("saved"))
         rejected_count=str(request.query_params.get("rejected") or "0")
@@ -737,9 +737,11 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 <input type="hidden" name="assessment_type" value="%s"><input type="hidden" name="class_name" value="%s">
 <input type="hidden" name="class_id" value="%s"><input type="hidden" name="subject_id" value="%s">
 <div class="filters">
-<label>Assessment year<input name="exam_year" inputmode="numeric" pattern="[0-9]{4}" placeholder="2026" value="%s" required></label>
+<label>Assessment name<input value="%s" readonly></label>
+<label>Assessment year<input name="exam_year" inputmode="numeric" pattern="[0-9]{4}" value="%s" readonly required></label>
 <input type="hidden" name="exam_name" value="%s">
 <label>Class / Stream<input value="%s" readonly placeholder="Choose from Select Filters"></label>
+<label>Subject<input value="%s" readonly placeholder="Choose from Select Filters"></label>
 <label>Class teacher<select name="class_teacher_id">%s</select></label>
 </div>
 <div class="note">For previous cohorts, select the class teacher who was responsible in that assessment year. The selected name is saved as a historical snapshot.</div>
@@ -782,7 +784,7 @@ const addButton=document.getElementById('addCbeRow');if(addButton)addButton.addE
 </script>
 """ % (assessment_type, assessment_type, selection_note, assessment_type, escape(class_label),
        str(int(selected_class["id"])) if selected_class else "", str(int(selected_subject["id"])) if selected_subject else "",
-       escape(year), escape(assessment_type), escape(class_label), class_teacher_options, setup_note, entry_rows,
+       escape(assessment_type), escape(year), escape(assessment_type), escape(class_label), escape(subject_label), class_teacher_options, setup_note, entry_rows,
        manual_button, "disabled" if not rules else "", "selected" if assessment_type=="KJSEA" else "", "selected" if assessment_type=="KSSEA" else "", "selected" if assessment_type=="KCBE" else "", escape(assessment_type), escape(year),
        class_options, subject_options)
     body = body.replace("__CBE_OPTIONS__", option_data)
