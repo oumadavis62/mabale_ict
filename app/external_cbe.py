@@ -158,7 +158,7 @@ def _cbe_page(request, title, content, hide_navigation=False, hide_dashboard_lin
     page_navigation = "" if hide_navigation else '''<nav class="external-cbe-nav" aria-label="External examination workspaces">
 <a href="/app/academics/external-analysis">Home</a><a href="/app/academics/external-analysis/cbe/analysis/school">Whole School</a>
 <a href="/app/academics/external-analysis/cbe/analysis/teacher">Teacher</a><a href="/app/academics/external-analysis/cbe/analysis/stream">Stream</a>
-<a href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative</a><a href="/app/academics/external-analysis/cbe/entry">Enter results</a><a href="/app/academics/external-analysis/cbe/marksheet">MarkSheet</a></nav>'''
+<a href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative</a><a href="/app/academics/external-analysis/cbe/marksheet">MarkSheet</a></nav>'''
     portal_body = """<div class="external-cbe-page">
 <style>
 .external-cbe-page{width:100%;max-width:100%;min-width:0;color:#20382b;font:14px/1.5 Arial,Helvetica,sans-serif}
