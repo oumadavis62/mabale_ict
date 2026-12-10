@@ -2058,16 +2058,19 @@ def cbe_school_executive_pdf(request: Request):
 
 
 
-def _cbe_marksheet_groups(rows, subject_order=None):
+def _cbe_marksheet_groups(rows, subject_order=None, merge_classes=False):
     subject_order=subject_order or {}
     groups={}
     for r in rows:
-        key=(str(r.get("assessment_type") or ""),str(r.get("exam_year") or ""),str(r.get("exam_name") or ""),str(r.get("class_id") or ""),str(r.get("class_name") or "Unassigned"),str(r.get("stream_name") or "No stream"))
+        class_id=str(r.get("class_id") or "")
+        class_name=str(r.get("class_name") or "Unassigned")
+        stream_name=str(r.get("stream_name") or "No stream")
+        key=(str(r.get("assessment_type") or ""),str(r.get("exam_year") or ""),str(r.get("exam_name") or ""),"" if merge_classes else class_id,"All classes" if merge_classes else class_name,"All streams" if merge_classes else stream_name)
         g=groups.setdefault(key,{"subjects":{},"learners":{}})
         sk=str(r.get("subject_id") or r.get("subject_name") or "")
         g["subjects"][sk]=str(r.get("subject_name") or "Subject")
         lk=str(r.get("student_id") or r.get("candidate_no") or r.get("candidate_name") or "")
-        learner=g["learners"].setdefault(lk,{"candidate_no":r.get("candidate_no") or "","candidate_name":r.get("candidate_name") or "","gender":r.get("gender") or "","results":{}})
+        learner=g["learners"].setdefault(lk,{"candidate_no":r.get("candidate_no") or "","candidate_name":r.get("candidate_name") or "","gender":r.get("gender") or "","class_name":class_name,"stream_name":stream_name,"results":{}})
         learner["results"][sk]={"points":r.get("points"),"grade":r.get("official_grade") or ""}
     out=[]
     for key,g in sorted(groups.items(),key=lambda x:x[0]):
@@ -2165,7 +2168,8 @@ def cbe_marksheet_page(request: Request):
     subject_opts=opts(sorted(subjects_map.items(),key=lambda x:x[1]),filters["subject_id"],"All subjects")
     teacher_opts=opts(sorted(teachers.items(),key=lambda x:x[1]),filters["teacher_id"],"All subject teachers")
     stream_opts=opts([(v,v) for v in sorted({str(r.get("stream_name") or "No stream") for r in all_rows})],filters["stream"],"All streams")
-    groups=_cbe_marksheet_groups(rows,subject_order)
+    merge_all_classes=not bool(filters.get("class_id"))
+    groups=_cbe_marksheet_groups(rows,subject_order,merge_classes=merge_all_classes)
     learners_total=sum(len(ls) for _,_,ls in groups)
     means=[l["mean_points"] for _,_,ls in groups for l in ls if l["mean_points"] is not None]
     types={k[0] for k,_,_ in groups}
@@ -2177,6 +2181,9 @@ def cbe_marksheet_page(request: Request):
         top=["<th rowspan='2'>ADM NO.</th>","<th rowspan='2' class='learner-head'>LEARNER</th>","<th rowspan='2'>GENDER</th>"]
         bottom=[]
         colgroup=["<col class='adm-col' style='width:84px'><col class='learner-col' style='width:175px'><col class='gender-col' style='width:42px'>"]
+        if merge_all_classes:
+            top.extend(["<th rowspan='2'>CLASS</th>","<th rowspan='2'>STREAM</th>"])
+            colgroup.extend(["<col style='width:90px'>","<col style='width:85px'>"])
         for sk,sname in subs:
             top.append("<th colspan='2' class='subject-head'>%s</th>"%escape(subject_initials.get(sk,sname)))
             bottom.extend(["<th>PTS</th>","<th>GRD</th>"])
@@ -2189,6 +2196,8 @@ def cbe_marksheet_page(request: Request):
             gender_initial=str(learner["gender"] or "").strip()[:1].upper() or "—"
             overall_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
             cells=["<td>%s</td>"%escape(str(learner["candidate_no"] or "—")),"<td class='learner-cell'>%s</td>"%escape(str(learner["candidate_name"] or "—")),"<td>%s</td>"%escape(gender_initial)]
+            if merge_all_classes:
+                cells.extend(["<td>%s</td>"%escape(str(learner.get("class_name") or "—")),"<td>%s</td>"%escape(str(learner.get("stream_name") or "—"))])
             for sk,_ in subs:
                 cell=learner["results"].get(sk,{})
                 try:p="%g"%float(cell.get("points"))
@@ -2286,7 +2295,8 @@ def cbe_marksheet_csv(request: Request):
     school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
     school_name=str(school["name"] or "Mabale_ICT") if school else "Mabale_ICT"
     school_postal=" ".join(x for x in [("P.O. Box "+str(school["postal_address"])) if school and "postal_address" in school.keys() and school["postal_address"] else "",str(school["postal_code"]) if school and "postal_code" in school.keys() and school["postal_code"] else ""] if x)
-    for i,(key,subs,learners) in enumerate(_cbe_marksheet_groups(rows,subject_order)):
+    merge_all_classes=not bool(_filters.get("class_id"))
+    for i,(key,subs,learners) in enumerate(_cbe_marksheet_groups(rows,subject_order,merge_classes=merge_all_classes)):
         if i:writer.writerow([])
         atype,year,exam,_cid,class_name,stream=key
         writer.writerow([school_name.upper()])
@@ -2297,6 +2307,8 @@ def cbe_marksheet_csv(request: Request):
         writer.writerow(["CLASS",str(class_name or "").upper(),"ASSESSMENT",str(atype or "").upper(),"EXAMINATION",str(exam or "").upper(),"YEAR",str(year or "").upper(),"STREAM",str(stream or "ALL STREAMS").upper()])
         header_top=["ADM NO.","LEARNER","GENDER"]
         header_bottom=["","",""]
+        if merge_all_classes:
+            header_top.extend(["CLASS","STREAM"]);header_bottom.extend(["",""])
         for sk,name in subs:
             label=subject_initials.get(sk,name)
             header_top.extend([label,label]);header_bottom.extend(["PTS","GRD"])
@@ -2306,6 +2318,7 @@ def cbe_marksheet_csv(request: Request):
         for learner in learners:
             overall_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
             values=[learner["candidate_no"],learner["candidate_name"],str(learner["gender"] or "").strip()[:1].upper()]
+            if merge_all_classes: values.extend([learner.get("class_name",""),learner.get("stream_name","")])
             for sk,_name in subs:
                 cell=learner["results"].get(sk,{});values.extend([cell.get("points",""),cell.get("grade","")])
             values.extend(["%.2f"%learner["total_points"] if learner["total_points"] is not None else "",
@@ -2332,7 +2345,8 @@ def cbe_marksheet_pdf(request: Request):
         subject_order=_cbe_subject_sort_order(cur,sid,rows)
         grade_rules=_cbe_grade_rules(cur,sid)
     finally:con.close()
-    groups=_cbe_marksheet_groups(rows,subject_order);buffer=BytesIO()
+    merge_all_classes=not bool(_filters.get("class_id"))
+    groups=_cbe_marksheet_groups(rows,subject_order,merge_classes=merge_all_classes);buffer=BytesIO()
     doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=7*mm,leftMargin=7*mm,topMargin=10*mm,bottomMargin=13*mm)
     styles=getSampleStyleSheet()
     styles.add(ParagraphStyle(name="CBESheetTitle",parent=styles["Title"],fontSize=14,leading=16,alignment=1,textColor=colors.HexColor("#176B3A")))
@@ -2377,23 +2391,27 @@ def cbe_marksheet_pdf(request: Request):
         ]))
         story.extend([meta_table,Spacer(1,7)])
         data=[[Paragraph("ADM NO.",styles["CBESheetCell"]),Paragraph("LEARNER",styles["CBESheetCell"]),Paragraph("GENDER",styles["CBESheetCell"])],["","",""]]
+        if merge_all_classes:
+            data[0].extend([Paragraph("CLASS",styles["CBESheetCell"]),Paragraph("STREAM",styles["CBESheetCell"])]);data[1].extend(["",""])
         for sk,name in subs:
             data[0].extend([Paragraph(escape(subject_initials.get(sk,name)),styles["CBESheetCell"]),""])
             data[1].extend([Paragraph("PTS",styles["CBESheetCell"]),Paragraph("GRD",styles["CBESheetCell"])])
-        overall_start=3+2*len(subs)
+        overall_start=3+(2 if merge_all_classes else 0)+2*len(subs)
         data[0].extend([Paragraph("OVERALL",styles["CBESheetCell"]),"",""])
         data[1].extend([Paragraph("POINTS",styles["CBESheetCell"]),Paragraph("MEAN",styles["CBESheetCell"]),Paragraph("GRADE",styles["CBESheetCell"])])
         for learner in learners:
             overall_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
             gender_initial=str(learner["gender"] or "").strip()[:1].upper() or "—"
             vals=[Paragraph(escape(str(learner["candidate_no"] or "—")),styles["CBESheetCell"]),Paragraph(escape(str(learner["candidate_name"] or "—")),styles["CBESheetName"]),Paragraph(escape(gender_initial),styles["CBESheetCell"])]
+            if merge_all_classes:
+                vals.extend([Paragraph(escape(str(learner.get("class_name") or "—")),styles["CBESheetCell"]),Paragraph(escape(str(learner.get("stream_name") or "—")),styles["CBESheetCell"])])
             for sk,_name in subs:
                 cell=learner["results"].get(sk,{})
                 vals.extend([Paragraph(escape(str(cell.get("points") if cell.get("points") is not None else "—")),styles["CBESheetCell"]),Paragraph(escape(str(cell.get("grade") or "—")),styles["CBESheetCell"])])
             vals.extend([Paragraph("%.2f"%learner["total_points"] if learner["total_points"] is not None else "—",styles["CBESheetCell"]),
                 Paragraph("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "—",styles["CBESheetCell"]),
                 Paragraph(escape(overall_grade),styles["CBESheetCell"])]);data.append(vals)
-        fixed=[25*mm,43*mm,16*mm];usable=landscape(A4)[0]-14*mm-sum(fixed)-48*mm
+        fixed=[25*mm,43*mm,16*mm]+([22*mm,22*mm] if merge_all_classes else []);usable=landscape(A4)[0]-14*mm-sum(fixed)-48*mm
         sw=max(7*mm,usable/max(1,2*len(subs)));widths=fixed+[sw]*(2*len(subs))+[16*mm,16*mm,16*mm]
         table=Table(data,colWidths=widths,repeatRows=2,hAlign="LEFT")
         cmds=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(1,1)),("SPAN",(2,0),(2,1)),("SPAN",(overall_start,0),(overall_start+2,0)),("GRID",(0,0),(-1,-1),.65,colors.black),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#f3f7f4")),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]
