@@ -2079,6 +2079,14 @@ def _cbe_marksheet_groups(rows, subject_order=None):
                 except (TypeError,ValueError): pass
             learner["total_points"]=sum(vals) if vals else None
             learner["mean_points"]=sum(vals)/len(vals) if vals else None
+        # Rank learners by total overall points, highest first; keep unscored
+        # learners at the bottom and use name/ADM NO for deterministic ties.
+        learners.sort(key=lambda learner: (
+            learner["total_points"] is None,
+            -(learner["total_points"] or 0),
+            str(learner["candidate_name"] or "").casefold(),
+            str(learner["candidate_no"] or "").casefold(),
+        ))
         out.append((key,subjects,learners))
     return out
 
