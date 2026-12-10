@@ -1355,7 +1355,7 @@ def _cbe_analysis_page(request, section):
     else:
         body = """<section class='hero'><div class='crumb' style='color:#dcefe2'>EXTERNAL EXAMINATION INTELLIGENCE</div><h1>%s</h1>
         <p>Independent points-and-grade analysis for KJSEA and KSSEA. Internal marks and report-card calculations are not used.</p></section>
-        <div class='actions'><a class='btn alt' href='/app/academics/external-analysis'>External Examination Home</a>%s%s%s</div>
+        <div class='actions'>%s%s%s</div>
         %s
         <section class='panel'><h2>Performance overview</h2><div class='bars'>%s</div></section>
         <section class='panel'><h2>%s register</h2>%s</section>
