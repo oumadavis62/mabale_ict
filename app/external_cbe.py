@@ -154,12 +154,12 @@ def _cbe_guard(request):
     return sid, None
 
 
-def _cbe_page(title, content, hide_navigation=False):
+def _cbe_page(title, content, hide_navigation=False, hide_dashboard_link=False):
     page_navigation = "" if hide_navigation else '''<nav class="top-links" aria-label="External examination workspaces">
 <a href="/app/academics/external-analysis">Home</a><a href="/app/academics/external-analysis/cbe/analysis/school">Whole School</a>
 <a href="/app/academics/external-analysis/cbe/analysis/teacher">Teacher</a><a href="/app/academics/external-analysis/cbe/analysis/stream">Stream</a>
 <a href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative</a><a href="/app/academics/external-analysis/cbe/entry">Enter results</a><a href="/app/academics/external-analysis/cbe/marksheet">MarkSheet</a></nav>'''
-    dashboard_link = "" if hide_navigation else '<a class="btn alt" href="/app">Back to dashboard</a>'
+    dashboard_link = "" if (hide_navigation or hide_dashboard_link) else '<a class="btn alt" href="/app">Back to dashboard</a>'
     return HTMLResponse("""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>%s | Mabale_ICT</title>
 <style>
@@ -167,7 +167,7 @@ def _cbe_page(title, content, hide_navigation=False):
 .top{background:#fff;border-bottom:1px solid #dce8df;padding:12px 20px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
 .brand{font-weight:900;color:#176b3a;font-size:17px}.crumb{color:#718077;font-size:12px}
 .top-links{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.top-links a{padding:7px 9px;border-radius:8px;color:#315b3e;text-decoration:none;font-size:11px;font-weight:800}.top-links a:hover{background:#edf6ef}
-@media(max-width:850px){.top-links{order:3;width:100%%;overflow-x:auto;flex-wrap:nowrap}.top-links a{white-space:nowrap}}
+@media(max-width:850px){.top-links{order:3;flex:0 0 100%%;width:100%%;max-width:100%%;min-width:0;overflow-x:auto;overflow-y:hidden;flex-wrap:nowrap;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-x}.top-links a{white-space:nowrap;flex:0 0 auto}}
 .wrap{max-width:1420px;margin:auto;padding:22px}.hero{padding:24px 26px;border-radius:16px;background:linear-gradient(120deg,#145b38,#23824d);color:#fff}
 .hero h1{margin:0 0 5px;font-size:clamp(23px,3vw,32px)}.hero p{margin:0;color:#e0f1e5}
 .actions{display:flex;gap:9px;flex-wrap:wrap;margin:15px 0}.assessment-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.assessment-card{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:15px;border:1px solid #dce9df;border-radius:11px;background:#fff}.assessment-card h3{margin:0 0 4px;color:#195c36}.assessment-card p{margin:0 0 8px;color:#6b7a70;font-size:12px}.home-actions{margin:12px 0}.results-panel{margin-top:12px}.btn{border:0;border-radius:9px;background:#176b3a;color:white;padding:11px 15px;font-weight:800;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
@@ -1300,7 +1300,7 @@ def _cbe_analysis_page(request, section):
         %s%s%s
         <section class='panel comparative-panel'><div class='comparative-heading'><div><span class='comparative-kicker'>GRADE PROFILE</span><h2>Grade distribution by subject and examination</h2><p>Achievement grades across the selected assessment periods.</p></div></div>%s</section>
         <style>
-        .comparative-workspace{display:grid;gap:17px;min-width:0}
+        .comparative-workspace{display:grid;gap:17px;width:100%%;max-width:100%%;min-width:0}.comparative-workspace>*{min-width:0;max-width:100%%}.comparative-workspace .cbe-compact-table{width:100%%;max-width:100%%;min-width:0;overflow-x:auto;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-x pan-y}.comparative-workspace .cbe-compact-table table{width:max-content;min-width:820px;max-width:none}.comparative-workspace .comparative-panel{min-width:0;overflow:hidden}
         .comparative-hero{padding:27px 30px;border-radius:19px;background:linear-gradient(120deg,#123f2c 0%%,#17623d 58%%,#258052 100%%);box-shadow:0 12px 30px #123f2c18}
         .comparative-hero h1{font-size:clamp(25px,3vw,35px);letter-spacing:-.7px;margin:12px 0 7px}
         .comparative-hero p{max-width:760px;font-size:13px;line-height:1.65;color:#e0efe4}
@@ -1326,7 +1326,7 @@ def _cbe_analysis_page(request, section):
         .comparative-workspace .cbe-compact-table thead th{position:sticky;top:0;z-index:2}
         .comparative-workspace .cbe-compact-table tbody tr:nth-child(even) td{background:#f7faf8}
         .comparative-workspace .cbe-compact-table tbody tr:hover td{background:#edf6ef}
-        @media(max-width:760px){.comparative-hero{padding:21px 18px}.comparative-actions{justify-content:stretch}.comparative-actions .btn{flex:1 1 42%%;font-size:11px;padding:8px}.comparative-workspace .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.comparative-panel{padding:12px}.comparative-heading h2{font-size:15px}.comparative-workspace .bar-row{grid-template-columns:minmax(90px,125px) 1fr 55px;gap:7px;font-size:10px}.comparative-workspace .bar-row b{font-size:10px}.comparative-workspace .cbe-compact-table{max-height:390px}.comparative-workspace .cbe-compact-table table{min-width:760px}}
+        @media(max-width:760px){.wrap{width:100%%;max-width:100%%;min-width:0;padding:12px}.comparative-workspace{width:100%%;min-width:0}.comparative-hero{padding:21px 18px}.comparative-actions{justify-content:stretch}.comparative-actions .btn{flex:1 1 42%%;font-size:11px;padding:8px}.comparative-workspace .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.comparative-panel{padding:12px}.comparative-heading h2{font-size:15px}.comparative-workspace .bar-row{grid-template-columns:minmax(90px,125px) 1fr 55px;gap:7px;font-size:10px}.comparative-workspace .bar-row b{font-size:10px}.comparative-workspace .cbe-compact-table{max-height:390px}.comparative-workspace .cbe-compact-table table{min-width:760px}}
         </style></div>""" % (filter_dialog,export_links,summary_tiles,bars,
             _cbe_analysis_html_table(headers,display_rows,compact=True),candidate_panel,gender_panel,trend_panel,
             distribution_table)
@@ -1347,7 +1347,7 @@ def _cbe_analysis_page(request, section):
         """ % (title,nav,filter_dialog,export_links,summary_tiles,bars,title,
                _cbe_analysis_html_table(headers,display_rows,compact=True),candidate_panel,gender_panel,trend_panel,
                distribution_table)
-    return _cbe_page(title,body,hide_navigation=(section == "comparative"))
+    return _cbe_page(title,body,hide_dashboard_link=(section == "comparative"))
 
 
 @router.get("/app/academics/external-analysis/cbe/analysis/{section}")
