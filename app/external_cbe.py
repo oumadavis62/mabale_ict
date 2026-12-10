@@ -497,8 +497,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 %s
 <section class="panel"><h2>Assessment details</h2><form method="post" action="/app/academics/external-analysis/cbe/save" id="cbeEntryForm">
 <input type="hidden" name="assessment_type" value="%s"><input type="hidden" name="class_name" value="%s">
-<input type="hidden" name="class_id" value="%s"><input type="hidden" name="subject_id" value="%s">
-<div class="filters">
+<input type="hidden" name="class_id" value="%s"><input type="hidden" name="subject_id" value="%s"><div class="filters">
 <label>Assessment year<input name="exam_year" inputmode="numeric" pattern="[0-9]{4}" placeholder="2026" value="%s" required></label>
 <label>Assessment name<input name="exam_name" placeholder="e.g. KJSEA 2026" value="%s" required></label>
 <label>Class / Stream<input value="%s" readonly placeholder="Choose from Select Filters"></label>
@@ -997,8 +996,7 @@ def _cbe_analysis_page(request, section):
     if denied:
         return denied
     if section not in ("school", "teacher", "stream", "comparative"):
-        return HTMLResponse("External examination analysis section not found.", 404)
-    _db, _, _, _ = _cbe_helpers()
+        return HTMLResponse("External examination analysis section not found.", 404)    _db, _, _, _ = _cbe_helpers()
     con = _db()
     try:
         cur = con.cursor()
@@ -1060,7 +1058,9 @@ def _cbe_analysis_page(request, section):
     <p class='muted'>Leave the multi-select fields empty to include every year and examination in the current scope.</p></div>
     <div class='modal-foot'><a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/%s'>Clear</a><button class='btn' type='submit'>Apply filters</button></div></form></dialog>""" % (
         active_count,type_opts,year_opts,exam_opts,years_multi_opts,exams_multi_opts,class_opts,stream_opts,teacher_opts,subject_opts,section)
-    nav = "".join("<a class='btn %s' href='/app/academics/external-analysis/cbe/analysis/%s'>%s</a>" % (
+    # The global External Examination header already provides these four tabs.
+    # Repeating them as large page tiles made Stream Analysis unnecessarily long.
+    nav = "" if section == "stream" else "".join("<a class='btn %s' href='/app/academics/external-analysis/cbe/analysis/%s'>%s</a>" % (
         "dark" if key==section else "alt", key, label) for key,label in (
         ("school","Whole School"),("teacher","Teacher"),("stream","Stream"),("comparative","Comparative")))
     export_query = request.url.query
@@ -1070,6 +1070,10 @@ def _cbe_analysis_page(request, section):
         section,export_query,section,export_query,section,export_query)
     if section == "school":
         export_links += "<a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/school/executive-pdf?%s'>Executive PDF</a>" % export_query
+    if section == "stream":
+        export_links = """<a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/stream/csv?%s'>Export Stream CSV</a>
+        <a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/stream/pdf?%s'>Download Stream PDF</a>
+        <a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/stream/pdf?%s' target='_blank' rel='noopener'>Print Stream Report</a>""" % (export_query,export_query,export_query)
     if section == "school":
         headers = ["Assessment","Subject","Learners assessed","Entries","Mean points","Highest","Lowest","Rank"]
         display_rows = [[g["assessment_type"],g["subject"],g["learners"],g["entries"],
@@ -1190,24 +1194,32 @@ def _cbe_analysis_page(request, section):
         bar_parts.append("<div class='bar-row'><span>%s</span><div><i style='width:%.1f%%'></i></div><b>%.2f pts</b></div>" % (
             escape(label)[:90],max(0,min(100,(g["mean"] or 0)*100/(chart_max_by_type.get(g["assessment_type"]) or chart_max or 1))),g["mean"] or 0))
     bars = "".join(bar_parts)
+    # Stream Analysis is intentionally a focused workspace: the top-level tabs
+    # remain in the shared header, while the page contains its own filters,
+    # performance summary, stream register and grade distribution only.
+    summary_tiles = "" if section == "stream" else """<section class='tiles'><div class='tile'><h3>%s</h3><p>Distinct candidates in this selection</p></div>
+    <div class='tile'><h3>%s</h3><p>Mean points within the selected assessment scale</p></div>
+    <div class='tile'><h3>%s</h3><p>Subject / analysis groups</p></div><div class='tile'><h3>%s</h3><p>Grade distribution</p></div></section>""" % (
+        total_candidates,mean_label,len(groups),grade_summary)
+    candidate_panel = "" if section == "stream" else "<section class='panel'><h2>Candidate Performance and Ranking</h2>%s</section>" % _cbe_analysis_html_table(
+        ["Assessment","Year","Examination","Rank","Candidate No.","Learner","Class","Stream","Subjects","Mean points"],top_rows)
+    gender_panel = "" if section == "stream" else "<section class='panel'><h2>Gender Performance Summary</h2>%s</section>" % _cbe_analysis_html_table(
+        ["Assessment","Gender","Candidates","Mean points"],gender_rows)
+    trend_panel = "" if section == "stream" else "<section class='panel'><h2>Assessment Performance Trend</h2>%s</section>" % _cbe_analysis_html_table(
+        ["Assessment","Year","Examination","Candidates","Mean points"],trend_rows)
     body = """<section class='hero'><div class='crumb' style='color:#dcefe2'>EXTERNAL EXAMINATION INTELLIGENCE</div><h1>%s</h1>
     <p>Independent points-and-grade analysis for KJSEA and KSSEA. Internal marks and report-card calculations are not used.</p></section>
-    <div class='actions'><a class='btn alt' href='/app/academics/external-analysis'>External Examination Home</a>%s%s</div>
-    <section class='tiles'><div class='tile'><h3>%s</h3><p>Distinct candidates in this selection</p></div>
-    <div class='tile'><h3>%s</h3><p>Mean points within the selected assessment scale</p></div>
-    <div class='tile'><h3>%s</h3><p>Subject / analysis groups</p></div><div class='tile'><h3>%s</h3><p>Grade distribution</p></div></section>
+    <div class='actions'><a class='btn alt' href='/app/academics/external-analysis'>External Examination Home</a>%s%s%s</div>
+    %s
     <section class='panel'><h2>Performance overview</h2><div class='bars'>%s</div></section>
     <section class='panel'><h2>%s register</h2>%s</section>
-    <section class='panel'><h2>Candidate Performance and Ranking</h2>%s</section>
-    <section class='panel'><h2>Gender Performance Summary</h2>%s</section>
-    <section class='panel'><h2>Assessment Performance Trend</h2>%s</section>
+    %s%s
     <section class='panel'><h2>Grade Distribution Analysis per Subject and Assigned Group</h2>%s</section>
-    <style>.bars{display:grid;gap:9px}.bar-row{display:grid;grid-template-columns:minmax(100px,190px) 1fr 80px;gap:10px;align-items:center;font-size:11px}.bar-row>div{height:12px;border-radius:20px;background:#edf3ee;overflow:hidden}.bar-row i{display:block;height:100%%;background:linear-gradient(90deg,#267647,#86b992);border-radius:20px}.bar-row b{text-align:right;color:#245c39}.tile h3{font-size:21px}.btn.dark{background:#176b3a}@media(max-width:700px){.bar-row{grid-template-columns:90px 1fr 65px}}</style>
-    """ % (title,nav,filter_dialog,total_candidates,mean_label,len(groups),grade_summary,bars,title,
-           _cbe_analysis_html_table(headers,display_rows),
-           _cbe_analysis_html_table(["Assessment","Year","Examination","Rank","Candidate No.","Learner","Class","Stream","Subjects","Mean points"],top_rows),
-           _cbe_analysis_html_table(["Assessment","Gender","Candidates","Mean points"],gender_rows),
-           _cbe_analysis_html_table(["Assessment","Year","Examination","Candidates","Mean points"],trend_rows),
+    <style>.bars{display:grid;gap:9px}.bar-row{display:grid;grid-template-columns:minmax(100px,190px) 1fr 80px;gap:10px;align-items:center;font-size:11px}.bar-row>div{height:12px;border-radius:20px;background:#edf3ee;overflow:hidden}.bar-row i{display:block;height:100%%;background:linear-gradient(90deg,#267647,#86b992);border-radius:20px}.bar-row b{text-align:right;color:#245c39}.tile h3{font-size:21px}.btn.dark{background:#176b3a}
+    .actions{align-items:center}.actions .btn{min-height:38px}.panel{margin:10px 0}.panel h2{margin-bottom:9px}
+    @media(max-width:700px){.bar-row{grid-template-columns:90px 1fr 65px}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.actions .btn{font-size:11px;padding:8px}}</style>
+    """ % (title,nav,filter_dialog,export_links,summary_tiles,bars,title,
+           _cbe_analysis_html_table(headers,display_rows),candidate_panel,gender_panel,trend_panel,
            distribution_table)
     return _cbe_page(title,body)
 
@@ -1497,8 +1509,7 @@ def cbe_analysis_pdf(request: Request, section: str):
                           Paragraph("Candidates",styles["CBECellHead"]),Paragraph("Mean points",styles["CBECellHead"])]]
             for (atype,gender),values in sorted(gender_summary.items()):
                 clean=[value for value in values if value is not None]
-                gender_data.append([Paragraph(escape(atype),styles["CBECell"]),Paragraph(escape(gender),styles["CBECell"]),
-                    Paragraph(str(len(values)),styles["CBECell"]),
+                gender_data.append([Paragraph(escape(atype),styles["CBECell"]),Paragraph(escape(gender),styles["CBECell"]),                    Paragraph(str(len(values)),styles["CBECell"]),
                     Paragraph("%.2f"%(sum(clean)/len(clean)) if clean else "—",styles["CBECell"])])
             gender_table=Table(gender_data,colWidths=[35*mm,35*mm,30*mm,35*mm],repeatRows=1)
             gender_table.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.4,colors.HexColor("#9eafa2")),
@@ -1925,4 +1936,3 @@ def cbe_marksheet_pdf(request: Request):
     doc.build(story,onFirstPage=footer,onLaterPages=footer)
     from fastapi.responses import Response
     return Response(content=buffer.getvalue(),media_type="application/pdf",headers={"Content-Disposition":'attachment; filename="Mabale_ICT_External_MarkSheet.pdf"'})
-
