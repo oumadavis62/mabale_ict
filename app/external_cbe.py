@@ -2576,9 +2576,13 @@ def cbe_marksheet_pdf(request: Request):
                 Paragraph(escape(overall_grade),styles["CBESheetCell"])]);data.append(vals)
         fixed=[18*mm,43*mm,16*mm]+([16*mm] if merge_all_classes else []);page_table_width=landscape(A4)[0]-14*mm
         overall_widths=[11*mm,11*mm,10*mm]
-        subject_width=max(7*mm,(page_table_width-sum(fixed)-sum(overall_widths))/max(1,2*len(subs)))
+        # Keep the results grid inset evenly from the page frame on both sides.
+        # Do not impose a minimum subject width: that can make wide sheets overflow
+        # the available page width and collide with the right-hand frame border.
+        table_width=page_table_width-4*mm
+        subject_width=(table_width-sum(fixed)-sum(overall_widths))/max(1,2*len(subs))
         widths=fixed+[subject_width]*(2*len(subs))+overall_widths
-        table=Table(data,colWidths=widths,repeatRows=2,hAlign="LEFT")
+        table=Table(data,colWidths=widths,repeatRows=2,hAlign="CENTER")
         cmds=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(1,1)),("SPAN",(2,0),(2,1)),("SPAN",(overall_start,0),(overall_start+2,0)),("ALIGN",(1,0),(1,0),"LEFT"),("GRID",(0,0),(-1,-1),.65,colors.black),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#f3f7f4")),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]
         if merge_all_classes:
             cmds.append(("SPAN",(3,0),(3,1)))
