@@ -1688,6 +1688,7 @@ def cbe_marksheet_page(request: Request):
     types={k[0] for k,_,_ in groups}
     mean_label="%.2f"%(sum(means)/len(means)) if means and len(types)==1 else "—"
     sheets=[]
+    distribution_sheets=[]
     for key,subs,learners in groups:
         atype,year,exam,_cid,class_name,stream=key
         top=["<th rowspan='2'>ADM NO.</th>","<th rowspan='2' class='learner-head'>LEARNER</th>","<th rowspan='2'>GENDER</th>"]
@@ -1713,35 +1714,75 @@ def cbe_marksheet_page(request: Request):
             cells.extend(["<td><b>%s</b></td>"%("%.2f"%learner["total_points"] if learner["total_points"] is not None else "—"),
                 "<td><b>%s</b></td>"%("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "—"),
                 "<td><b>%s</b></td>"%escape(overall_grade)])
-            body.append("<tr>%s</tr>"%"".join(cells))
+            body.append("<tr data-cbe-row>%s</tr>"%"".join(cells))
         meta=" ◇ ".join(escape(str(v)) for v in (atype,year,exam,class_name,stream))
-        sheets.append("<section class='cbe-sheet-card'><div class='cbe-sheet-meta'>%s</div><div class='cbe-marksheet-scroll'><table class='cbe-marksheet'><colgroup>%s</colgroup><thead><tr>%s</tr><tr>%s</tr></thead><tbody>%s</tbody></table></div><p class='cbe-sheet-count'>Learners: <b>%s</b> &nbsp; | &nbsp; Subjects: <b>%s</b></p></section>"%(meta,"".join(colgroup),"".join(top),"".join(bottom),"".join(body),len(learners),len(subs)))
+        sheets.append("<section class='cbe-sheet-card'><div class='cbe-sheet-meta'>%s</div><div class='cbe-marksheet-scroll'><table class='cbe-marksheet'><colgroup>%s</colgroup><thead><tr>%s</tr><tr>%s</tr></thead><tbody>%s</tbody></table></div><div class='cbe-sheet-footer'><p class='cbe-sheet-count'>Learners: <b>%s</b> &nbsp; | &nbsp; Subjects: <b>%s</b></p><div class='cbe-pager' data-cbe-pager><button type='button' class='btn alt' data-cbe-prev>Previous</button><span data-cbe-page-label>Page 1</span><button type='button' class='btn alt' data-cbe-next>Next</button></div></div></section>"%(meta,"".join(colgroup),"".join(top),"".join(bottom),"".join(body),len(learners),len(subs)))
+        configured_grades=[str(item[1]).strip() for item in grade_rules.get(atype,[]) if str(item[1]).strip()]
+        grade_order=list(dict.fromkeys(configured_grades))
+        if not grade_order:
+            grade_order=sorted({str(lr.get("grade") or "").strip() for learner in learners for lr in learner["results"].values() if str(lr.get("grade") or "").strip()})
+        overall_counts={g:0 for g in grade_order}
+        subject_rows=[]
+        for sk,sname in subs:
+            counts={g:0 for g in grade_order}
+            points=[]
+            for learner in learners:
+                cell=learner["results"].get(sk,{})
+                grade=str(cell.get("grade") or "").strip()
+                if grade in counts: counts[grade]+=1
+                try: points.append(float(cell.get("points")))
+                except (TypeError,ValueError): pass
+            subject_rows.append({"name":subject_initials.get(sk,sname),"counts":counts,"entries":sum(counts.values()),"mean":sum(points)/len(points) if points else None})
+        for learner in learners:
+            grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
+            if grade in overall_counts: overall_counts[grade]+=1
+        subject_rows.sort(key=lambda item: (-(item["mean"] if item["mean"] is not None else -1),str(item["name"]).casefold()))
+        subject_distribution_rows=[]
+        for position,item in enumerate(subject_rows,1):
+            subject_distribution_rows.append("<tr><td>%s</td>%s<td>%s</td><td>%s</td><td>%s</td></tr>"%(escape(str(item["name"])),"".join("<td>%s</td>"%item["counts"].get(g,0) for g in grade_order),item["entries"],("%.2f"%item["mean"]) if item["mean"] is not None else "—",position))
+        distribution_sheets.append("<section class='cbe-distribution-sheet'><div class='cbe-sheet-meta'>%s</div><h2>GRADE DISTRIBUTION ANALYSIS</h2><div class='cbe-dist-caption'>OVERALL LEARNER GRADE DISTRIBUTION</div><div class='cbe-marksheet-scroll'><table class='cbe-grade-table'><thead><tr><th>GRADE</th>%s<th>ENTRIES</th></tr></thead><tbody><tr><th>All learners</th>%s<td>%s</td></tr></tbody></table></div><div class='cbe-dist-caption'>GRADE DISTRIBUTION ANALYSIS PER SUBJECT</div><div class='cbe-marksheet-scroll'><table class='cbe-grade-table'><thead><tr><th>SUBJECT</th>%s<th>ENTRIES</th><th>MEAN PTS</th><th>POSITION</th></tr></thead><tbody>%s</tbody></table></div><p class='cbe-sheet-count'>Learners assessed: <b>%s</b> &nbsp; | &nbsp; Subjects: <b>%s</b></p></section>"%(meta,"".join("<th>%s</th>"%escape(g) for g in grade_order),"".join("<td>%s</td>"%overall_counts.get(g,0) for g in grade_order),sum(overall_counts.values()),"".join("<th>%s</th>"%escape(g) for g in grade_order),"".join(subject_distribution_rows),len(learners),len(subs)))
     sheet_html="".join(sheets) or "<section class='panel'><p>No saved CBE results match these filters. Save learner points first, then return here.</p></section>"
+    distribution_html="".join(distribution_sheets)
     query=request.url.query
     ep={k:filters[k] for k in ("assessment_type","year","exam_name","class_id","subject_id") if filters.get(k)}
     edit=("<a class='btn alt' href='/app/academics/external-analysis/cbe/entry?%s'>Edit selected subject results</a>"%urlencode(ep)) if all(filters.get(k) for k in ("assessment_type","year","exam_name","class_id","subject_id")) else ""
     body="""<style>
     .cbe-sheet-school{display:grid;grid-template-columns:70px 1fr 70px;align-items:center;gap:10px;text-align:center;margin:5px 0 12px;padding:8px 0;border-bottom:2px solid #176b3a}
     .cbe-sheet-school h2{font-size:19px;margin:0;color:#174d30;text-transform:uppercase}.cbe-sheet-school b{font-size:10px;letter-spacing:.7px;color:#526b59}.cbe-school-logo{width:62px;height:58px;object-fit:contain}
-    .cbe-sheet-card{background:#fff;border:1px solid #d7e2da;border-radius:14px;padding:16px;margin:14px 0}.cbe-sheet-meta{text-align:center;font-size:12px;font-weight:900;text-transform:uppercase;padding:8px 3px;margin-bottom:10px;border-top:1px solid #176b3a;border-bottom:1px solid #176b3a}
+    .cbe-sheet-card,.cbe-distribution-sheet{background:#fff;border:1px solid #d7e2da;border-radius:12px;padding:12px;margin:8px 0}.cbe-sheet-meta{text-align:center;font-size:12px;font-weight:900;text-transform:uppercase;padding:7px 3px;margin-bottom:8px;border-top:1px solid #176b3a;border-bottom:1px solid #176b3a}.cbe-sheet-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.cbe-pager{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;color:#496151}.cbe-pager .btn{padding:6px 10px;font-size:11px}.cbe-pager button:disabled{opacity:.4;cursor:not-allowed}.cbe-distribution-sheet h2{text-align:center;color:#174d30;font-size:17px;margin:0 0 12px}.cbe-dist-caption{font-weight:900;font-size:11px;color:#214d32;margin:14px 0 6px;padding:6px 8px;border-left:3px solid #176b3a;background:#f4f8f5}.cbe-grade-table{width:100%%;min-width:640px;border-collapse:collapse;table-layout:auto}.cbe-grade-table th,.cbe-grade-table td{border:1px solid #222;padding:7px 6px;text-align:center;font-size:11px;color:#111;background:#fff}.cbe-grade-table thead th{font-weight:900;background:#f4f7f4}.cbe-grade-table tbody th:first-child,.cbe-grade-table tbody td:first-child{text-align:left}
     .cbe-marksheet-scroll{width:100%%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid #111}
     table.cbe-marksheet{width:max-content;min-width:100%%;border-collapse:collapse;table-layout:fixed;font-family:Arial,sans-serif}
     .cbe-marksheet th,.cbe-marksheet td{border:1px solid #111;padding:7px 8px;text-align:center;font-size:12px;white-space:nowrap;background:#fff;color:#111}
     .cbe-marksheet thead th{font-weight:900;background:#f4f7f4}.cbe-marksheet .subject-head{text-transform:uppercase;width:88px;min-width:88px;max-width:88px}.cbe-marksheet col.subject-col{width:44px;min-width:44px;max-width:44px}.cbe-marksheet th:first-child,.cbe-marksheet td:first-child{min-width:108px;text-align:left}
     .cbe-marksheet .learner-head,.cbe-marksheet .learner-cell{text-align:left;min-width:175px}.cbe-marksheet tbody tr:nth-child(even) td{background:#fbfcfb}.cbe-sheet-count{text-align:right;font-size:11px;color:#526b59;margin:8px 0 0}
-    @media(max-width:650px){.cbe-sheet-card{padding:9px}.cbe-sheet-school{grid-template-columns:44px 1fr 44px}.cbe-sheet-school h2{font-size:14px}.cbe-school-logo{width:40px;height:40px}.cbe-marksheet th,.cbe-marksheet td{font-size:11px;padding:7px}}
-    @media print{@page{size:A4 landscape;margin:8mm}.top,.hero,.actions,.tiles,dialog{display:none!important}.wrap{max-width:none;padding:0}.cbe-sheet-card{box-shadow:none;border:0;padding:0;margin:0 0 8mm;break-after:page}.cbe-sheet-card:last-child{break-after:auto}.cbe-marksheet-scroll{overflow:visible}.cbe-marksheet{width:100%%;min-width:0;table-layout:auto}.cbe-marksheet th,.cbe-marksheet td{font-size:8px;padding:4px 3px}.cbe-marksheet .learner-head,.cbe-marksheet .learner-cell{min-width:100px}.cbe-sheet-meta{font-size:9px}}
+    @media(max-width:650px){.wrap{padding:9px}.hero{padding:12px 15px;border-radius:12px}.hero h1{font-size:20px}.hero p{font-size:12px;line-height:1.4}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}.actions .btn{min-height:38px;padding:7px 8px;font-size:11px;flex:auto}.tiles{display:none}.cbe-sheet-card,.cbe-distribution-sheet{padding:8px;margin:7px 0}.cbe-sheet-school{grid-template-columns:38px 1fr 38px;margin:2px 0 6px}.cbe-sheet-school h2{font-size:13px}.cbe-sheet-school b{font-size:8px}.cbe-school-logo{width:34px;height:34px}.cbe-marksheet th,.cbe-marksheet td{font-size:11px;padding:7px}.cbe-sheet-footer{align-items:flex-start}.cbe-pager{width:100%%;justify-content:space-between}}
+    @media print{@page{size:A4 landscape;margin:8mm}.top,.hero,.actions,.tiles,dialog,.cbe-pager{display:none!important}.wrap{max-width:none;padding:0}.cbe-sheet-school{margin:0 0 5mm}.cbe-sheet-card,.cbe-distribution-sheet{box-shadow:none;border:0;border-radius:0;padding:0;margin:0;break-after:page;page-break-after:always}.cbe-distribution-sheet:last-child{break-after:auto;page-break-after:auto}.cbe-marksheet-scroll{overflow:visible}.cbe-marksheet{width:100%%;min-width:0;table-layout:auto}.cbe-marksheet th,.cbe-marksheet td{font-size:8px;padding:4px 3px}.cbe-marksheet .learner-head,.cbe-marksheet .learner-cell{min-width:100px}.cbe-sheet-meta{font-size:9px}.cbe-grade-table{min-width:0}.cbe-grade-table th,.cbe-grade-table td{font-size:8px;padding:5px 3px}}
     </style>
     <section class='hero'><div class='crumb' style='color:#dcefe2'>CBE RESULT SHEETS</div><h1>External Examination MarkSheet</h1><p>One learner per row, with each subject arranged in Points and Grade columns.</p></section>
     <div class='actions'><a class='btn alt' href='/app/academics/external-analysis'>External Examination Home</a><a class='btn alt' href='/app/academics/external-analysis/cbe/entry'>Enter results</a>%s
     <button class='btn' type='button' onclick="document.getElementById('cbeMarksheetFilters').showModal()">Select Filters</button>
     <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/csv?%s'>Download CSV</a><a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/pdf?%s'>Download PDF sheets</a><button class='btn alt' type='button' onclick='window.print()'>Print MarkSheet</button></div>
+    %s%s%s
     <section class='tiles'><div class='tile'><h3>%s</h3><p>Learners represented</p></div><div class='tile'><h3>%s</h3><p>Subject result entries</p></div><div class='tile'><h3>%s</h3><p>Mean learner points</p></div></section>
-    %s%s
     <dialog id='cbeMarksheetFilters'><form method='get'><div class='modal-head'><h3>Filter MarkSheet records</h3><button type='button' class='close' onclick="this.closest('dialog').close()">✕</button></div><div class='modal-body'><div class='filters'>
     <label>Assessment type<select name='assessment_type'>%s</select></label><label>Year<select name='year'>%s</select></label><label>Examination<select name='exam_name'>%s</select></label>
     <label>Class<select name='class_id'>%s</select></label><label>Stream<select name='stream'>%s</select></label><label>Subject<select name='subject_id'>%s</select></label><label>Subject teacher<select name='teacher_id'>%s</select></label></div></div>
-    <div class='modal-foot'><a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet'>Clear</a><button class='btn' type='submit'>Apply filters</button></div></form></dialog>"""%(edit,query,query,learners_total,len(rows),mean_label,_cbe_marksheet_school_header(school),sheet_html,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts,teacher_opts)
+    <div class='modal-foot'><a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet'>Clear</a><button class='btn' type='submit'>Apply filters</button></div></form></dialog>
+    <script>
+    (function(){
+      document.querySelectorAll('.cbe-sheet-card').forEach(function(card){
+        var rows=Array.from(card.querySelectorAll('tbody tr[data-cbe-row]'));
+        var pager=card.querySelector('[data-cbe-pager]');
+        if(!pager||rows.length<=30){if(pager)pager.style.display='none';return;}
+        var page=0,size=30,total=Math.ceil(rows.length/size),label=pager.querySelector('[data-cbe-page-label]');
+        var prev=pager.querySelector('[data-cbe-prev]'),next=pager.querySelector('[data-cbe-next]');
+        function render(){rows.forEach(function(row,index){row.style.display=(index>=page*size&&index<(page+1)*size)?'':'none';});label.textContent='Page '+(page+1)+' of '+total+' · '+rows.length+' learners';prev.disabled=page===0;next.disabled=page>=total-1;}
+        prev.addEventListener('click',function(){if(page>0){page--;render();}});
+        next.addEventListener('click',function(){if(page<total-1){page++;render();}});
+        render();
+      });
+    })();
+    </script>"""%(edit,query,query,learners_total,len(rows),mean_label,_cbe_marksheet_school_header(school),sheet_html,distribution_html,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts,teacher_opts)
     return _cbe_page("External Examination MarkSheet",body)
 
 
