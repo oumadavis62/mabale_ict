@@ -1868,7 +1868,8 @@ def cbe_marksheet_pdf(request: Request):
         if i:story.append(PageBreak())
         atype,year,exam,_cid,class_name,stream=key
         class_label=(str(class_name or "CLASS").strip()+" — STREAM: "+str(stream).strip()) if str(stream or "").strip() else str(class_name or "CLASS").strip()+" — ALL STREAMS"
-        story.extend(_pdf_school_header(school,styles,"",""))
+        from app.new_ui import _pdf_styles
+        story.extend(_pdf_school_header(school,_pdf_styles(),"",""))
         story.append(Paragraph("EXTERNAL EXAMINATION MARKSHEET",styles["CBESheetTitle"]))
         meta_style=_ParagraphStyle("CBEInternalMarkSheetMeta"+str(i),parent=styles["CBESheetMeta"],fontSize=8,leading=10)
         meta_width=landscape(A4)[0]-20*mm
