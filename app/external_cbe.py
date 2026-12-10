@@ -2406,7 +2406,7 @@ def cbe_marksheet_pdf(request: Request):
                 overall_counts[resolved_grade]+=1
         subject_stats.sort(key=lambda item:(-(item["mean"] if item["mean"] is not None else -1),str(item["name"]).casefold()))
         usable_width=landscape(A4)[0]-14*mm
-        grade_col_width=max(9*mm,(usable_width-40*mm-18*mm)/max(1,len(grade_order)))
+        grade_col_width=max(7*mm,(usable_width-40*mm-56*mm)/max(1,len(grade_order)))
         overall_data=[[Paragraph("GRADE",styles["CBEDistCell"])]+[Paragraph(escape(g),styles["CBEDistCell"]) for g in grade_order]+[Paragraph("ENTRIES",styles["CBEDistCell"])],
             [Paragraph("All learners",styles["CBEDistLabel"])]+[Paragraph(str(overall_counts.get(g,0)),styles["CBEDistCell"]) for g in grade_order]+[Paragraph(str(sum(overall_counts.values())),styles["CBEDistCell"])]]
         overall_widths=[40*mm]+[grade_col_width]*len(grade_order)+[18*mm]
