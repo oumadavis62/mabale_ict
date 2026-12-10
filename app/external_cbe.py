@@ -1273,6 +1273,8 @@ def cbe_analysis_pdf(request: Request, section: str):
         _cbe_schema(cur)
         all_rows,rows,filters=_cbe_filtered_rows(cur,sid,request)
         school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
+        subject_initials=_cbe_subject_initials(cur,sid,all_rows)
+        grade_rules=_cbe_grade_rules(cur,sid)
     finally:
         con.close()
     groups=_cbe_analysis_groups(rows,section,_cbe_benchmark_scope(all_rows,filters))
@@ -1602,9 +1604,35 @@ def _cbe_marksheet_groups(rows):
             for sk,_ in subjects:
                 try: vals.append(float(learner["results"].get(sk,{}).get("points")))
                 except (TypeError,ValueError): pass
+            learner["total_points"]=sum(vals) if vals else None
             learner["mean_points"]=sum(vals)/len(vals) if vals else None
         out.append((key,subjects,learners))
     return out
+
+
+def _cbe_subject_initials(cur, school_id, rows):
+    subject_ids=sorted({int(r.get("subject_id")) for r in rows if r.get("subject_id") is not None})
+    if not subject_ids:
+        return {}
+    placeholders=",".join("?" for _ in subject_ids)
+    records=cur.execute("SELECT id,name,initial FROM subjects WHERE school_id=? AND id IN (%s)" % placeholders,(school_id,*subject_ids)).fetchall()
+    from app.new_ui import _subject_marksheet_label
+    return {str(row["id"]):_subject_marksheet_label(row) for row in records}
+
+
+def _cbe_grade_rules(cur, school_id):
+    records=cur.execute("SELECT assessment_type,points,grade,sort_order FROM cbe_grade_points_config WHERE school_id=? AND active=1 ORDER BY assessment_type,sort_order,points DESC",(school_id,)).fetchall()
+    rules={}
+    for row in records:
+        rules.setdefault(str(row["assessment_type"]),[]).append((float(row["points"]),str(row["grade"] or ""),int(row["sort_order"] or 0)))
+    return rules
+
+
+def _cbe_overall_grade(mean_points, rules):
+    if mean_points is None or not rules:
+        return "—"
+    _points,grade,_order=min(rules,key=lambda item:(abs(item[0]-mean_points),item[2],-item[0]))
+    return grade or "—"
 
 
 def _cbe_marksheet_school_header(school):
@@ -1652,18 +1680,23 @@ def cbe_marksheet_page(request: Request):
         top=["<th rowspan='2'>Candidate No.</th>","<th rowspan='2' class='learner-head'>Learner</th>","<th rowspan='2'>Gender</th>"]
         bottom=[]
         for sk,sname in subs:
-            top.append("<th colspan='2' class='subject-head'>%s</th>"%escape(sname))
+            top.append("<th colspan='2' class='subject-head'>%s</th>"%escape(subject_initials.get(sk,sname)))
             bottom.extend(["<th>PTS</th>","<th>GRD</th>"])
-        top.append("<th rowspan='2'>Mean Pts</th>")
+        top.append("<th colspan='3' class='overall-head'>OVERALL</th>")
+        bottom.extend(["<th>POINTS</th>","<th>MEAN</th>","<th>GRADE</th>"])
         body=[]
         for learner in learners:
-            cells=["<td>%s</td>"%escape(str(learner["candidate_no"] or "—")),"<td class='learner-cell'>%s</td>"%escape(str(learner["candidate_name"] or "—")),"<td>%s</td>"%escape(str(learner["gender"] or "—"))]
+            gender_initial=str(learner["gender"] or "").strip()[:1].upper() or "—"
+            overall_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
+            cells=["<td>%s</td>"%escape(str(learner["candidate_no"] or "—")),"<td class='learner-cell'>%s</td>"%escape(str(learner["candidate_name"] or "—")),"<td>%s</td>"%escape(gender_initial)]
             for sk,_ in subs:
                 cell=learner["results"].get(sk,{})
                 try:p="%g"%float(cell.get("points"))
                 except (TypeError,ValueError):p="—"
                 cells.extend(["<td>%s</td>"%escape(p),"<td>%s</td>"%escape(str(cell.get("grade") or "—"))])
-            cells.append("<td><b>%s</b></td>"%("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "—"))
+            cells.extend(["<td><b>%s</b></td>"%("%.2f"%learner["total_points"] if learner["total_points"] is not None else "—"),
+                "<td><b>%s</b></td>"%("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "—"),
+                "<td><b>%s</b></td>"%escape(overall_grade)])
             body.append("<tr>%s</tr>"%"".join(cells))
         meta=" ◇ ".join(escape(str(v)) for v in (atype,year,exam,class_name,stream))
         sheets.append("<section class='cbe-sheet-card'><div class='cbe-sheet-meta'>%s</div><div class='cbe-marksheet-scroll'><table class='cbe-marksheet'><thead><tr>%s</tr><tr>%s</tr></thead><tbody>%s</tbody></table></div><p class='cbe-sheet-count'>Learners: <b>%s</b> &nbsp; | &nbsp; Subjects: <b>%s</b></p></section>"%(meta,"".join(top),"".join(bottom),"".join(body),len(learners),len(subs)))
@@ -1707,6 +1740,8 @@ def cbe_marksheet_csv(request: Request):
     _db,_,_,_=_cbe_helpers();con=_db()
     try:
         cur=con.cursor();_cbe_schema(cur);_all,rows,_filters=_cbe_filtered_rows(cur,sid,request)
+        subject_initials=_cbe_subject_initials(cur,sid,rows)
+        grade_rules=_cbe_grade_rules(cur,sid)
     finally:con.close()
     output=StringIO();writer=csv.writer(output)
     for i,(key,subs,learners) in enumerate(_cbe_marksheet_groups(rows)):
@@ -1714,14 +1749,21 @@ def cbe_marksheet_csv(request: Request):
         atype,year,exam,_cid,class_name,stream=key
         writer.writerow(["MABALE_ICT EXTERNAL EXAMINATION MARKSHEET"])
         writer.writerow(["Assessment",atype,"Year",year,"Examination",exam,"Class",class_name,"Stream",stream])
-        header=["Candidate No.","Learner","Gender"]
-        for _sk,name in subs:header.extend([name+" Points",name+" Grade"])
-        header.append("Mean Points");writer.writerow(header)
+        header_top=["Candidate No.","Learner","Gender"]
+        header_bottom=["","",""]
+        for sk,name in subs:
+            label=subject_initials.get(sk,name)
+            header_top.extend([label,label]);header_bottom.extend(["PTS","GRD"])
+        header_top.extend(["OVERALL","OVERALL","OVERALL"])
+        header_bottom.extend(["POINTS","MEAN","GRADE"])
+        writer.writerow(header_top);writer.writerow(header_bottom)
         for learner in learners:
-            values=[learner["candidate_no"],learner["candidate_name"],learner["gender"]]
+            overall_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
+            values=[learner["candidate_no"],learner["candidate_name"],str(learner["gender"] or "").strip()[:1].upper()]
             for sk,_name in subs:
                 cell=learner["results"].get(sk,{});values.extend([cell.get("points",""),cell.get("grade","")])
-            values.append("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "")
+            values.extend(["%.2f"%learner["total_points"] if learner["total_points"] is not None else "",
+                "%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "",overall_grade])
             writer.writerow(values)
     from fastapi.responses import Response
     return Response(content="\\ufeff"+output.getvalue(),media_type="text/csv; charset=utf-8",headers={"Content-Disposition":'attachment; filename="Mabale_ICT_External_MarkSheet.csv"'})
@@ -1740,6 +1782,8 @@ def cbe_marksheet_pdf(request: Request):
     _db,_,_,_=_cbe_helpers();con=_db()
     try:
         cur=con.cursor();_cbe_schema(cur);_all,rows,_filters=_cbe_filtered_rows(cur,sid,request);school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
+        subject_initials=_cbe_subject_initials(cur,sid,rows)
+        grade_rules=_cbe_grade_rules(cur,sid)
     finally:con.close()
     groups=_cbe_marksheet_groups(rows);buffer=BytesIO()
     doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=7*mm,leftMargin=7*mm,topMargin=24*mm,bottomMargin=13*mm)
@@ -1754,20 +1798,26 @@ def cbe_marksheet_pdf(request: Request):
         atype,year,exam,_cid,class_name,stream=key
         story.extend([Paragraph(escape(school_name),styles["CBESheetTitle"]),Paragraph("EXTERNAL EXAMINATION MARKSHEET",styles["CBESheetMeta"]),Spacer(1,4),Paragraph(escape(" ◇ ".join(str(v) for v in (atype,year,exam,class_name,stream)),),styles["CBESheetMeta"]),Spacer(1,7)])
         data=[[Paragraph("Candidate No.",styles["CBESheetCell"]),Paragraph("Learner",styles["CBESheetCell"]),Paragraph("Gender",styles["CBESheetCell"])],["","",""]]
-        for _sk,name in subs:
-            data[0].extend([Paragraph(escape(name),styles["CBESheetCell"]),""])
+        for sk,name in subs:
+            data[0].extend([Paragraph(escape(subject_initials.get(sk,name)),styles["CBESheetCell"]),""])
             data[1].extend([Paragraph("PTS",styles["CBESheetCell"]),Paragraph("GRD",styles["CBESheetCell"])])
-        data[0].append(Paragraph("Mean Pts",styles["CBESheetCell"]));data[1].append("")
+        overall_start=3+2*len(subs)
+        data[0].extend([Paragraph("OVERALL",styles["CBESheetCell"]),"",""])
+        data[1].extend([Paragraph("POINTS",styles["CBESheetCell"]),Paragraph("MEAN",styles["CBESheetCell"]),Paragraph("GRADE",styles["CBESheetCell"])])
         for learner in learners:
-            vals=[Paragraph(escape(str(learner["candidate_no"] or "—")),styles["CBESheetCell"]),Paragraph(escape(str(learner["candidate_name"] or "—")),styles["CBESheetName"]),Paragraph(escape(str(learner["gender"] or "—")),styles["CBESheetCell"])]
+            overall_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
+            gender_initial=str(learner["gender"] or "").strip()[:1].upper() or "—"
+            vals=[Paragraph(escape(str(learner["candidate_no"] or "—")),styles["CBESheetCell"]),Paragraph(escape(str(learner["candidate_name"] or "—")),styles["CBESheetName"]),Paragraph(escape(gender_initial),styles["CBESheetCell"])]
             for sk,_name in subs:
                 cell=learner["results"].get(sk,{})
                 vals.extend([Paragraph(escape(str(cell.get("points") if cell.get("points") is not None else "—")),styles["CBESheetCell"]),Paragraph(escape(str(cell.get("grade") or "—")),styles["CBESheetCell"])])
-            vals.append(Paragraph("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "—",styles["CBESheetCell"]));data.append(vals)
-        fixed=[25*mm,43*mm,13*mm];usable=landscape(A4)[0]-14*mm-sum(fixed)-18*mm
-        sw=max(7*mm,usable/max(1,2*len(subs)));widths=fixed+[sw]*(2*len(subs))+[18*mm]
+            vals.extend([Paragraph("%.2f"%learner["total_points"] if learner["total_points"] is not None else "—",styles["CBESheetCell"]),
+                Paragraph("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "—",styles["CBESheetCell"]),
+                Paragraph(escape(overall_grade),styles["CBESheetCell"])]);data.append(vals)
+        fixed=[25*mm,43*mm,10*mm];usable=landscape(A4)[0]-14*mm-sum(fixed)-48*mm
+        sw=max(7*mm,usable/max(1,2*len(subs)));widths=fixed+[sw]*(2*len(subs))+[16*mm,16*mm,16*mm]
         table=Table(data,colWidths=widths,repeatRows=2,hAlign="LEFT")
-        cmds=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(1,1)),("SPAN",(2,0),(2,1)),("SPAN",(-1,0),(-1,1)),("GRID",(0,0),(-1,-1),.65,colors.black),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#f3f7f4")),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]
+        cmds=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(1,1)),("SPAN",(2,0),(2,1)),("SPAN",(overall_start,0),(overall_start+2,0)),("GRID",(0,0),(-1,-1),.65,colors.black),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#f3f7f4")),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]
         for j in range(len(subs)):
             col=3+j*2;cmds.append(("SPAN",(col,0),(col+1,0)))
         table.setStyle(TableStyle(cmds));story.extend([table,Spacer(1,5),Paragraph("Learners represented: %s · Subjects: %s"%(len(learners),len(subs)),styles["CBESheetMeta"])])
