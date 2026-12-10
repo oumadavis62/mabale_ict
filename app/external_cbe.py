@@ -1471,10 +1471,12 @@ def cbe_analysis_pdf(request: Request, section: str):
             kpi_labels=["Learners assessed","Subjects analysed","Analysis groups","Mean group performance","Recorded results"]
             kpi_values=[str(len(unique_candidates)),str(len(unique_subjects)),str(len(unique_groups)),
                 "%.2f"%overall_mean,str(entry_count)]
+            kpi_widths=[doc.width/5]*5
+            kpi_widths[-1]+=doc.width-sum(kpi_widths)
             kpi=Table([
                 [Paragraph("<b>%s</b>"%escape(label),styles["CBEExportKPI"]) for label in kpi_labels],
                 [Paragraph("<b>%s</b>"%escape(value),styles["CBEExportKPI"]) for value in kpi_values]
-            ],colWidths=[doc.width/5]*5)
+            ],colWidths=kpi_widths,hAlign="LEFT")
             kpi.setStyle(TableStyle([
                 ("BACKGROUND",(0,0),(-1,-1),colors.HexColor("#f1f7f2")),
                 ("BOX",(0,0),(-1,-1),.5,colors.HexColor("#d4e5d8")),
@@ -1562,6 +1564,8 @@ def cbe_analysis_pdf(request: Request, section: str):
                 table_title="STREAM PERFORMANCE ANALYSIS"
             total_width=sum(widths)
             widths=[width*doc.width/total_width for width in widths] if total_width else [doc.width/max(1,len(headers))]*len(headers)
+            if widths:
+                widths[-1]+=doc.width-sum(widths)
             table_data=[[Paragraph(escape(str(value)),styles["CBEExportHead"]) for value in headers]]
             for row in values:
                 table_data.append([Paragraph(escape(str(value if value is not None else "—")),styles["CBEExportCell"]) for value in row])
