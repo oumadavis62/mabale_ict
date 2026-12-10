@@ -1107,7 +1107,7 @@ def _cbe_analysis_page(request, section):
     elif section == "stream":
         headers = ["Assessment","Class","Stream","Class teacher by cohort","Subject","Learners","Mean points","Class mean","Vs class mean","Highest","Lowest","Subject rank","Overall rank"]
         display_rows = [[g["assessment_type"],g["class_name"],g["stream"],
-            " | ".join("%s: %s"%(year,name) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),
+            " | ".join("%s: %s"%(year,_cbe_person_initials(name)) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),
             short_subject(g["subject"]),g["learners"],
             "%.2f" % g["mean"] if g["mean"] is not None else "—",
             "%.2f" % g["benchmark"] if g.get("benchmark") is not None else "—",
@@ -1168,7 +1168,7 @@ def _cbe_analysis_page(request, section):
         grade_totals[grade_key] = grade_totals.get(grade_key,0)+1
     grade_summary = " · ".join("%s %s: %s" % (escape(k[0]),escape(k[1]),v) for k,v in sorted(grade_totals.items())) or "No grade entries"
     grade_columns = []
-    for assessment in types:
+    for assessment in sorted({str(r.get("assessment_type") or "") for r in rows}):
         for grade in grades_by_type.get(assessment, []):
             pair=(assessment,grade)
             if pair not in grade_columns:
