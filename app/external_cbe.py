@@ -306,10 +306,6 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
     <h1>External Examination Centre</h1>
     <p>A dedicated workspace for managing KJSEA and KSSEA assessment records, capturing learner achievement points, and turning external results into clear academic insight.</p>
     <div class="hero-bottom">
-      <div class="hero-actions">
-        <a class="home-btn primary" href="/app/academics/external-analysis/cbe/entry">＋ &nbsp; Enter results</a>
-        <a class="home-btn ghost" href="/app/academics/external-analysis/cbe/analysis/school">Explore analysis &nbsp; ↗</a>
-      </div>
       <div class="home-filter-note">Current view: {escape(active_filter)}</div>
     </div>
   </section>
@@ -320,30 +316,11 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
     <article class="metric-card"><div class="metric-label">Assessments</div><div class="metric-value">{assessments:,}</div><div class="metric-foot">Assessment sittings represented</div></article>
     <article class="metric-card"><div class="metric-label">Result entries</div><div class="metric-value">{len(filtered):,}</div><div class="metric-foot">Saved learner-subject records</div></article>
   </section>
-  <section>
-    <div class="home-section-head"><div><h2>Assessment workspaces</h2><p>Choose the assessment programme you want to work with.</p></div>
-      <button class="btn alt" type="button" onclick="document.getElementById('filterModal').showModal()">⌕ &nbsp; Filter overview</button>
-    </div>
-    <div class="assessment-grid">
-      <article class="assessment-card">
-        <div><div class="assessment-top"><div class="assessment-code">KJ</div><span class="assessment-badge">Junior school</span></div>
-          <h3>KJSEA</h3><p>Capture learner subject points and manage KJSEA achievement records through a focused, independent results-entry workspace.</p></div>
-        <div class="assessment-foot"><span class="assessment-count">{scheme_map.get("KJSEA", 0)} active grade mappings</span><a class="assessment-launch" href="/app/academics/external-analysis/cbe/entry?assessment_type=KJSEA">Open KJSEA entry &nbsp; →</a></div>
-      </article>
-      <article class="assessment-card">
-        <div><div class="assessment-top"><div class="assessment-code">KS</div><span class="assessment-badge">Senior school</span></div>
-          <h3>KSSEA</h3><p>Manage senior-school external assessment points and achievement outcomes separately from internal examination marks.</p></div>
-        <div class="assessment-foot"><span class="assessment-count">{scheme_map.get("KSSEA", 0)} active grade mappings</span><a class="assessment-launch" href="/app/academics/external-analysis/cbe/entry?assessment_type=KSSEA">Open KSSEA entry &nbsp; →</a></div>
-      </article>
-    </div>
-  </section>
   <section class="analysis-panel">
-    <div class="home-section-head"><div><h2>Academic analysis suite</h2><p>Explore performance from different academic perspectives.</p></div><span class="muted">CBE results only</span></div>
-    <div class="analysis-grid">
-      <a class="analysis-card" href="/app/academics/external-analysis/cbe/analysis/school"><span class="analysis-icon">▥</span><strong>Whole School</strong><span>School-wide outcomes and grade distribution.</span></a>
-      <a class="analysis-card" href="/app/academics/external-analysis/cbe/analysis/teacher"><span class="analysis-icon">◉</span><strong>Teacher Analysis</strong><span>Subject outcomes across assigned classes.</span></a>
-      <a class="analysis-card" href="/app/academics/external-analysis/cbe/analysis/stream"><span class="analysis-icon">▤</span><strong>Stream Analysis</strong><span>Compare learner achievement by stream.</span></a>
-      <a class="analysis-card" href="/app/academics/external-analysis/cbe/analysis/comparative"><span class="analysis-icon">⌁</span><strong>Comparative Analysis</strong><span>Compare external assessment performance.</span></a>
+    <div class="home-section-head"><div><h2>Assessment programmes</h2><p>External assessment records are organised independently by programme.</p></div></div>
+    <div class="programme-summary">
+      <div><strong>KJSEA</strong><span>Junior school assessment · {scheme_map.get("KJSEA", 0)} active grade mappings</span></div>
+      <div><strong>KSSEA</strong><span>Senior school assessment · {scheme_map.get("KSSEA", 0)} active grade mappings</span></div>
     </div>
   </section>
   <section class="analysis-panel">
