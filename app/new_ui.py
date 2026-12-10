@@ -21924,7 +21924,9 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
             [Paragraph("<b>%s</b>" % escape(label), styles["MSAExportCell"]) for label in kpi_labels],
             [Paragraph("<b>%s</b>" % escape(value), styles["MSAExportCell"]) for value in kpi_values]
         ]
-        kpi = Table(kpi_data, colWidths=[doc.width/5]*5)
+        kpi_widths = [doc.width/5]*5
+        kpi_widths[-1] += doc.width - sum(kpi_widths)
+        kpi = Table(kpi_data, colWidths=kpi_widths, hAlign="LEFT")
         kpi.setStyle(TableStyle([
             ("BACKGROUND", (0,0), (-1,-1), colors.HexColor("#f1f7f2")),
             ("BOX", (0,0), (-1,-1), .5, colors.HexColor("#d4e5d8")),
@@ -21951,6 +21953,8 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                     widths = [value * doc.width / requested_total for value in requested_widths]
             else:
                 widths = [doc.width / max(1, len(headers))] * len(headers)
+            if widths:
+                widths[-1] += doc.width - sum(widths)
             table = Table(table_data, colWidths=widths, repeatRows=1, hAlign="LEFT", splitByRow=1)
             cell_pad = 7 if section == "teacher" else 4
             table.setStyle(TableStyle([
