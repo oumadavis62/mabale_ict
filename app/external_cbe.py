@@ -1583,7 +1583,8 @@ def cbe_school_executive_pdf(request: Request):
 
 
 
-def _cbe_marksheet_groups(rows):
+def _cbe_marksheet_groups(rows, subject_order=None):
+    subject_order=subject_order or {}
     groups={}
     for r in rows:
         key=(str(r.get("assessment_type") or ""),str(r.get("exam_year") or ""),str(r.get("exam_name") or ""),str(r.get("class_id") or ""),str(r.get("class_name") or "Unassigned"),str(r.get("stream_name") or "No stream"))
@@ -1595,7 +1596,7 @@ def _cbe_marksheet_groups(rows):
         learner["results"][sk]={"points":r.get("points"),"grade":r.get("official_grade") or ""}
     out=[]
     for key,g in sorted(groups.items(),key=lambda x:x[0]):
-        subjects=sorted(g["subjects"].items(),key=lambda x:x[1].casefold())
+        subjects=sorted(g["subjects"].items(),key=lambda x:(subject_order.get(str(x[0]),9999),x[1].casefold()))
         learners=sorted(g["learners"].values(),key=lambda x:x["candidate_name"].casefold())
         for learner in learners:
             vals=[]
@@ -1616,6 +1617,17 @@ def _cbe_subject_initials(cur, school_id, rows):
     records=cur.execute("SELECT id,name,initial FROM subjects WHERE school_id=? AND id IN (%s)" % placeholders,(school_id,*subject_ids)).fetchall()
     from app.new_ui import _subject_marksheet_label
     return {str(row["id"]):_subject_marksheet_label(row) for row in records}
+
+
+def _cbe_subject_sort_order(cur, school_id, rows):
+    subject_ids=sorted({int(r.get("subject_id")) for r in rows if r.get("subject_id") is not None})
+    if not subject_ids:
+        return {}
+    placeholders=",".join("?" for _ in subject_ids)
+    records=cur.execute("SELECT * FROM subjects WHERE school_id=? AND id IN (%s)" % placeholders,(school_id,*subject_ids)).fetchall()
+    from app.new_ui import _marksheet_subject_order
+    ordered=_marksheet_subject_order(records)
+    return {str(subject["id"]):index for index,subject in enumerate(ordered)}
 
 
 def _cbe_grade_rules(cur, school_id):
@@ -1653,6 +1665,7 @@ def cbe_marksheet_page(request: Request):
         all_rows,rows,filters=_cbe_filtered_rows(cur,sid,request)
         school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
         subject_initials=_cbe_subject_initials(cur,sid,all_rows)
+        subject_order=_cbe_subject_sort_order(cur,sid,all_rows)
         grade_rules=_cbe_grade_rules(cur,sid)
     finally:con.close()
     def opts(items,selected,label):
@@ -1669,7 +1682,7 @@ def cbe_marksheet_page(request: Request):
     subject_opts=opts(sorted(subjects_map.items(),key=lambda x:x[1]),filters["subject_id"],"All subjects")
     teacher_opts=opts(sorted(teachers.items(),key=lambda x:x[1]),filters["teacher_id"],"All subject teachers")
     stream_opts=opts([(v,v) for v in sorted({str(r.get("stream_name") or "No stream") for r in all_rows})],filters["stream"],"All streams")
-    groups=_cbe_marksheet_groups(rows)
+    groups=_cbe_marksheet_groups(rows,subject_order)
     learners_total=sum(len(ls) for _,_,ls in groups)
     means=[l["mean_points"] for _,_,ls in groups for l in ls if l["mean_points"] is not None]
     types={k[0] for k,_,_ in groups}
@@ -1677,13 +1690,16 @@ def cbe_marksheet_page(request: Request):
     sheets=[]
     for key,subs,learners in groups:
         atype,year,exam,_cid,class_name,stream=key
-        top=["<th rowspan='2'>Candidate No.</th>","<th rowspan='2' class='learner-head'>Learner</th>","<th rowspan='2'>Gender</th>"]
+        top=["<th rowspan='2'>ADM NO.</th>","<th rowspan='2' class='learner-head'>LEARNER</th>","<th rowspan='2'>GENDER</th>"]
         bottom=[]
+        colgroup=["<col style='width:108px'><col style='width:175px'><col style='width:42px'>"]
         for sk,sname in subs:
             top.append("<th colspan='2' class='subject-head'>%s</th>"%escape(subject_initials.get(sk,sname)))
             bottom.extend(["<th>PTS</th>","<th>GRD</th>"])
+            colgroup.extend(["<col class='subject-col'>","<col class='subject-col'>"])
         top.append("<th colspan='3' class='overall-head'>OVERALL</th>")
         bottom.extend(["<th>POINTS</th>","<th>MEAN</th>","<th>GRADE</th>"])
+        colgroup.extend(["<col style='width:62px'>","<col style='width:62px'>","<col style='width:52px'>"])
         body=[]
         for learner in learners:
             gender_initial=str(learner["gender"] or "").strip()[:1].upper() or "—"
@@ -1699,7 +1715,7 @@ def cbe_marksheet_page(request: Request):
                 "<td><b>%s</b></td>"%escape(overall_grade)])
             body.append("<tr>%s</tr>"%"".join(cells))
         meta=" ◇ ".join(escape(str(v)) for v in (atype,year,exam,class_name,stream))
-        sheets.append("<section class='cbe-sheet-card'><div class='cbe-sheet-meta'>%s</div><div class='cbe-marksheet-scroll'><table class='cbe-marksheet'><thead><tr>%s</tr><tr>%s</tr></thead><tbody>%s</tbody></table></div><p class='cbe-sheet-count'>Learners: <b>%s</b> &nbsp; | &nbsp; Subjects: <b>%s</b></p></section>"%(meta,"".join(top),"".join(bottom),"".join(body),len(learners),len(subs)))
+        sheets.append("<section class='cbe-sheet-card'><div class='cbe-sheet-meta'>%s</div><div class='cbe-marksheet-scroll'><table class='cbe-marksheet'><colgroup>%s</colgroup><thead><tr>%s</tr><tr>%s</tr></thead><tbody>%s</tbody></table></div><p class='cbe-sheet-count'>Learners: <b>%s</b> &nbsp; | &nbsp; Subjects: <b>%s</b></p></section>"%(meta,"".join(colgroup),"".join(top),"".join(bottom),"".join(body),len(learners),len(subs)))
     sheet_html="".join(sheets) or "<section class='panel'><p>No saved CBE results match these filters. Save learner points first, then return here.</p></section>"
     query=request.url.query
     ep={k:filters[k] for k in ("assessment_type","year","exam_name","class_id","subject_id") if filters.get(k)}
@@ -1711,7 +1727,7 @@ def cbe_marksheet_page(request: Request):
     .cbe-marksheet-scroll{width:100%%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid #111}
     table.cbe-marksheet{width:max-content;min-width:100%%;border-collapse:collapse;table-layout:fixed;font-family:Arial,sans-serif}
     .cbe-marksheet th,.cbe-marksheet td{border:1px solid #111;padding:7px 8px;text-align:center;font-size:12px;white-space:nowrap;background:#fff;color:#111}
-    .cbe-marksheet thead th{font-weight:900;background:#f4f7f4}.cbe-marksheet .subject-head{text-transform:uppercase;min-width:90px}.cbe-marksheet th:first-child,.cbe-marksheet td:first-child{min-width:108px;text-align:left}
+    .cbe-marksheet thead th{font-weight:900;background:#f4f7f4}.cbe-marksheet .subject-head{text-transform:uppercase;width:88px;min-width:88px;max-width:88px}.cbe-marksheet col.subject-col{width:44px;min-width:44px;max-width:44px}.cbe-marksheet th:first-child,.cbe-marksheet td:first-child{min-width:108px;text-align:left}
     .cbe-marksheet .learner-head,.cbe-marksheet .learner-cell{text-align:left;min-width:175px}.cbe-marksheet tbody tr:nth-child(even) td{background:#fbfcfb}.cbe-sheet-count{text-align:right;font-size:11px;color:#526b59;margin:8px 0 0}
     @media(max-width:650px){.cbe-sheet-card{padding:9px}.cbe-sheet-school{grid-template-columns:44px 1fr 44px}.cbe-sheet-school h2{font-size:14px}.cbe-school-logo{width:40px;height:40px}.cbe-marksheet th,.cbe-marksheet td{font-size:11px;padding:7px}}
     @media print{@page{size:A4 landscape;margin:8mm}.top,.hero,.actions,.tiles,dialog{display:none!important}.wrap{max-width:none;padding:0}.cbe-sheet-card{box-shadow:none;border:0;padding:0;margin:0 0 8mm;break-after:page}.cbe-sheet-card:last-child{break-after:auto}.cbe-marksheet-scroll{overflow:visible}.cbe-marksheet{width:100%%;min-width:0;table-layout:auto}.cbe-marksheet th,.cbe-marksheet td{font-size:8px;padding:4px 3px}.cbe-marksheet .learner-head,.cbe-marksheet .learner-cell{min-width:100px}.cbe-sheet-meta{font-size:9px}}
@@ -1741,15 +1757,16 @@ def cbe_marksheet_csv(request: Request):
     try:
         cur=con.cursor();_cbe_schema(cur);_all,rows,_filters=_cbe_filtered_rows(cur,sid,request)
         subject_initials=_cbe_subject_initials(cur,sid,rows)
+        subject_order=_cbe_subject_sort_order(cur,sid,rows)
         grade_rules=_cbe_grade_rules(cur,sid)
     finally:con.close()
     output=StringIO();writer=csv.writer(output)
-    for i,(key,subs,learners) in enumerate(_cbe_marksheet_groups(rows)):
+    for i,(key,subs,learners) in enumerate(_cbe_marksheet_groups(rows,subject_order)):
         if i:writer.writerow([])
         atype,year,exam,_cid,class_name,stream=key
         writer.writerow(["MABALE_ICT EXTERNAL EXAMINATION MARKSHEET"])
         writer.writerow(["Assessment",atype,"Year",year,"Examination",exam,"Class",class_name,"Stream",stream])
-        header_top=["Candidate No.","Learner","Gender"]
+        header_top=["ADM NO.","LEARNER","GENDER"]
         header_bottom=["","",""]
         for sk,name in subs:
             label=subject_initials.get(sk,name)
@@ -1783,9 +1800,10 @@ def cbe_marksheet_pdf(request: Request):
     try:
         cur=con.cursor();_cbe_schema(cur);_all,rows,_filters=_cbe_filtered_rows(cur,sid,request);school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
         subject_initials=_cbe_subject_initials(cur,sid,rows)
+        subject_order=_cbe_subject_sort_order(cur,sid,rows)
         grade_rules=_cbe_grade_rules(cur,sid)
     finally:con.close()
-    groups=_cbe_marksheet_groups(rows);buffer=BytesIO()
+    groups=_cbe_marksheet_groups(rows,subject_order);buffer=BytesIO()
     doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=7*mm,leftMargin=7*mm,topMargin=24*mm,bottomMargin=13*mm)
     styles=getSampleStyleSheet()
     styles.add(ParagraphStyle(name="CBESheetTitle",parent=styles["Title"],fontSize=14,leading=16,alignment=1,textColor=colors.HexColor("#174d30")))
@@ -1797,7 +1815,7 @@ def cbe_marksheet_pdf(request: Request):
         if i:story.append(PageBreak())
         atype,year,exam,_cid,class_name,stream=key
         story.extend([Paragraph(escape(school_name),styles["CBESheetTitle"]),Paragraph("EXTERNAL EXAMINATION MARKSHEET",styles["CBESheetMeta"]),Spacer(1,4),Paragraph(escape(" ◇ ".join(str(v) for v in (atype,year,exam,class_name,stream)),),styles["CBESheetMeta"]),Spacer(1,7)])
-        data=[[Paragraph("Candidate No.",styles["CBESheetCell"]),Paragraph("Learner",styles["CBESheetCell"]),Paragraph("Gender",styles["CBESheetCell"])],["","",""]]
+        data=[[Paragraph("ADM NO.",styles["CBESheetCell"]),Paragraph("LEARNER",styles["CBESheetCell"]),Paragraph("GENDER",styles["CBESheetCell"])],["","",""]]
         for sk,name in subs:
             data[0].extend([Paragraph(escape(subject_initials.get(sk,name)),styles["CBESheetCell"]),""])
             data[1].extend([Paragraph("PTS",styles["CBESheetCell"]),Paragraph("GRD",styles["CBESheetCell"])])
