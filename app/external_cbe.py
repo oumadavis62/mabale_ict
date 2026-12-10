@@ -783,7 +783,7 @@ const addButton=document.getElementById('addCbeRow');if(addButton)addButton.addE
 """ % (assessment_type, assessment_type, selection_note, assessment_type, escape(class_label),
        str(int(selected_class["id"])) if selected_class else "", str(int(selected_subject["id"])) if selected_subject else "",
        escape(year), escape(assessment_type), escape(class_label), class_teacher_options, setup_note, entry_rows,
-       manual_button, "disabled" if not rules else "", "selected" if assessment_type=="KJSEA" else "", "selected" if assessment_type=="KSSEA" else "", "selected" if assessment_type=="KCBE" else "", escape(year), escape(assessment_type),
+       manual_button, "disabled" if not rules else "", "selected" if assessment_type=="KJSEA" else "", "selected" if assessment_type=="KSSEA" else "", "selected" if assessment_type=="KCBE" else "", escape(assessment_type), escape(year),
        class_options, subject_options)
     body = body.replace("__CBE_OPTIONS__", option_data)
     body = body.replace("__CBE_STREAM__", json.dumps(stream_snapshot).replace("<", "\\u003c"))
@@ -2329,8 +2329,8 @@ def cbe_marksheet_page(request: Request):
         bottom=[]
         colgroup=["<col class='adm-col' style='width:60px'><col class='learner-col' style='width:175px'><col class='gender-col' style='width:42px'>"]
         if merge_all_classes:
-            top.append("<th rowspan='2'>STRM</th>")
-            colgroup.append("<col style='width:35px'>")
+            top.append("<th rowspan='2'>STREAM</th>")
+            colgroup.append("<col class='stream-col' style='width:110px'>")
         for sk,sname in subs:
             top.append("<th colspan='2' class='subject-head'>%s</th>"%escape(subject_initials.get(sk,sname)))
             bottom.extend(["<th>PTS</th>","<th>GRD</th>"])
@@ -2344,7 +2344,7 @@ def cbe_marksheet_page(request: Request):
             overall_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
             cells=["<td>%s</td>"%escape(str(learner["candidate_no"] or "—")),"<td class='learner-cell'>%s</td>"%escape(str(learner["candidate_name"] or "—")),"<td>%s</td>"%escape(gender_initial)]
             if merge_all_classes:
-                cells.append("<td>%s</td>"%escape(str(learner.get("stream_name") or "—").strip()[:1].upper() or "—"))
+                cells.append("<td class='stream-cell'>%s</td>"%escape(str(learner.get("stream_name") or "—").strip() or "—"))
             for sk,_ in subs:
                 cell=learner["results"].get(sk,{})
                 try:p="%g"%float(cell.get("points"))
@@ -2382,7 +2382,9 @@ def cbe_marksheet_page(request: Request):
         subject_distribution_rows=[]
         for position,item in enumerate(subject_rows,1):
             subject_distribution_rows.append("<tr><td>%s</td>%s<td>%s</td><td>%s</td><td>%s</td></tr>"%(escape(str(item["name"])),"".join("<td>%s</td>"%item["counts"].get(g,0) for g in grade_order),item["entries"],("%.2f"%item["mean"]) if item["mean"] is not None else "—",position))
-        distribution_sheets.append("<section class='cbe-distribution-sheet'><div class='cbe-sheet-meta'>%s</div><h2>GRADE DISTRIBUTION ANALYSIS</h2><div class='cbe-dist-caption'>OVERALL LEARNER GRADE DISTRIBUTION</div><div class='cbe-marksheet-scroll'><table class='cbe-grade-table'><thead><tr><th>GRADE</th>%s<th>ENTRIES</th></tr></thead><tbody><tr><th>All learners</th>%s<td>%s</td></tr></tbody></table></div><div class='cbe-dist-caption'>GRADE DISTRIBUTION ANALYSIS PER SUBJECT</div><div class='cbe-marksheet-scroll'><table class='cbe-grade-table cbe-subject-grade-table'><thead><tr><th>SUBJECT</th>%s<th>ENTRIES</th><th>MEAN PTS</th><th>POSITION</th></tr></thead><tbody>%s</tbody></table></div><p class='cbe-sheet-count'>Learners assessed: <b>%s</b> &nbsp; | &nbsp; Subjects: <b>%s</b></p></section>"%(meta,"".join("<th>%s</th>"%escape(g) for g in grade_order),"".join("<td>%s</td>"%overall_counts.get(g,0) for g in grade_order),sum(overall_counts.values()),"".join("<th>%s</th>"%escape(g) for g in grade_order),"".join(subject_distribution_rows),len(learners),len(subs)))
+        subject_grade_pct=60/max(1,len(grade_order))
+        subject_colgroup="<colgroup><col style='width:16%'>"+("<col style='width:%.4f%%'>" % subject_grade_pct)*len(grade_order)+"<col style='width:8%'><col style='width:9%'><col style='width:7%'></colgroup>"
+        distribution_sheets.append("<section class='cbe-distribution-sheet'><div class='cbe-sheet-meta'>%s</div><h2>GRADE DISTRIBUTION ANALYSIS</h2><div class='cbe-dist-caption'>OVERALL LEARNER GRADE DISTRIBUTION</div><div class='cbe-marksheet-scroll'><table class='cbe-grade-table'><thead><tr><th>GRADE</th>%s<th>ENTRIES</th></tr></thead><tbody><tr><th>All learners</th>%s<td>%s</td></tr></tbody></table></div><div class='cbe-dist-caption'>GRADE DISTRIBUTION ANALYSIS PER SUBJECT</div><div class='cbe-marksheet-scroll'><table class='cbe-grade-table cbe-subject-grade-table'>%s<thead><tr><th>SUBJECT</th>%s<th>ENTRIES</th><th>MEAN PTS</th><th>POSITION</th></tr></thead><tbody>%s</tbody></table></div><p class='cbe-sheet-count'>Learners assessed: <b>%s</b> &nbsp; | &nbsp; Subjects: <b>%s</b></p></section>"%(meta,"".join("<th>%s</th>"%escape(g) for g in grade_order),"".join("<td>%s</td>"%overall_counts.get(g,0) for g in grade_order),sum(overall_counts.values()),subject_colgroup,"".join("<th>%s</th>"%escape(g) for g in grade_order),"".join(subject_distribution_rows),len(learners),len(subs)))
     sheet_html="".join(sheets) or "<section class='panel'><p>No saved CBE results match these filters. Save learner points first, then return here.</p></section>"
     distribution_html="".join(distribution_sheets)
     query=request.url.query
@@ -2393,7 +2395,7 @@ def cbe_marksheet_page(request: Request):
     .cbe-roster-search{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:8px 0}.cbe-roster-search input{min-width:210px;max-width:100%%;padding:8px 10px;border:1px solid #d6e2d9;border-radius:8px;font:inherit}.cbe-roster-search span{font-size:11px;color:#607365}
     .cbe-sheet-school{display:grid;grid-template-columns:70px 1fr 70px;align-items:center;gap:10px;text-align:center;margin:5px 0 12px;padding:8px 0;border-bottom:2px solid #176b3a}
     .cbe-sheet-school h2{font-size:19px;margin:0;color:#174d30;text-transform:uppercase}.cbe-sheet-school b{font-size:10px;letter-spacing:.7px;color:#526b59}.cbe-school-logo{width:62px;height:58px;object-fit:contain}
-    .cbe-sheet-card,.cbe-distribution-sheet{background:#fff;border:1px solid #d7e2da;border-radius:12px;padding:12px;margin:8px 0}.cbe-sheet-meta{text-align:center;font-size:12px;font-weight:900;text-transform:uppercase;padding:7px 3px;margin-bottom:8px;border-top:1px solid #176b3a;border-bottom:1px solid #176b3a}.cbe-sheet-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.cbe-pager{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;color:#496151}.cbe-pager .btn{padding:6px 10px;font-size:11px}.cbe-pager button:disabled{opacity:.4;cursor:not-allowed}.cbe-distribution-sheet h2{text-align:center;color:#174d30;font-size:17px;margin:0 0 12px}.cbe-dist-caption{font-weight:900;font-size:11px;color:#214d32;margin:14px 0 6px;padding:6px 8px;border-left:3px solid #176b3a;background:#f4f8f5} .cbe-grade-table{width:100%%;min-width:640px;border-collapse:collapse;table-layout:auto}.cbe-subject-grade-table{table-layout:fixed}.cbe-subject-grade-table th:first-child,.cbe-subject-grade-table td:first-child{width:9.5%%;max-width:9.5%%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cbe-grade-table th,.cbe-grade-table td{border:1px solid #222;padding:7px 6px;text-align:center;font-size:11px;color:#111;background:#fff}.cbe-grade-table thead th{font-weight:900;background:#f4f7f4}.cbe-grade-table tbody th:first-child,.cbe-grade-table tbody td:first-child{text-align:left}
+    .cbe-sheet-card,.cbe-distribution-sheet{background:#fff;border:1px solid #d7e2da;border-radius:12px;padding:12px;margin:8px 0}.cbe-sheet-meta{text-align:center;font-size:12px;font-weight:900;text-transform:uppercase;padding:7px 3px;margin-bottom:8px;border-top:1px solid #176b3a;border-bottom:1px solid #176b3a}.cbe-sheet-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.cbe-pager{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;color:#496151}.cbe-pager .btn{padding:6px 10px;font-size:11px}.cbe-pager button:disabled{opacity:.4;cursor:not-allowed}.cbe-distribution-sheet h2{text-align:center;color:#174d30;font-size:17px;margin:0 0 12px}.cbe-dist-caption{font-weight:900;font-size:11px;color:#214d32;margin:14px 0 6px;padding:6px 8px;border-left:3px solid #176b3a;background:#f4f8f5} .cbe-grade-table{width:100%%;min-width:640px;border-collapse:collapse;table-layout:auto}.cbe-subject-grade-table{width:100%%;min-width:640px;table-layout:fixed}.cbe-subject-grade-table th:first-child,.cbe-subject-grade-table td:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cbe-subject-grade-table th,.cbe-subject-grade-table td{padding:5px 3px;font-size:10px}.cbe-grade-table th,.cbe-grade-table td{border:1px solid #222;padding:7px 6px;text-align:center;font-size:11px;color:#111;background:#fff}.cbe-grade-table thead th{font-weight:900;background:#f4f7f4}.cbe-grade-table tbody th:first-child,.cbe-grade-table tbody td:first-child{text-align:left}
     .cbe-marksheet-scroll{width:100%%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid #111}
     table.cbe-marksheet{width:max-content;min-width:100%%;border-collapse:collapse;table-layout:fixed;font-family:Arial,sans-serif}
     .cbe-marksheet th,.cbe-marksheet td{border:1px solid #111;padding:7px 8px;text-align:center;font-size:12px;white-space:nowrap;background:#fff;color:#111}
@@ -2461,7 +2463,7 @@ def cbe_marksheet_csv(request: Request):
         header_top=["ADM NO.","LEARNER","GENDER"]
         header_bottom=["","",""]
         if merge_all_classes:
-            header_top.append("STRM");header_bottom.append("")
+            header_top.append("STREAM");header_bottom.append("")
         for sk,name in subs:
             label=subject_initials.get(sk,name)
             header_top.extend([label,label]);header_bottom.extend(["PTS","GRD"])
@@ -2471,7 +2473,7 @@ def cbe_marksheet_csv(request: Request):
         for learner in learners:
             overall_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
             values=[learner["candidate_no"],learner["candidate_name"],str(learner["gender"] or "").strip()[:1].upper()]
-            if merge_all_classes: values.append(str(learner.get("stream_name") or "").strip()[:1].upper())
+            if merge_all_classes: values.append(str(learner.get("stream_name") or "").strip() or "—")
             for sk,_name in subs:
                 cell=learner["results"].get(sk,{});values.extend([cell.get("points",""),cell.get("grade","")])
             values.extend(["%.2f"%learner["total_points"] if learner["total_points"] is not None else "",
@@ -2549,7 +2551,7 @@ def cbe_marksheet_pdf(request: Request):
         learner_head_style=_ParagraphStyle("CBESheetLearnerHead"+str(i),parent=styles["CBESheetCell"],alignment=0)
         data=[[Paragraph("ADM NO.",styles["CBESheetCell"]),Paragraph("LEARNER",learner_head_style),Paragraph("GENDER",styles["CBESheetCell"])],["","",""]]
         if merge_all_classes:
-            data[0].append(Paragraph("STRM",styles["CBESheetCell"]));data[1].append("")
+            data[0].append(Paragraph("STREAM",styles["CBESheetCell"]));data[1].append("")
         for sk,name in subs:
             data[0].extend([Paragraph(escape(subject_initials.get(sk,name)),styles["CBESheetCell"]),""])
             data[1].extend([Paragraph("PTS",styles["CBESheetCell"]),Paragraph("GRD",styles["CBESheetCell"])])
@@ -2561,14 +2563,14 @@ def cbe_marksheet_pdf(request: Request):
             gender_initial=str(learner["gender"] or "").strip()[:1].upper() or "—"
             vals=[Paragraph(escape(str(learner["candidate_no"] or "—")),styles["CBESheetCell"]),Paragraph(escape(str(learner["candidate_name"] or "—")),styles["CBESheetName"]),Paragraph(escape(gender_initial),styles["CBESheetCell"])]
             if merge_all_classes:
-                vals.append(Paragraph(escape(str(learner.get("stream_name") or "").strip()[:1].upper() or "—"),styles["CBESheetCell"]))
+                vals.append(Paragraph(escape(str(learner.get("stream_name") or "").strip() or "—"),styles["CBESheetCell"]))
             for sk,_name in subs:
                 cell=learner["results"].get(sk,{})
                 vals.extend([Paragraph(escape(str(cell.get("points") if cell.get("points") is not None else "—")),styles["CBESheetCell"]),Paragraph(escape(str(cell.get("grade") or "—")),styles["CBESheetCell"])])
             vals.extend([Paragraph("%.2f"%learner["total_points"] if learner["total_points"] is not None else "—",styles["CBESheetCell"]),
                 Paragraph("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "—",styles["CBESheetCell"]),
                 Paragraph(escape(overall_grade),styles["CBESheetCell"])]);data.append(vals)
-        fixed=[18*mm,43*mm,16*mm]+([10*mm] if merge_all_classes else []);usable=landscape(A4)[0]-14*mm-sum(fixed)-48*mm
+        fixed=[18*mm,43*mm,16*mm]+([24*mm] if merge_all_classes else []);usable=landscape(A4)[0]-14*mm-sum(fixed)-62*mm
         sw=max(7*mm,usable/max(1,2*len(subs)));widths=fixed+[sw]*(2*len(subs))+[11*mm,11*mm,10*mm]
         table=Table(data,colWidths=widths,repeatRows=2,hAlign="LEFT")
         cmds=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(1,1)),("SPAN",(2,0),(2,1)),("SPAN",(overall_start,0),(overall_start+2,0)),("ALIGN",(1,0),(1,0),"LEFT"),("GRID",(0,0),(-1,-1),.65,colors.black),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#f3f7f4")),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]
@@ -2632,7 +2634,7 @@ def cbe_marksheet_pdf(request: Request):
                 Paragraph(str(item["entries"]),styles["CBEDistCell"]),
                 Paragraph("%.2f"%item["mean"] if item["mean"] is not None else "—",styles["CBEDistCell"]),
                 Paragraph(str(position),styles["CBEDistCell"])])
-        subject_grade_col_width=max(7*mm,(usable_width-16*mm-56*mm)/max(1,len(grade_order)))
+        subject_grade_col_width=(usable_width-16*mm-56*mm)/max(1,len(grade_order))
         subject_widths=[16*mm]+[subject_grade_col_width]*len(grade_order)+[18*mm,20*mm,18*mm]
         subject_table=Table(subject_data,colWidths=subject_widths,hAlign="LEFT",repeatRows=1)
         subject_table.setStyle(TableStyle([
