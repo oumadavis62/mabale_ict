@@ -215,6 +215,7 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
             "SELECT * FROM cbe_external_results WHERE school_id=? ORDER BY exam_year DESC, exam_name, candidate_name, subject_name",
             (sid,)
         ).fetchall()
+        home_subject_initials = _cbe_subject_initials(cur,sid,[dict(r) for r in rows])
         schemes = cur.execute(
             "SELECT assessment_type, COUNT(*) AS rules FROM cbe_grade_points_config WHERE school_id=? AND active=1 GROUP BY assessment_type",
             (sid,)
@@ -247,7 +248,7 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
 <article class="assessment-card"><div><h3>KSSEA</h3><p>Manage KSSEA results with its independent grade-and-points configuration.</p><span class="muted">%s configured grade mappings</span></div><a class="btn" href="/app/academics/external-analysis/cbe/entry?assessment_type=KSSEA">Open KSSEA entry</a></article>
 </div></section>
 <section class="panel results-panel"><h2>Saved CBE results</h2><div class="muted">%s learner(s) · %s subject(s) in the current selection</div>
-<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Assessment</th><th>Year</th><th>Candidate No.</th><th>Learner</th><th>Class / Stream</th><th>Subject</th><th>Points</th><th>Grade</th></tr></thead><tbody>%s</tbody></table></div></section>
+<div class="table-wrap cbe-home-results" style="margin-top:12px;max-height:420px"><table><thead><tr><th>Type</th><th>Year</th><th>ADM NO.</th><th>Learner</th><th>Class / Stream</th><th>Subj.</th><th>Pts</th><th>Grd</th></tr></thead><tbody>%s</tbody></table></div></section>
 <dialog id="filterModal"><form method="get" action="/app/academics/external-analysis"><div class="modal-head"><h3>Filter external assessments</h3><button type="button" class="close" onclick="this.closest('dialog').close()">✕</button></div>
 <div class="modal-body"><div class="filters"><label>Assessment type<select name="assessment_type"><option value="">All CBE types</option>%s</select></label>
 <label>Year<select name="year">%s</select></label><label>Assessment name<select name="exam_name">%s</select></label></div></div>
@@ -256,9 +257,9 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
        scheme_map.get("KJSEA", 0), scheme_map.get("KSSEA", 0), candidates, subjects,
        "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" %
        (escape(str(r.get("assessment_type") or "—")), escape(str(r.get("exam_year") or "—")),
-        escape(str(r.get("candidate_no") or "—")), escape(str(r.get("candidate_name") or "—")),
+        escape(str(r.get("candidate_no") or "—")), escape(_cbe_person_initials(r.get("candidate_name") or "—")),
         escape(" / ".join(x for x in (str(r.get("class_name") or "").strip(), str(r.get("stream_name") or "").strip()) if x) or "—"),
-        escape(str(r.get("subject_name") or "—")), escape(str(r.get("points") if r.get("points") is not None else "—")),
+        escape(home_subject_initials.get(str(r.get("subject_id") or ""),str(r.get("subject_name") or "—"))), escape(str(r.get("points") if r.get("points") is not None else "—")),
         escape(str(r.get("official_grade") or "—"))) for r in filtered)
        if filtered else "<tr><td colspan='8'>No CBE results match this filter.</td></tr>",
        type_opts, year_opts, name_opts)
@@ -970,12 +971,21 @@ def _cbe_candidate_summaries(rows):
     return ranked
 
 
-def _cbe_analysis_html_table(headers, rows, empty="No external examination results match these filters."):
-    head = "<thead><tr>" + "".join("<th>%s</th>" % escape(str(value)) for value in headers) + "</tr></thead>"
-    body = "".join("<tr>" + "".join("<td>%s</td>" % escape(str(value if value is not None else "—")) for value in row) + "</tr>" for row in rows)
+def _cbe_person_initials(value):
+    """Keep the surname readable while compressing long learner/teacher names."""
+    parts=[part for part in str(value or "").strip().split() if part]
+    if len(parts)<=1:
+        return str(value or "—")
+    return " ".join([*(part[0].upper()+"." for part in parts[:-1]),parts[-1]])
+
+
+def _cbe_analysis_html_table(headers, rows, empty="No external examination results match these filters.", compact=False):
+    head = "<thead><tr>" + "".join("<th title='%s'>%s</th>" % (escape(str(value),quote=True),escape(str(value))) for value in headers) + "</tr></thead>"
+    body = "".join("<tr>" + "".join("<td title='%s'>%s</td>" % (escape(str(value if value is not None else "—"),quote=True),escape(str(value if value is not None else "—"))) for value in row) + "</tr>" for row in rows)
     if not body:
         body = "<tr><td colspan='%s'>%s</td></tr>" % (len(headers), escape(empty))
-    return "<div class='table-wrap'><table>%s<tbody>%s</tbody></table></div>" % (head, body)
+    css_class="cbe-compact-table" if compact else ""
+    return "<div class='table-wrap %s'><table>%s<tbody>%s</tbody></table></div>" % (css_class,head,body)
 
 
 def _cbe_benchmark_scope(all_rows, filters):
@@ -1002,6 +1012,7 @@ def _cbe_analysis_page(request, section):
         all_rows, rows, filters = _cbe_filtered_rows(cur, sid, request)
         config_rows = cur.execute("""SELECT assessment_type,points,grade FROM cbe_grade_points_config
             WHERE school_id=? AND active=1 ORDER BY assessment_type,points DESC""", (sid,)).fetchall()
+        analysis_subject_initials = _cbe_subject_initials(cur,sid,all_rows)
     finally:
         con.close()
     grades_by_type = {}
@@ -1026,6 +1037,13 @@ def _cbe_analysis_page(request, section):
     subjects = {}
     for r in all_rows:
         subjects[str(r.get("subject_id") or "")] = str(r.get("subject_name") or "Unknown subject")
+    def short_subject(value):
+        for row in all_rows:
+            if str(row.get("subject_name") or "")==str(value):
+                return analysis_subject_initials.get(str(row.get("subject_id") or ""),str(value))
+        return str(value or "—")
+    def short_teacher(value):
+        return _cbe_person_initials(value)
     def options(values, selected, all_label):
         return "<option value=''>%s</option>" % escape(all_label) + "".join(
             "<option value='%s' %s>%s</option>" % (escape(str(k), quote=True),
@@ -1074,13 +1092,13 @@ def _cbe_analysis_page(request, section):
         <a class='btn alt' href='/app/academics/external-analysis/cbe/analysis/stream/pdf?%s' target='_blank' rel='noopener'>Print Stream Report</a>""" % (export_query,export_query,export_query)
     if section == "school":
         headers = ["Assessment","Subject","Learners assessed","Entries","Mean points","Highest","Lowest","Rank"]
-        display_rows = [[g["assessment_type"],g["subject"],g["learners"],g["entries"],
+        display_rows = [[g["assessment_type"],short_subject(g["subject"]),g["learners"],g["entries"],
             "%.2f" % g["mean"] if g["mean"] is not None else "—",
             "%.2f" % g["highest"] if g["highest"] is not None else "—",
             "%.2f" % g["lowest"] if g["lowest"] is not None else "—",g["rank"]] for g in groups]
     elif section == "teacher":
         headers = ["Assessment","Teacher","Subject","Class","Stream","Learners","Mean points","School mean","Vs school mean","Highest","Lowest","Subject rank","Overall rank"]
-        display_rows = [[g["assessment_type"],g["teacher"],g["subject"],g["class_name"],g["stream"],
+        display_rows = [[g["assessment_type"],short_teacher(g["teacher"]),short_subject(g["subject"]),g["class_name"],g["stream"],
             g["learners"],"%.2f" % g["mean"] if g["mean"] is not None else "—",
             "%.2f" % g["benchmark"] if g.get("benchmark") is not None else "—",
             "%+.2f" % g["gap"] if g.get("gap") is not None else "—",
@@ -1089,8 +1107,8 @@ def _cbe_analysis_page(request, section):
     elif section == "stream":
         headers = ["Assessment","Class","Stream","Class teacher by cohort","Subject","Learners","Mean points","Class mean","Vs class mean","Highest","Lowest","Subject rank","Overall rank"]
         display_rows = [[g["assessment_type"],g["class_name"],g["stream"],
-            " | ".join("%s: %s"%(year,name) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),
-            g["subject"],g["learners"],
+            " | ".join("%s: %s"%(year,_cbe_person_initials(name)) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),
+            short_subject(g["subject"]),g["learners"],
             "%.2f" % g["mean"] if g["mean"] is not None else "—",
             "%.2f" % g["benchmark"] if g.get("benchmark") is not None else "—",
             "%+.2f" % g["gap"] if g.get("gap") is not None else "—",
@@ -1098,7 +1116,7 @@ def _cbe_analysis_page(request, section):
             "%.2f" % g["lowest"] if g["lowest"] is not None else "—",g["rank"],g["overall_rank"]] for g in groups]
     else:
         headers = ["Assessment type","Year","Examination","Subject","Learners","Entries","Mean points","Previous mean","Change","Highest","Lowest","Subject rank","Overall rank"]
-        display_rows = [[g["assessment_type"],g["year"],g["exam_name"],g["subject"],g["learners"],g["entries"],
+        display_rows = [[g["assessment_type"],g["year"],g["exam_name"],short_subject(g["subject"]),g["learners"],g["entries"],
             "%.2f" % g["mean"] if g["mean"] is not None else "—",
             "%.2f" % g["previous_mean"] if g.get("previous_mean") is not None else "—",
             "%+.2f" % g["gap"] if g.get("gap") is not None else "—",
@@ -1132,7 +1150,7 @@ def _cbe_analysis_page(request, section):
             top_candidates.append(candidate)
         if candidate["rank"]>10:
             seen_assessments.add(assessment_key)
-    top_rows=[[c["assessment_type"],c["year"],c["exam_name"],c["rank"],c["candidate_no"],c["candidate_name"],
+    top_rows=[[c["assessment_type"],c["year"],c["exam_name"],c["rank"],c["candidate_no"],_cbe_person_initials(c["candidate_name"]),
                c["class_name"],c["stream"],c["subjects"],"%.2f"%c["mean"] if c["mean"] is not None else "—"] for c in top_candidates]
     total_candidates = len({(r.get("assessment_type"),r.get("exam_year"),r.get("exam_name"),r.get("candidate_no")) for r in rows})
     selected_types={str(r.get("assessment_type") or "") for r in rows}
@@ -1150,7 +1168,7 @@ def _cbe_analysis_page(request, section):
         grade_totals[grade_key] = grade_totals.get(grade_key,0)+1
     grade_summary = " · ".join("%s %s: %s" % (escape(k[0]),escape(k[1]),v) for k,v in sorted(grade_totals.items())) or "No grade entries"
     grade_columns = []
-    for assessment in types:
+    for assessment in sorted({str(r.get("assessment_type") or "") for r in rows}):
         for grade in grades_by_type.get(assessment, []):
             pair=(assessment,grade)
             if pair not in grade_columns:
@@ -1163,16 +1181,16 @@ def _cbe_analysis_page(request, section):
         ["Assessment","Teacher","Subject","Class","Stream"] if section == "teacher" else
         ["Assessment","Class","Stream","Subject"] if section == "stream" else
         ["Assessment","Year","Examination","Subject"])
-    distribution_headers += ["%s %s"%(atype,grade) for atype,grade in grade_columns] + ["Total entries"]
+    distribution_headers += ["%s·%s"%(atype.replace("KJSEA","KJ").replace("KSSEA","KS"),grade) for atype,grade in grade_columns] + ["Total"]
     distribution_rows = []
     for g in groups:
-        if section == "school": identity=[g["assessment_type"],g["subject"]]
-        elif section == "teacher": identity=[g["assessment_type"],g["teacher"],g["subject"],g["class_name"],g["stream"]]
-        elif section == "stream": identity=[g["assessment_type"],g["class_name"],g["stream"],g["subject"]]
-        else: identity=[g["assessment_type"],g["year"],g["exam_name"],g["subject"]]
+        if section == "school": identity=[g["assessment_type"],short_subject(g["subject"])]
+        elif section == "teacher": identity=[g["assessment_type"],short_teacher(g["teacher"]),short_subject(g["subject"]),g["class_name"],g["stream"]]
+        elif section == "stream": identity=[g["assessment_type"],g["class_name"],g["stream"],short_subject(g["subject"])]
+        else: identity=[g["assessment_type"],g["year"],g["exam_name"],short_subject(g["subject"])]
         distribution_rows.append(identity+[g["grade_counts"].get(grade,0) if g["assessment_type"]==atype else 0 for atype,grade in grade_columns]+[g["entries"]])
     distribution_table = _cbe_analysis_html_table(distribution_headers,distribution_rows,
-        "No grade distribution is available for the selected filters.")
+        "No grade distribution is available for the selected filters.",compact=True)
     chart_items = sorted(groups,key=lambda x:x["mean"] if x["mean"] is not None else -1,reverse=True)[:12]
     chart_max_by_type={}
     for group in chart_items:
@@ -1182,13 +1200,13 @@ def _cbe_analysis_page(request, section):
     bar_parts = []
     for g in chart_items:
         if section == "teacher":
-            label = "%s · %s · %s" % (g.get("teacher",""),g.get("subject",""),g.get("class_name",""))
+            label = "%s · %s · %s" % (short_teacher(g.get("teacher","")),short_subject(g.get("subject","")),g.get("class_name",""))
         elif section == "stream":
-            label = "%s · %s · %s" % (g.get("class_name",""),g.get("stream",""),g.get("subject",""))
+            label = "%s · %s · %s" % (g.get("class_name",""),g.get("stream",""),short_subject(g.get("subject","")))
         elif section == "comparative":
-            label = "%s · %s · %s" % (g.get("year",""),g.get("exam_name",""),g.get("subject",""))
+            label = "%s · %s · %s" % (g.get("year",""),g.get("exam_name",""),short_subject(g.get("subject","")))
         else:
-            label = "%s · %s" % (g.get("assessment_type",""),g.get("subject",""))
+            label = "%s · %s" % (g.get("assessment_type",""),short_subject(g.get("subject","")))
         bar_parts.append("<div class='bar-row'><span>%s</span><div><i style='width:%.1f%%'></i></div><b>%.2f pts</b></div>" % (
             escape(label)[:90],max(0,min(100,(g["mean"] or 0)*100/(chart_max_by_type.get(g["assessment_type"]) or chart_max or 1))),g["mean"] or 0))
     bars = "".join(bar_parts)
@@ -1215,10 +1233,12 @@ def _cbe_analysis_page(request, section):
     %s%s%s
     <section class='panel'><h2>Grade Distribution Analysis per Subject and Assigned Group</h2>%s</section>
     <style>.bars{display:grid;gap:9px}.bar-row{display:grid;grid-template-columns:minmax(100px,190px) 1fr 80px;gap:10px;align-items:center;font-size:11px}.bar-row>div{height:12px;border-radius:20px;background:#edf3ee;overflow:hidden}.bar-row i{display:block;height:100%%;background:linear-gradient(90deg,#267647,#86b992);border-radius:20px}.bar-row b{text-align:right;color:#245c39}.tile h3{font-size:21px}.btn.dark{background:#176b3a}
-    .actions{align-items:center}.actions .btn{min-height:38px}.panel{margin:10px 0}.panel h2{margin-bottom:9px}
-    @media(max-width:700px){.bar-row{grid-template-columns:90px 1fr 65px}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.actions .btn{font-size:11px;padding:8px}}</style>
+    .actions{align-items:center}.actions .btn{min-height:38px}.panel{margin:10px 0;padding:13px}.panel h2{margin-bottom:9px;font-size:15px}
+    .cbe-compact-table{max-height:470px;overflow:auto}.cbe-compact-table table{min-width:760px;table-layout:fixed}.cbe-compact-table th,.cbe-compact-table td{padding:6px 7px;font-size:10px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cbe-compact-table thead th{position:sticky;top:0;z-index:2}.cbe-compact-table tbody tr:nth-child(even) td{background:#f8fbf8}
+    .bars{gap:7px}.bar-row{grid-template-columns:minmax(100px,170px) 1fr 66px;gap:7px}.bar-row>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bar-row>div{height:9px}
+    @media(max-width:700px){.bar-row{grid-template-columns:minmax(80px,112px) 1fr 56px;font-size:10px}.bar-row b{font-size:10px}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.actions .btn{font-size:11px;padding:8px}.panel{padding:10px}.cbe-compact-table{max-height:390px}.cbe-compact-table table{min-width:700px}.hero{padding:16px 18px}.hero p{font-size:12px}}</style>
     """ % (title,nav,filter_dialog,export_links,summary_tiles,bars,title,
-           _cbe_analysis_html_table(headers,display_rows),candidate_panel,gender_panel,trend_panel,
+           _cbe_analysis_html_table(headers,display_rows,compact=True),candidate_panel,gender_panel,trend_panel,
            distribution_table)
     return _cbe_page(title,body)
 
