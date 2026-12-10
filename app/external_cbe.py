@@ -1303,8 +1303,8 @@ def _cbe_analysis_page(request, section):
     focused_sections = ("stream", "school", "teacher")
     summary_tiles = "" if section in focused_sections else """<section class='tiles'><div class='tile'><h3>%s</h3><p>Distinct candidates in this selection</p></div>
     <div class='tile'><h3>%s</h3><p>Mean points within the selected assessment scale</p></div>
-    <div class='tile'><h3>%s</h3><p>Subject / analysis groups</p></div><div class='tile'><h3>%s</h3><p>Grade distribution</p></div></section>""" % (
-        total_candidates,mean_label,len(groups),grade_summary)
+    <div class='tile'><h3>%s</h3><p>Subject / analysis groups</p></div><div class='tile'><h3>%s</h3><p>Examination sittings compared</p></div></section>""" % (
+        total_candidates,mean_label,len(groups),assessments)
     candidate_panel = "" if section in focused_sections else "<section class='panel'><h2>Candidate Performance and Ranking</h2>%s</section>" % _cbe_analysis_html_table(
         ["Assessment","Year","Examination","Rank","Candidate No.","Learner","Class","Stream","Subjects","Mean points"],top_rows)
     gender_panel = "" if section in focused_sections else "<section class='panel'><h2>Gender Performance Summary</h2>%s</section>" % _cbe_analysis_html_table(
