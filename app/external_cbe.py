@@ -1308,6 +1308,9 @@ def cbe_analysis_pdf(request: Request, section: str):
     finally:
         con.close()
     groups=_cbe_analysis_groups(rows,section,_cbe_benchmark_scope(all_rows,filters))
+    export_subject_labels={str(item.get("subject_name") or ""):export_subject_initials.get(str(item.get("subject_id") or ""),str(item.get("subject_name") or "—")) for item in all_rows}
+    def short_export_subject(value):
+        return export_subject_labels.get(str(value or ""),str(value or "—"))
     historical_class_teachers={}
     current_class_teachers={}
     selected_years=sorted({int(str(item.get("exam_year") or "")) for item in rows if str(item.get("exam_year") or "").isdigit()})
@@ -1416,16 +1419,16 @@ def cbe_analysis_pdf(request: Request, section: str):
                 sheet_story.append(Paragraph("Class teacher by cohort: "+escape("   |   ".join(class_teacher_details)),styles["CBESub"]))
         if section=="school":
             headers=["Type","Subject","Learners","Entries","Mean","High","Low","Rank"]
-            data=[[g["assessment_type"],export_subject_initials.get(str(g.get("subject_id") or ""),g["subject"]),g["learners"],g["entries"],g["mean"],g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
+            data=[[g["assessment_type"],short_export_subject(g["subject"]),g["learners"],g["entries"],g["mean"],g["highest"],g["lowest"],g["rank"]] for g in sheet_groups]
         elif section=="teacher":
             headers=["Subject","Class","Stream","Learners","Mean","School","Gap","High","Low","Subj. rank","Overall"]
-            data=[[export_subject_initials.get(str(g.get("subject_id") or ""),g["subject"]),g["class_name"],g["stream"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]] for g in sheet_groups]
+            data=[[short_export_subject(g["subject"]),g["class_name"],g["stream"],g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]] for g in sheet_groups]
         elif section=="stream":
             headers=["Subject","Teacher by cohort","Learners","Mean","Class","Gap","High","Low","Subj. rank","Overall"]
-            data=[[export_subject_initials.get(str(g.get("subject_id") or ""),g["subject"])," | ".join("%s: %s"%(year,_cbe_person_initials(name)) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]] for g in sheet_groups]
+            data=[[short_export_subject(g["subject"])," | ".join("%s: %s"%(year,_cbe_person_initials(name)) for year,name in sorted(g.get("class_teacher_by_year",{}).items())),g["learners"],g["mean"],g.get("benchmark"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]] for g in sheet_groups]
         else:
             headers=["Type","Year","Exam","Subject","Learners","Entries","Mean","Previous","Change","High","Low","Subj. rank","Overall"]
-            data=[[g["assessment_type"],g["year"],g["exam_name"],export_subject_initials.get(str(g.get("subject_id") or ""),g["subject"]),g["learners"],g["entries"],g["mean"],g.get("previous_mean"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]] for g in sheet_groups]
+            data=[[g["assessment_type"],g["year"],g["exam_name"],short_export_subject(g["subject"]),g["learners"],g["entries"],g["mean"],g.get("previous_mean"),g.get("gap"),g["highest"],g["lowest"],g["rank"],g["overall_rank"]] for g in sheet_groups]
         section_heading={
             "school":"Whole-school external subject outcomes",
             "teacher":"Teacher-level subject outcomes and school benchmarks",
@@ -1467,10 +1470,10 @@ def cbe_analysis_pdf(request: Request, section: str):
             plot_width=doc.width-label_width-42
             for chart_index,group in enumerate(chart_items):
                 y=65-chart_index*7
-                if section=="teacher": label="%s · %s"%( _cbe_person_initials(group["teacher"]),export_subject_initials.get(str(group.get("subject_id") or ""),group["subject"]))
-                elif section=="stream": label="%s · %s"%(group["class_name"],export_subject_initials.get(str(group.get("subject_id") or ""),group["subject"]))
-                elif section=="comparative": label="%s · %s"%(group["exam_name"],export_subject_initials.get(str(group.get("subject_id") or ""),group["subject"]))
-                else: label="%s · %s"%(group["assessment_type"],export_subject_initials.get(str(group.get("subject_id") or ""),group["subject"]))
+                if section=="teacher": label="%s · %s"%( _cbe_person_initials(group["teacher"]),short_export_subject(group["subject"]))
+                elif section=="stream": label="%s · %s"%(group["class_name"],short_export_subject(group["subject"]))
+                elif section=="comparative": label="%s · %s"%(group["exam_name"],short_export_subject(group["subject"]))
+                else: label="%s · %s"%(group["assessment_type"],short_export_subject(group["subject"]))
                 chart.add(String(0,y,label[:26],fontName="Helvetica",fontSize=5.8,fillColor=colors.HexColor("#40594a")))
                 bar_width=max(1,plot_width*float(group["mean"] or 0)/(maximum_by_type.get(group["assessment_type"]) or 1))
                 chart.add(Rect(label_width,y-2,bar_width,4,fillColor=colors.HexColor("#398052"),strokeColor=None))
@@ -1487,7 +1490,7 @@ def cbe_analysis_pdf(request: Request, section: str):
             grade_headers=["%s·%s"%(atype.replace("KJSEA","KJ").replace("KSSEA","KS"),grade) for atype,grade in grade_columns]
             dist_data=[[Paragraph(escape(x),styles["CBECellHead"]) for x in (["Subject / Group"]+grade_headers+["Total"])]]
             for group in sheet_groups:
-                subject_label=export_subject_initials.get(str(group.get("subject_id") or ""),group["subject"])
+                subject_label=short_export_subject(group["subject"])
                 if section=="school": descriptor=subject_label
                 elif section=="teacher": descriptor=subject_label+" · "+group["class_name"]+" · "+group["stream"]
                 elif section=="stream": descriptor=subject_label
