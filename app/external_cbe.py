@@ -586,7 +586,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 <div class="actions"><a class="btn alt" href="/app/academics/external-analysis">← External Examination</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=%s">Configure grade points</a>
 <button class="btn" type="button" onclick="document.getElementById('cbeFilterModal').showModal()">Select Filters</button></div>
 %s
-<section class="panel"><h2>Assessment details</h2><form method="post" action="/app/academics/external-analysis/cbe/save" id="cbeEntryForm">
+<section class="panel"><h2>Assessment details</h2><form method="post" action="/app/academics/external-analysis/cbe/save" id="cbeEntryForm" data-native-post="1">
 <input type="hidden" name="assessment_type" value="%s"><input type="hidden" name="class_name" value="%s">
 <input type="hidden" name="class_id" value="%s"><input type="hidden" name="subject_id" value="%s">
 <div class="filters">
