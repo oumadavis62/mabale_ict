@@ -2178,18 +2178,18 @@ def cbe_marksheet_page(request: Request):
     distribution_sheets=[]
     for key,subs,learners in groups:
         atype,year,exam,_cid,class_name,stream=key
-        top=["<th rowspan='2'>ADM NO.</th>","<th rowspan='2' class='learner-head'>LEARNER</th>","<th rowspan='2'>GENDER</th>"]
+        top=["<th rowspan='2'>ADM NO.</th>","<th rowspan='2' class='learner-head' style='text-align:left'>LEARNER</th>","<th rowspan='2'>GENDER</th>"]
         bottom=[]
         colgroup=["<col class='adm-col' style='width:60px'><col class='learner-col' style='width:175px'><col class='gender-col' style='width:42px'>"]
         if merge_all_classes:
-            top.append("<th rowspan='2'>STREAM</th>")
+            top.append("<th rowspan='2'>STRM</th>")
             colgroup.append("<col style='width:85px'>")
         for sk,sname in subs:
             top.append("<th colspan='2' class='subject-head'>%s</th>"%escape(subject_initials.get(sk,sname)))
             bottom.extend(["<th>PTS</th>","<th>GRD</th>"])
             colgroup.extend(["<col class='subject-col' style='width:44px'>","<col class='subject-col' style='width:44px'>"])
         top.append("<th colspan='3' class='overall-head'>OVERALL</th>")
-        bottom.extend(["<th>POINTS</th>","<th>MEAN</th>","<th>GRADE</th>"])
+        bottom.extend(["<th>PTS</th>","<th>MEAN</th>","<th>GRD</th>"])
         colgroup.extend(["<col style='width:62px'>","<col style='width:62px'>","<col style='width:52px'>"])
         body=[]
         for learner in learners:
@@ -2197,7 +2197,7 @@ def cbe_marksheet_page(request: Request):
             overall_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
             cells=["<td>%s</td>"%escape(str(learner["candidate_no"] or "—")),"<td class='learner-cell'>%s</td>"%escape(str(learner["candidate_name"] or "—")),"<td>%s</td>"%escape(gender_initial)]
             if merge_all_classes:
-                cells.append("<td>%s</td>"%escape(str(learner.get("stream_name") or "—")))
+                cells.append("<td>%s</td>"%escape(str(learner.get("stream_name") or "—").strip()[:1].upper() or "—"))
             for sk,_ in subs:
                 cell=learner["results"].get(sk,{})
                 try:p="%g"%float(cell.get("points"))
@@ -2207,7 +2207,9 @@ def cbe_marksheet_page(request: Request):
                 "<td><b>%s</b></td>"%("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "—"),
                 "<td><b>%s</b></td>"%escape(overall_grade)])
             body.append("<tr data-cbe-row>%s</tr>"%"".join(cells))
-        meta=" ◇ ".join(escape(str(v)) for v in (atype,year,exam,class_name,stream))
+        class_detail="ALL CLASSES" if merge_all_classes else str(class_name or "CLASS").strip().upper()
+        stream_detail="ALL STREAMS" if merge_all_classes or not str(stream or "").strip() or str(stream).strip().lower()=="no stream" else str(stream).strip().upper()
+        meta=" ◆ ".join(escape(v) for v in ("CLASS: "+class_detail,"STREAM: "+stream_detail,"ASSESSMENT: "+str(atype or "").upper(),"YEAR: "+str(year or "")))
         sheets.append("<section class='cbe-sheet-card'><div class='cbe-sheet-meta'>%s</div><div class='cbe-marksheet-scroll'><table class='cbe-marksheet'><colgroup>%s</colgroup><thead><tr>%s</tr><tr>%s</tr></thead><tbody>%s</tbody></table></div><div class='cbe-sheet-footer'><p class='cbe-sheet-count'>Learners: <b>%s</b> &nbsp; | &nbsp; Subjects: <b>%s</b></p><div class='cbe-roster-search'><input type='search' data-cbe-search placeholder='Search learner or admission number' aria-label='Search learners in this MarkSheet'><span data-cbe-count></span></div><div class='cbe-pager' data-cbe-pager><button type='button' class='btn alt' data-cbe-prev>Previous</button><span data-cbe-page-label>Page 1</span><button type='button' class='btn alt' data-cbe-next>Next</button></div></div></section>"%(meta,"".join(colgroup),"".join(top),"".join(bottom),"".join(body),len(learners),len(subs)))
         configured_grades=[str(item[1]).strip() for item in grade_rules.get(atype,[]) if str(item[1]).strip()]
         grade_order=list(dict.fromkeys(configured_grades))
@@ -2304,7 +2306,9 @@ def cbe_marksheet_csv(request: Request):
         if school and school["email"]:writer.writerow(["Email: "+str(school["email"])])
         if school and school["phone"]:writer.writerow(["Phone: "+str(school["phone"])])
         writer.writerow(["STUDENT MARKSHEET"])
-        writer.writerow(["CLASS",str(class_name or "").upper(),"ASSESSMENT",str(atype or "").upper(),"EXAMINATION",str(exam or "").upper(),"YEAR",str(year or "").upper(),"STREAM",str(stream or "ALL STREAMS").upper()])
+        class_detail="ALL CLASSES" if merge_all_classes else str(class_name or "CLASS").strip().upper()
+        stream_detail="ALL STREAMS" if merge_all_classes or not str(stream or "").strip() or str(stream).strip().lower()=="no stream" else str(stream).strip().upper()
+        writer.writerow(["CLASS",class_detail,"◆","STREAM",stream_detail,"◆","ASSESSMENT",str(atype or "").upper(),"YEAR",str(year or "").upper()])
         header_top=["ADM NO.","LEARNER","GENDER"]
         header_bottom=["","",""]
         if merge_all_classes:
@@ -2366,22 +2370,23 @@ def cbe_marksheet_pdf(request: Request):
     for i,(key,subs,learners) in enumerate(groups):
         if i:story.append(PageBreak())
         atype,year,exam,_cid,class_name,stream=key
-        class_label=(str(class_name or "CLASS").strip()+" — STREAM: "+str(stream).strip()) if str(stream or "").strip() else str(class_name or "CLASS").strip()+" — ALL STREAMS"
+        class_label="CLASS: "+("ALL CLASSES" if merge_all_classes else str(class_name or "CLASS").strip().upper())
+        stream_label="STREAM: "+("ALL STREAMS" if merge_all_classes or not str(stream or "").strip() or str(stream).strip().lower()=="no stream" else str(stream).strip().upper())
         from app.new_ui import _pdf_styles
         story.extend(_pdf_school_header(school,_pdf_styles(),"",""))
         story.append(Paragraph("STUDENT MARKSHEET",styles["CBESheetTitle"]))
         meta_style=_ParagraphStyle("CBEInternalMarkSheetMeta"+str(i),parent=styles["CBESheetMeta"],fontSize=8,leading=10)
         meta_width=landscape(A4)[0]-20*mm
         meta_cells=[[
-            Paragraph("<b>CLASS: %s</b>"%escape(class_label.upper()),meta_style),
+            Paragraph("<b>%s</b>"%escape(class_label),meta_style),
+            Paragraph("<b>◆</b>",meta_style),
+            Paragraph("<b>%s</b>"%escape(stream_label),meta_style),
             Paragraph("<b>◆</b>",meta_style),
             Paragraph("<b>ASSESSMENT: %s</b>"%escape(str(atype or "").upper()),meta_style),
             Paragraph("<b>◆</b>",meta_style),
-            Paragraph("<b>EXAMINATION: %s</b>"%escape(str(exam or "").upper()),meta_style),
-            Paragraph("<b>◆</b>",meta_style),
             Paragraph("<b>YEAR: %s</b>"%escape(str(year or "").upper()),meta_style),
         ]]
-        meta_table=_HeaderTable(meta_cells,colWidths=[meta_width*.245,meta_width*.02,meta_width*.19,meta_width*.02,meta_width*.33,meta_width*.02,meta_width*.175])
+        meta_table=_HeaderTable(meta_cells,colWidths=[meta_width*.22,meta_width*.02,meta_width*.22,meta_width*.02,meta_width*.20,meta_width*.02,meta_width*.195])
         meta_table.setStyle(_HeaderTableStyle([
             ("ALIGN",(0,0),(-1,-1),"LEFT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),
             ("LEFTPADDING",(0,0),(-1,-1),2),("RIGHTPADDING",(0,0),(-1,-1),4),
@@ -2390,7 +2395,8 @@ def cbe_marksheet_pdf(request: Request):
             ("LINEBELOW",(0,0),(-1,0),.6,colors.HexColor("#176B3A")),
         ]))
         story.extend([meta_table,Spacer(1,7)])
-        data=[[Paragraph("ADM NO.",styles["CBESheetCell"]),Paragraph("LEARNER",styles["CBESheetCell"]),Paragraph("GENDER",styles["CBESheetCell"])],["","",""]]
+        learner_head_style=_ParagraphStyle("CBESheetLearnerHead"+str(i),parent=styles["CBESheetCell"],alignment=0)
+        data=[[Paragraph("ADM NO.",styles["CBESheetCell"]),Paragraph("LEARNER",learner_head_style),Paragraph("GENDER",styles["CBESheetCell"])],["","",""]]
         if merge_all_classes:
             data[0].append(Paragraph("STRM",styles["CBESheetCell"]));data[1].append("")
         for sk,name in subs:
@@ -2414,7 +2420,7 @@ def cbe_marksheet_pdf(request: Request):
         fixed=[18*mm,43*mm,16*mm]+([22*mm] if merge_all_classes else []);usable=landscape(A4)[0]-14*mm-sum(fixed)-48*mm
         sw=max(7*mm,usable/max(1,2*len(subs)));widths=fixed+[sw]*(2*len(subs))+[16*mm,16*mm,16*mm]
         table=Table(data,colWidths=widths,repeatRows=2,hAlign="LEFT")
-        cmds=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(1,1)),("SPAN",(2,0),(2,1)),("SPAN",(overall_start,0),(overall_start+2,0)),("GRID",(0,0),(-1,-1),.65,colors.black),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#f3f7f4")),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]
+        cmds=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(1,1)),("SPAN",(2,0),(2,1)),("SPAN",(overall_start,0),(overall_start+2,0)),("ALIGN",(1,0),(1,0),"LEFT"),("GRID",(0,0),(-1,-1),.65,colors.black),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#f3f7f4")),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]
         if merge_all_classes:
             cmds.append(("SPAN",(3,0),(3,1)))
         for j in range(len(subs)):
@@ -2425,9 +2431,7 @@ def cbe_marksheet_pdf(request: Request):
         story.append(PageBreak())
         story.extend(_pdf_school_header(school,_pdf_styles(),"",""))
         story.append(Paragraph("GRADE DISTRIBUTION ANALYSIS",styles["CBEDistTitle"]))
-        dist_meta="%s  ◆  %s  ◆  %s  ◆  %s"%(str(atype or "").upper(),str(year or "").upper(),str(exam or "").upper(),class_label.upper())
-        if str(stream or "").strip():
-            dist_meta += "  ◆  STREAM: " + str(stream).upper()
+        dist_meta="%s  ◆  %s  ◆  %s  ◆  %s"%(class_label,stream_label,str(atype or "").upper(),"YEAR: "+str(year or "").upper())
         story.append(Paragraph(escape(dist_meta),styles["CBESheetMeta"]))
         configured_grades=[str(item[1]).strip() for item in grade_rules.get(atype,[]) if str(item[1]).strip()]
         grade_order=list(dict.fromkeys(configured_grades))
