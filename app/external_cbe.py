@@ -1812,7 +1812,7 @@ def cbe_marksheet_csv(request: Request):
         if school_postal:writer.writerow([school_postal])
         if school and school["email"]:writer.writerow(["Email: "+str(school["email"])])
         if school and school["phone"]:writer.writerow(["Phone: "+str(school["phone"])])
-        writer.writerow(["EXTERNAL EXAMINATION MARKSHEET"])
+        writer.writerow(["STUDENT MARKSHEET"])
         writer.writerow(["CLASS",str(class_name or "").upper(),"ASSESSMENT",str(atype or "").upper(),"EXAMINATION",str(exam or "").upper(),"YEAR",str(year or "").upper(),"STREAM",str(stream or "ALL STREAMS").upper()])
         header_top=["ADM NO.","LEARNER","GENDER"]
         header_bottom=["","",""]
@@ -1852,7 +1852,7 @@ def cbe_marksheet_pdf(request: Request):
         grade_rules=_cbe_grade_rules(cur,sid)
     finally:con.close()
     groups=_cbe_marksheet_groups(rows,subject_order);buffer=BytesIO()
-    doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=7*mm,leftMargin=7*mm,topMargin=24*mm,bottomMargin=13*mm)
+    doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=7*mm,leftMargin=7*mm,topMargin=10*mm,bottomMargin=13*mm)
     styles=getSampleStyleSheet()
     styles.add(ParagraphStyle(name="CBESheetTitle",parent=styles["Title"],fontSize=14,leading=16,alignment=1,textColor=colors.HexColor("#176B3A")))
     styles.add(ParagraphStyle(name="CBESheetMeta",parent=styles["Normal"],fontSize=8,leading=10,alignment=0,fontName="Helvetica-Bold",textColor=colors.HexColor("#172033")))
@@ -1870,7 +1870,7 @@ def cbe_marksheet_pdf(request: Request):
         class_label=(str(class_name or "CLASS").strip()+" — STREAM: "+str(stream).strip()) if str(stream or "").strip() else str(class_name or "CLASS").strip()+" — ALL STREAMS"
         from app.new_ui import _pdf_styles
         story.extend(_pdf_school_header(school,_pdf_styles(),"",""))
-        story.append(Paragraph("EXTERNAL EXAMINATION MARKSHEET",styles["CBESheetTitle"]))
+        story.append(Paragraph("STUDENT MARKSHEET",styles["CBESheetTitle"]))
         meta_style=_ParagraphStyle("CBEInternalMarkSheetMeta"+str(i),parent=styles["CBESheetMeta"],fontSize=8,leading=10)
         meta_width=landscape(A4)[0]-20*mm
         meta_cells=[[
@@ -1908,7 +1908,7 @@ def cbe_marksheet_pdf(request: Request):
             vals.extend([Paragraph("%.2f"%learner["total_points"] if learner["total_points"] is not None else "—",styles["CBESheetCell"]),
                 Paragraph("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "—",styles["CBESheetCell"]),
                 Paragraph(escape(overall_grade),styles["CBESheetCell"])]);data.append(vals)
-        fixed=[25*mm,43*mm,10*mm];usable=landscape(A4)[0]-14*mm-sum(fixed)-48*mm
+        fixed=[25*mm,43*mm,16*mm];usable=landscape(A4)[0]-14*mm-sum(fixed)-48*mm
         sw=max(7*mm,usable/max(1,2*len(subs)));widths=fixed+[sw]*(2*len(subs))+[16*mm,16*mm,16*mm]
         table=Table(data,colWidths=widths,repeatRows=2,hAlign="LEFT")
         cmds=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(1,1)),("SPAN",(2,0),(2,1)),("SPAN",(overall_start,0),(overall_start+2,0)),("GRID",(0,0),(-1,-1),.65,colors.black),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#f3f7f4")),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]
