@@ -1355,11 +1355,29 @@ def cbe_analysis_pdf(request: Request, section: str):
     styles.add(ParagraphStyle(name="CBECellHead",parent=styles["BodyText"],fontName="Helvetica-Bold",fontSize=7,leading=8,wordWrap="CJK"))
     story=[]
     school_name=str(school["name"] or "Mabale_ICT") if school else "Mabale_ICT"
+    school_contact_parts=[]
+    if school:
+        postal_address=str(school["postal_address"] or "").strip() if "postal_address" in school.keys() else ""
+        postal_code=str(school["postal_code"] or "").strip() if "postal_code" in school.keys() else ""
+        email=str(school["email"] or "").strip() if "email" in school.keys() else ""
+        phone=str(school["phone"] or "").strip() if "phone" in school.keys() else ""
+        if postal_address or postal_code:
+            school_contact_parts.append("P.O. Box %s %s"%(postal_address,postal_code))
+        if email: school_contact_parts.append(email)
+        if phone: school_contact_parts.append(phone)
+    school_contact_line="   ·   ".join(school_contact_parts)
+    # Internal Stream Analysis uses clean white report tables with full borders.
+    table_header_fill=colors.white if section=="stream" else table_header_fill
+    table_header_text=colors.black if section=="stream" else table_header_text
     def add_sheet(sheet_title,sheet_groups):
         sheet_story=[]
         sheet_story.append(Paragraph(escape(school_name),styles["CBEHead"]))
+        if section=="stream" and school_contact_line:
+            sheet_story.append(Paragraph(escape(school_contact_line),styles["CBESub"]))
         sheet_story.append(Paragraph("EXTERNAL EXAMINATION ANALYSIS · %s"%escape(sheet_title.upper()),styles["CBESub"]))
         exam_summary=sorted({"%s ◇ %s ◇ %s"%(item["assessment_type"],item["exam_year"],item["exam_name"]) for g in sheet_groups for item in g["items"]})
+        if section=="stream":
+            sheet_story.append(Paragraph("<u>EXAMINATION DETAILS</u>",styles["CBESection"]))
         sheet_story.append(Paragraph(escape("   |   ".join(exam_summary)),styles["CBESub"]))
         sheet_story.append(Spacer(1,5))
         if section=="teacher" and sheet_groups:
@@ -1403,8 +1421,8 @@ def cbe_analysis_pdf(request: Request, section: str):
         widths=[(landscape(A4)[0]-22*mm)/len(headers)]*len(headers)
         table=Table(table_data,colWidths=widths,repeatRows=1,hAlign="LEFT")
         table.setStyle(TableStyle([
-            ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee")),
-            ("TEXTCOLOR",(0,0),(-1,0),colors.HexColor("#254b35")),
+            ("BACKGROUND",(0,0),(-1,0),table_header_fill),
+            ("TEXTCOLOR",(0,0),(-1,0),table_header_text),
             ("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),
             ("VALIGN",(0,0),(-1,-1),"MIDDLE"),
             ("LEFTPADDING",(0,0),(-1,-1),4),("RIGHTPADDING",(0,0),(-1,-1),4),
@@ -1455,7 +1473,7 @@ def cbe_analysis_pdf(request: Request, section: str):
             dist_table=Table(dist_data,colWidths=dist_widths,repeatRows=1,hAlign="LEFT")
             dist_table.setStyle(TableStyle([
                 ("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),
-                ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee")),
+                ("BACKGROUND",(0,0),(-1,0),table_header_fill),
                 ("VALIGN",(0,0),(-1,-1),"MIDDLE"),
                 ("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),
                 ("TOPPADDING",(0,0),(-1,-1),3),("BOTTOMPADDING",(0,0),(-1,-1),3),
@@ -1472,7 +1490,7 @@ def cbe_analysis_pdf(request: Request, section: str):
             grade_data=[[Paragraph("Assessment / Grade",styles["CBECellHead"]),Paragraph("Entries",styles["CBECellHead"])]]
             grade_data += [[Paragraph(escape(k[0]+" "+k[1]),styles["CBECell"]),Paragraph(str(v),styles["CBECell"])] for k,v in sorted(grade_counts.items())]
             gt=Table(grade_data,colWidths=[35*mm,25*mm])
-            gt.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee"))]))
+            gt.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.45,colors.HexColor("#9eafa2")),("BACKGROUND",(0,0),(-1,0),table_header_fill)]))
             sheet_story.append(gt)
         sheet_rows=[item for group in sheet_groups for item in group["items"]]
         learner_rankings=_cbe_candidate_summaries(sheet_rows)
@@ -1494,7 +1512,7 @@ def cbe_analysis_pdf(request: Request, section: str):
             learner_table=Table(learner_data,colWidths=[24*mm,15*mm,12*mm,28*mm,48*mm,55*mm,16*mm,22*mm],repeatRows=1)
             learner_table.setStyle(TableStyle([
                 ("GRID",(0,0),(-1,-1),0.4,colors.HexColor("#9eafa2")),
-                ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee")),
+                ("BACKGROUND",(0,0),(-1,0),table_header_fill),
                 ("VALIGN",(0,0),(-1,-1),"MIDDLE"),
                 ("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),
                 ("TOPPADDING",(0,0),(-1,-1),3),("BOTTOMPADDING",(0,0),(-1,-1),3),
@@ -1516,7 +1534,7 @@ def cbe_analysis_pdf(request: Request, section: str):
                     Paragraph("%.2f"%(sum(clean)/len(clean)) if clean else "—",styles["CBECell"])])
             gender_table=Table(gender_data,colWidths=[35*mm,35*mm,30*mm,35*mm],repeatRows=1)
             gender_table.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.4,colors.HexColor("#9eafa2")),
-                ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf4ee"))]))
+                ("BACKGROUND",(0,0),(-1,0),table_header_fill)]))
             sheet_story.append(gender_table)
         if section == "school":
             sheet_story.append(Spacer(1,8))
