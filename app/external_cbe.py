@@ -1367,7 +1367,7 @@ def cbe_analysis_pdf(request: Request, section: str):
     else:
         packets=[]
     buffer=BytesIO()
-    doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=8*mm,leftMargin=8*mm,topMargin=8*mm,bottomMargin=11*mm)
+    doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=(11 if section in ("teacher","stream") else 8)*mm,leftMargin=(11 if section in ("teacher","stream") else 8)*mm,topMargin=(12 if section in ("teacher","stream") else 8)*mm,bottomMargin=(16 if section in ("teacher","stream") else 11)*mm)
     styles=getSampleStyleSheet()
     styles.add(ParagraphStyle(name="CBEHead",parent=styles["Title"],fontSize=16,leading=19,alignment=1,textColor=colors.HexColor("#205a36"),spaceAfter=2))
     styles.add(ParagraphStyle(name="CBESub",parent=styles["Normal"],fontSize=8,leading=10,alignment=1,textColor=colors.HexColor("#526b59")))
@@ -1419,7 +1419,9 @@ def cbe_analysis_pdf(request: Request, section: str):
             # internal teacher/stream export.
             sheet_rows=[item for group in sheet_groups for item in group["items"]]
             unique_candidates={
-                str(item.get("candidate_no") or item.get("candidate_name") or "")
+                (str(item.get("assessment_type") or ""),str(item.get("exam_year") or ""),
+                 str(item.get("exam_name") or ""),
+                 str(item.get("candidate_no") or item.get("candidate_name") or ""))
                 for item in sheet_rows
             }
             unique_subjects={str(group.get("subject") or "") for group in sheet_groups}
@@ -1491,7 +1493,6 @@ def cbe_analysis_pdf(request: Request, section: str):
                     pair=(str(group.get("assessment_type") or ""),str(grade))
                     if pair not in grade_pairs:
                         grade_pairs.append(pair)
-            grade_pairs.sort(key=lambda pair:(pair[0],pair[1]))
             def grade_count(group,grade):
                 return int(group.get("grade_counts",{}).get(grade,0) or 0)
             def grade_outcomes(group):
