@@ -2183,7 +2183,7 @@ def cbe_marksheet_page(request: Request):
         colgroup=["<col class='adm-col' style='width:60px'><col class='learner-col' style='width:175px'><col class='gender-col' style='width:42px'>"]
         if merge_all_classes:
             top.append("<th rowspan='2'>STRM</th>")
-            colgroup.append("<col style='width:85px'>")
+            colgroup.append("<col style='width:35px'>")
         for sk,sname in subs:
             top.append("<th colspan='2' class='subject-head'>%s</th>"%escape(subject_initials.get(sk,sname)))
             bottom.extend(["<th>PTS</th>","<th>GRD</th>"])
@@ -2421,7 +2421,7 @@ def cbe_marksheet_pdf(request: Request):
             vals.extend([Paragraph("%.2f"%learner["total_points"] if learner["total_points"] is not None else "—",styles["CBESheetCell"]),
                 Paragraph("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "—",styles["CBESheetCell"]),
                 Paragraph(escape(overall_grade),styles["CBESheetCell"])]);data.append(vals)
-        fixed=[18*mm,43*mm,16*mm]+([22*mm] if merge_all_classes else []);usable=landscape(A4)[0]-14*mm-sum(fixed)-48*mm
+        fixed=[18*mm,43*mm,16*mm]+([10*mm] if merge_all_classes else []);usable=landscape(A4)[0]-14*mm-sum(fixed)-48*mm
         sw=max(7*mm,usable/max(1,2*len(subs)));widths=fixed+[sw]*(2*len(subs))+[16*mm,16*mm,16*mm]
         table=Table(data,colWidths=widths,repeatRows=2,hAlign="LEFT")
         cmds=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(1,1)),("SPAN",(2,0),(2,1)),("SPAN",(overall_start,0),(overall_start+2,0)),("ALIGN",(1,0),(1,0),"LEFT"),("GRID",(0,0),(-1,-1),.65,colors.black),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#f3f7f4")),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]
