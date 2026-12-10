@@ -186,6 +186,8 @@ def _cbe_page(request, title, content, hide_navigation=False, hide_dashboard_lin
 .external-cbe-content th{background:#f3f7f4;color:#31553d}
 .external-cbe-content td{background:#fff}
 .external-cbe-content .filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+/* Keep the CBE Assessment Details panel in the agreed two-column layout. */
+.external-cbe-content #cbeEntryForm .filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
 .external-cbe-content label{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:800;color:#496151}
 .external-cbe-content input,.external-cbe-content select{width:100%;min-width:0;min-height:40px;border:1px solid #d5e1d8;border-radius:8px;padding:9px 10px;background:#fff;color:#20382b;font:inherit}
 .external-cbe-content .status,.external-cbe-content .note{padding:10px 12px;border-radius:9px;background:#edf7ef;color:#205b35;font-size:12px;margin:12px 0}
