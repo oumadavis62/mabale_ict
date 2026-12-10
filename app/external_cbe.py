@@ -1575,7 +1575,7 @@ def cbe_analysis_pdf(request: Request, section: str):
             sheet_story.append(Spacer(1,2*mm))
             if section=="teacher":
                 teacher_label=_cbe_person_initials(sheet_groups[0]["teacher"]) if sheet_groups else str(sheet_title)
-                sheet_story.append(Paragraph("<b>Teacher:</b> <u>"+escape(teacher_label)+"</u>",styles["CBEExportPerson"]))
+                sheet_story.append(Paragraph("<b><u>Teacher:</u></b> <u>"+escape(teacher_label)+"</u>",styles["CBEExportPerson"]))
                 sheet_story.append(Paragraph("<b>EXAMINATIONS;</b> "+escape(exam_label),styles["CBEExportExam"]))
             else:
                 class_label=(sheet_groups[0]["class_name"] if sheet_groups else str(sheet_title))
@@ -1595,7 +1595,7 @@ def cbe_analysis_pdf(request: Request, section: str):
                     class_teacher_details.append("%s: %s"%(selected_year,_cbe_person_initials(class_teacher or "Not assigned")))
                 teacher_line="   ◆   ".join(class_teacher_details) or "Not assigned"
                 sheet_story.append(Paragraph(
-                    "<b>Examination:</b> "+escape(exam_label)+"  ◆  <b>Class Teacher:</b> "+escape(teacher_line),
+                    "<b>Examination:</b> "+escape(exam_label)+"  ◆  <b><u>Class Teacher:</u></b> "+escape(teacher_line),
                     styles["CBEExportStream"]
                 ))
             sheet_story.append(Spacer(1,3*mm))
