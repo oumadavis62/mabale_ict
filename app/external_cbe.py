@@ -472,7 +472,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
     sid, denied = _cbe_guard(request)
     if denied:
         return denied
-    if assessment_type not in ("KJSEA", "KSSEA"):
+    if assessment_type not in ("KJSEA", "KSSEA", "KCBE"):
         assessment_type = "KJSEA"
     _db, _, _, _ = _cbe_helpers()
     con = _db()
@@ -531,10 +531,27 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
             saved_rows = cur.execute("""SELECT student_id,candidate_no,candidate_name,points,official_grade,
                     class_teacher_id,class_teacher_name
                 FROM cbe_external_results WHERE school_id=? AND assessment_type=?
-                  AND exam_year=? AND exam_name=? AND class_id=? AND subject_id=?""",
-                (sid,assessment_type,str(year),str(exam_name).strip(),cid,subid)).fetchall()
+                  AND exam_year=? AND exam_name=? AND
+                  (class_id=? OR ((class_id IS NULL OR class_id=0) AND lower(trim(coalesce(class_name,'')))=lower(trim(?)))) AND
+                  (subject_id=? OR ((subject_id IS NULL OR subject_id=0) AND lower(trim(coalesce(subject_name,'')))=lower(trim(?))))""",
+                (sid,assessment_type,str(year),str(exam_name).strip(),cid,str(selected_class["name"] or ""),
+                 subid,str(selected_subject["name"] or ""))).fetchall()
             saved_by_candidate = {str(r["candidate_no"]):dict(r) for r in saved_rows}
             saved_by_student = {int(r["student_id"]):dict(r) for r in saved_rows if r["student_id"] is not None}
+            # Saved result rows are authoritative historical roster entries. Include them
+            # even when the current/historical cohort resolver no longer returns a learner.
+            roster_candidates = {str(r["assessment_no"] or r["admission_no"] or "") for r in students}
+            for saved_row in saved_rows:
+                candidate_key = str(saved_row["candidate_no"] or "")
+                if candidate_key and candidate_key not in roster_candidates:
+                    students.append({
+                        "id": saved_row["student_id"] if saved_row["student_id"] is not None else "",
+                        "admission_no": candidate_key,
+                        "assessment_no": candidate_key,
+                        "name": saved_row["candidate_name"] or "",
+                        "gender": "",
+                    })
+                    roster_candidates.add(candidate_key)
             saved_teacher=next((r for r in saved_rows if r["class_teacher_id"] or r["class_teacher_name"]),None)
             if saved_teacher:
                 selected_class_teacher_id=str(saved_teacher["class_teacher_id"] or "")
@@ -561,7 +578,8 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
     if students and selected_class and selected_subject:
         for student in students:
             candidate_no = str(student["assessment_no"] or student["admission_no"] or "")
-            saved = saved_by_student.get(int(student["id"])) or saved_by_candidate.get(candidate_no, {})
+            student_id_value = student["id"]
+            saved = (saved_by_student.get(int(student_id_value)) if str(student_id_value).isdigit() else None) or saved_by_candidate.get(candidate_no, {})
             saved_points = str(saved.get("points") if saved.get("points") is not None else "")
             saved_grade = str(saved.get("official_grade") or "")
             entry_rows += """<tr>
@@ -570,7 +588,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 <td><input class="grid-input" name="stream_name" value="%s" readonly></td>
 <td><input class="grid-input" name="subject_name" value="%s" readonly required></td>
 <td><select class="point-input cbe-point-select" name="points" data-saved-points="%s" data-saved-grade="%s"><option value="">Select</option></select></td>
-<td class="grade-preview">%s</td></tr>""" % (int(student["id"]), escape(candidate_no), escape(str(saved.get("candidate_name") or student["name"] or "")),
+<td class="grade-preview">%s</td></tr>""" % (escape(str(student["id"] or ""), quote=True), escape(candidate_no), escape(str(saved.get("candidate_name") or student["name"] or "")),
           escape(str(selected_class["stream"] or "")), escape(subject_label), escape(saved_points), escape(saved_grade), escape(saved_grade or "—"))
     selection_note = ("<div class='status'>Loaded %s learner(s) · %s · %s</div>" %
                       (len(students), escape(class_label), escape(subject_label))) if selected_class and selected_subject else \
