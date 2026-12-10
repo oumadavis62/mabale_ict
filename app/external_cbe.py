@@ -497,7 +497,8 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 %s
 <section class="panel"><h2>Assessment details</h2><form method="post" action="/app/academics/external-analysis/cbe/save" id="cbeEntryForm">
 <input type="hidden" name="assessment_type" value="%s"><input type="hidden" name="class_name" value="%s">
-<input type="hidden" name="class_id" value="%s"><input type="hidden" name="subject_id" value="%s"><div class="filters">
+<input type="hidden" name="class_id" value="%s"><input type="hidden" name="subject_id" value="%s">
+<div class="filters">
 <label>Assessment year<input name="exam_year" inputmode="numeric" pattern="[0-9]{4}" placeholder="2026" value="%s" required></label>
 <label>Assessment name<input name="exam_name" placeholder="e.g. KJSEA 2026" value="%s" required></label>
 <label>Class / Stream<input value="%s" readonly placeholder="Choose from Select Filters"></label>
@@ -996,7 +997,8 @@ def _cbe_analysis_page(request, section):
     if denied:
         return denied
     if section not in ("school", "teacher", "stream", "comparative"):
-        return HTMLResponse("External examination analysis section not found.", 404)    _db, _, _, _ = _cbe_helpers()
+        return HTMLResponse("External examination analysis section not found.", 404)
+    _db, _, _, _ = _cbe_helpers()
     con = _db()
     try:
         cur = con.cursor()
@@ -1509,7 +1511,8 @@ def cbe_analysis_pdf(request: Request, section: str):
                           Paragraph("Candidates",styles["CBECellHead"]),Paragraph("Mean points",styles["CBECellHead"])]]
             for (atype,gender),values in sorted(gender_summary.items()):
                 clean=[value for value in values if value is not None]
-                gender_data.append([Paragraph(escape(atype),styles["CBECell"]),Paragraph(escape(gender),styles["CBECell"]),                    Paragraph(str(len(values)),styles["CBECell"]),
+                gender_data.append([Paragraph(escape(atype),styles["CBECell"]),Paragraph(escape(gender),styles["CBECell"]),
+                    Paragraph(str(len(values)),styles["CBECell"]),
                     Paragraph("%.2f"%(sum(clean)/len(clean)) if clean else "—",styles["CBECell"])])
             gender_table=Table(gender_data,colWidths=[35*mm,35*mm,30*mm,35*mm],repeatRows=1)
             gender_table.setStyle(TableStyle([("GRID",(0,0),(-1,-1),0.4,colors.HexColor("#9eafa2")),
@@ -1936,3 +1939,4 @@ def cbe_marksheet_pdf(request: Request):
     doc.build(story,onFirstPage=footer,onLaterPages=footer)
     from fastapi.responses import Response
     return Response(content=buffer.getvalue(),media_type="application/pdf",headers={"Content-Disposition":'attachment; filename="Mabale_ICT_External_MarkSheet.pdf"'})
+
