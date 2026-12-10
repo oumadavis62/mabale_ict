@@ -1916,18 +1916,8 @@ def cbe_marksheet_pdf(request: Request):
             col=3+j*2;cmds.append(("SPAN",(col,0),(col+1,0)))
         table.setStyle(TableStyle(cmds));story.extend([table,Spacer(1,5),Paragraph("Learners represented: %s · Subjects: %s"%(len(learners),len(subs)),styles["CBESheetMeta"])])
     if not story:story.append(Paragraph("No external examination results match the selected MarkSheet filters.",styles["CBESheetMeta"]))
-    logo_data=str(school["logo_data"] or "") if school and "logo_data" in school.keys() else ""
     def footer(canvas,document):
         canvas.saveState();pw,ph=landscape(A4)
-        if logo_data:
-            try:
-                import base64
-                from reportlab.lib.utils import ImageReader
-                raw=logo_data.split(",",1)[1] if logo_data.startswith("data:") and "," in logo_data else logo_data
-                logo=ImageReader(BytesIO(base64.b64decode(raw)));size=15*mm
-                canvas.drawImage(logo,10*mm,ph-21*mm,width=size,height=size,preserveAspectRatio=True,mask="auto")
-                canvas.drawImage(logo,pw-25*mm,ph-21*mm,width=size,height=size,preserveAspectRatio=True,mask="auto")
-            except Exception as exc:print("MABALE_ICT CBE MARKSHEET LOGO WARNING:",repr(exc),flush=True)
         canvas.setStrokeColor(colors.black);canvas.setLineWidth(.5);canvas.rect(5*mm,5*mm,pw-10*mm,ph-10*mm,stroke=1,fill=0)
         canvas.setFont("Helvetica",7);canvas.setFillColor(colors.HexColor("#526b59"))
         canvas.drawString(10*mm,6*mm,"Mabale_ICT Software · "+datetime.now(ZoneInfo("Africa/Nairobi")).strftime("%d %B %Y"))
