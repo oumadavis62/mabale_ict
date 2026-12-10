@@ -1215,7 +1215,7 @@ def _cbe_analysis_page(request, section):
     %s
     <section class='panel'><h2>Performance overview</h2><div class='bars'>%s</div></section>
     <section class='panel'><h2>%s register</h2>%s</section>
-    %s%s
+    %s%s%s
     <section class='panel'><h2>Grade Distribution Analysis per Subject and Assigned Group</h2>%s</section>
     <style>.bars{display:grid;gap:9px}.bar-row{display:grid;grid-template-columns:minmax(100px,190px) 1fr 80px;gap:10px;align-items:center;font-size:11px}.bar-row>div{height:12px;border-radius:20px;background:#edf3ee;overflow:hidden}.bar-row i{display:block;height:100%%;background:linear-gradient(90deg,#267647,#86b992);border-radius:20px}.bar-row b{text-align:right;color:#245c39}.tile h3{font-size:21px}.btn.dark{background:#176b3a}
     .actions{align-items:center}.actions .btn{min-height:38px}.panel{margin:10px 0}.panel h2{margin-bottom:9px}
@@ -1367,8 +1367,8 @@ def cbe_analysis_pdf(request: Request, section: str):
         if phone: school_contact_parts.append(phone)
     school_contact_line="   ·   ".join(school_contact_parts)
     # Internal Stream Analysis uses clean white report tables with full borders.
-    table_header_fill=colors.white if section=="stream" else table_header_fill
-    table_header_text=colors.black if section=="stream" else table_header_text
+    table_header_fill=colors.white if section=="stream" else colors.HexColor("#edf4ee")
+    table_header_text=colors.black if section=="stream" else colors.HexColor("#254b35")
     def add_sheet(sheet_title,sheet_groups):
         sheet_story=[]
         sheet_story.append(Paragraph(escape(school_name),styles["CBEHead"]))
