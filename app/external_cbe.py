@@ -2310,6 +2310,10 @@ def cbe_marksheet_pdf(request: Request):
     styles.add(ParagraphStyle(name="CBESheetMeta",parent=styles["Normal"],fontSize=8,leading=10,alignment=0,fontName="Helvetica-Bold",textColor=colors.HexColor("#172033")))
     styles.add(ParagraphStyle(name="CBESheetCell",parent=styles["BodyText"],fontSize=7,leading=8,alignment=1))
     styles.add(ParagraphStyle(name="CBESheetName",parent=styles["BodyText"],fontSize=7,leading=8))
+    styles.add(ParagraphStyle(name="CBEDistTitle",parent=styles["Title"],fontSize=15,leading=18,alignment=1,textColor=colors.HexColor("#176B3A"),spaceAfter=8))
+    styles.add(ParagraphStyle(name="CBEDistCaption",parent=styles["Normal"],fontSize=9,leading=11,fontName="Helvetica-Bold",textColor=colors.HexColor("#214D32"),spaceBefore=8,spaceAfter=5))
+    styles.add(ParagraphStyle(name="CBEDistCell",parent=styles["BodyText"],fontSize=8,leading=10,alignment=1))
+    styles.add(ParagraphStyle(name="CBEDistLabel",parent=styles["BodyText"],fontSize=8,leading=10,fontName="Helvetica-Bold",alignment=0))
     from reportlab.lib.styles import ParagraphStyle as _ParagraphStyle
     from reportlab.platypus import Table as _HeaderTable,TableStyle as _HeaderTableStyle
     from reportlab.lib.enums import TA_CENTER
@@ -2367,6 +2371,73 @@ def cbe_marksheet_pdf(request: Request):
         for j in range(len(subs)):
             col=3+j*2;cmds.append(("SPAN",(col,0),(col+1,0)))
         table.setStyle(TableStyle(cmds));story.extend([table,Spacer(1,5),Paragraph("Learners represented: %s · Subjects: %s"%(len(learners),len(subs)),styles["CBESheetMeta"])])
+        # Keep the dedicated grade-distribution page that is shown after each
+        # on-screen MarkSheet in the exported PDF as well.
+        story.append(PageBreak())
+        story.extend(_pdf_school_header(school,_pdf_styles(),"",""))
+        story.append(Paragraph("GRADE DISTRIBUTION ANALYSIS",styles["CBEDistTitle"]))
+        dist_meta="%s  ◆  %s  ◆  %s  ◆  %s"%(str(atype or "").upper(),str(year or "").upper(),str(exam or "").upper(),class_label.upper())
+        if str(stream or "").strip():
+            dist_meta += "  ◆  STREAM: " + str(stream).upper()
+        story.append(Paragraph(escape(dist_meta),styles["CBESheetMeta"]))
+        configured_grades=[str(item[1]).strip() for item in grade_rules.get(atype,[]) if str(item[1]).strip()]
+        grade_order=list(dict.fromkeys(configured_grades))
+        if not grade_order:
+            grade_order=sorted({str(lr.get("grade") or "").strip() for learner in learners for lr in learner["results"].values() if str(lr.get("grade") or "").strip()})
+        overall_counts={grade:0 for grade in grade_order}
+        subject_stats=[]
+        for sk,subject_name in subs:
+            counts={grade:0 for grade in grade_order}
+            point_values=[]
+            for learner in learners:
+                result=learner["results"].get(sk,{})
+                grade=str(result.get("grade") or "").strip()
+                if grade in counts:
+                    counts[grade]+=1
+                try:
+                    point_values.append(float(result.get("points")))
+                except (TypeError,ValueError):
+                    pass
+            subject_stats.append({"name":subject_initials.get(sk,subject_name),"counts":counts,
+                "entries":sum(counts.values()),"mean":sum(point_values)/len(point_values) if point_values else None})
+        for learner in learners:
+            resolved_grade=_cbe_overall_grade(learner["mean_points"],grade_rules.get(atype,[]))
+            if resolved_grade in overall_counts:
+                overall_counts[resolved_grade]+=1
+        subject_stats.sort(key=lambda item:(-(item["mean"] if item["mean"] is not None else -1),str(item["name"]).casefold()))
+        usable_width=landscape(A4)[0]-14*mm
+        grade_col_width=max(9*mm,(usable_width-40*mm-18*mm)/max(1,len(grade_order)))
+        overall_data=[[Paragraph("GRADE",styles["CBEDistCell"])]+[Paragraph(escape(g),styles["CBEDistCell"]) for g in grade_order]+[Paragraph("ENTRIES",styles["CBEDistCell"])],
+            [Paragraph("All learners",styles["CBEDistLabel"])]+[Paragraph(str(overall_counts.get(g,0)),styles["CBEDistCell"]) for g in grade_order]+[Paragraph(str(sum(overall_counts.values())),styles["CBEDistCell"])]]
+        overall_widths=[40*mm]+[grade_col_width]*len(grade_order)+[18*mm]
+        overall_table=Table(overall_data,colWidths=overall_widths,hAlign="LEFT",repeatRows=1)
+        overall_table.setStyle(TableStyle([
+            ("GRID",(0,0),(-1,-1),.6,colors.black),("BACKGROUND",(0,0),(-1,0),colors.HexColor("#F3F7F4")),
+            ("FONTNAME",(0,0),(-1,0),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+            ("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),4),
+            ("RIGHTPADDING",(0,0),(-1,-1),4),("TOPPADDING",(0,0),(-1,-1),6),
+            ("BOTTOMPADDING",(0,0),(-1,-1),6),("ALIGN",(0,1),(0,-1),"LEFT")
+        ]))
+        story.extend([Paragraph("OVERALL LEARNER GRADE DISTRIBUTION",styles["CBEDistCaption"]),overall_table,
+            Paragraph("GRADE DISTRIBUTION ANALYSIS PER SUBJECT",styles["CBEDistCaption"])])
+        subject_data=[[Paragraph("SUBJECT",styles["CBEDistCell"])]+[Paragraph(escape(g),styles["CBEDistCell"]) for g in grade_order]+[
+            Paragraph("ENTRIES",styles["CBEDistCell"]),Paragraph("MEAN PTS",styles["CBEDistCell"]),Paragraph("POSITION",styles["CBEDistCell"])]]
+        for position,item in enumerate(subject_stats,1):
+            subject_data.append([Paragraph(escape(str(item["name"])),styles["CBEDistLabel"])]+
+                [Paragraph(str(item["counts"].get(g,0)),styles["CBEDistCell"]) for g in grade_order]+[
+                Paragraph(str(item["entries"]),styles["CBEDistCell"]),
+                Paragraph("%.2f"%item["mean"] if item["mean"] is not None else "—",styles["CBEDistCell"]),
+                Paragraph(str(position),styles["CBEDistCell"])])
+        subject_widths=[40*mm]+[grade_col_width]*len(grade_order)+[18*mm,20*mm,18*mm]
+        subject_table=Table(subject_data,colWidths=subject_widths,hAlign="LEFT",repeatRows=1)
+        subject_table.setStyle(TableStyle([
+            ("GRID",(0,0),(-1,-1),.6,colors.black),("BACKGROUND",(0,0),(-1,0),colors.HexColor("#F3F7F4")),
+            ("FONTNAME",(0,0),(-1,0),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+            ("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),4),
+            ("RIGHTPADDING",(0,0),(-1,-1),4),("TOPPADDING",(0,0),(-1,-1),5),
+            ("BOTTOMPADDING",(0,0),(-1,-1),5),("ALIGN",(0,1),(0,-1),"LEFT")
+        ]))
+        story.extend([subject_table,Spacer(1,6),Paragraph("Learners assessed: %s  ·  Subjects: %s"%(len(learners),len(subs)),styles["CBESheetMeta"])])
     if not story:story.append(Paragraph("No external examination results match the selected MarkSheet filters.",styles["CBESheetMeta"]))
     def footer(canvas,document):
         canvas.saveState();pw,ph=landscape(A4)
