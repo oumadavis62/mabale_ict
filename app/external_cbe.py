@@ -1802,11 +1802,18 @@ def cbe_marksheet_csv(request: Request):
         grade_rules=_cbe_grade_rules(cur,sid)
     finally:con.close()
     output=StringIO();writer=csv.writer(output)
+    school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
+    school_name=str(school["name"] or "Mabale_ICT") if school else "Mabale_ICT"
+    school_postal=" ".join(x for x in [("P.O. Box "+str(school["postal_address"])) if school and "postal_address" in school.keys() and school["postal_address"] else "",str(school["postal_code"]) if school and "postal_code" in school.keys() and school["postal_code"] else ""] if x)
     for i,(key,subs,learners) in enumerate(_cbe_marksheet_groups(rows,subject_order)):
         if i:writer.writerow([])
         atype,year,exam,_cid,class_name,stream=key
-        writer.writerow(["MABALE_ICT EXTERNAL EXAMINATION MARKSHEET"])
-        writer.writerow(["Assessment",atype,"Year",year,"Examination",exam,"Class",class_name,"Stream",stream])
+        writer.writerow([school_name.upper()])
+        if school_postal:writer.writerow([school_postal])
+        if school and school["email"]:writer.writerow(["Email: "+str(school["email"])])
+        if school and school["phone"]:writer.writerow(["Phone: "+str(school["phone"])])
+        writer.writerow(["EXTERNAL EXAMINATION MARKSHEET"])
+        writer.writerow(["CLASS",str(class_name or "").upper(),"ASSESSMENT",str(atype or "").upper(),"EXAMINATION",str(exam or "").upper(),"YEAR",str(year or "").upper(),"STREAM",str(stream or "ALL STREAMS").upper()])
         header_top=["ADM NO.","LEARNER","GENDER"]
         header_bottom=["","",""]
         for sk,name in subs:
@@ -1847,15 +1854,42 @@ def cbe_marksheet_pdf(request: Request):
     groups=_cbe_marksheet_groups(rows,subject_order);buffer=BytesIO()
     doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=7*mm,leftMargin=7*mm,topMargin=24*mm,bottomMargin=13*mm)
     styles=getSampleStyleSheet()
-    styles.add(ParagraphStyle(name="CBESheetTitle",parent=styles["Title"],fontSize=14,leading=16,alignment=1,textColor=colors.HexColor("#174d30")))
-    styles.add(ParagraphStyle(name="CBESheetMeta",parent=styles["Normal"],fontSize=8,leading=10,alignment=1))
+    styles.add(ParagraphStyle(name="CBESheetTitle",parent=styles["Title"],fontSize=14,leading=16,alignment=1,textColor=colors.HexColor("#176B3A")))
+    styles.add(ParagraphStyle(name="CBESheetMeta",parent=styles["Normal"],fontSize=8,leading=10,alignment=0,fontName="Helvetica-Bold",textColor=colors.HexColor("#172033")))
     styles.add(ParagraphStyle(name="CBESheetCell",parent=styles["BodyText"],fontSize=7,leading=8,alignment=1))
     styles.add(ParagraphStyle(name="CBESheetName",parent=styles["BodyText"],fontSize=7,leading=8))
-    story=[];school_name=str(school["name"] or "Mabale_ICT") if school else "Mabale_ICT"
+    from reportlab.lib.styles import ParagraphStyle as _ParagraphStyle
+    from reportlab.platypus import Table as _HeaderTable,TableStyle as _HeaderTableStyle
+    from reportlab.lib.enums import TA_CENTER
+    from app.new_ui import _pdf_school_header
+    story=[]
+    school_name=str(school["name"] or "Mabale_ICT") if school else "Mabale_ICT"
     for i,(key,subs,learners) in enumerate(groups):
         if i:story.append(PageBreak())
         atype,year,exam,_cid,class_name,stream=key
-        story.extend([Paragraph(escape(school_name),styles["CBESheetTitle"]),Paragraph("EXTERNAL EXAMINATION MARKSHEET",styles["CBESheetMeta"]),Spacer(1,4),Paragraph(escape(" ◇ ".join(str(v) for v in (atype,year,exam,class_name,stream)),),styles["CBESheetMeta"]),Spacer(1,7)])
+        class_label=(str(class_name or "CLASS").strip()+" — STREAM: "+str(stream).strip()) if str(stream or "").strip() else str(class_name or "CLASS").strip()+" — ALL STREAMS"
+        story.extend(_pdf_school_header(school,styles,"",""))
+        story.append(Paragraph("EXTERNAL EXAMINATION MARKSHEET",styles["CBESheetTitle"]))
+        meta_style=_ParagraphStyle("CBEInternalMarkSheetMeta"+str(i),parent=styles["CBESheetMeta"],fontSize=8,leading=10)
+        meta_width=landscape(A4)[0]-20*mm
+        meta_cells=[[
+            Paragraph("<b>CLASS: %s</b>"%escape(class_label.upper()),meta_style),
+            Paragraph("<b>◆</b>",meta_style),
+            Paragraph("<b>ASSESSMENT: %s</b>"%escape(str(atype or "").upper()),meta_style),
+            Paragraph("<b>◆</b>",meta_style),
+            Paragraph("<b>EXAMINATION: %s</b>"%escape(str(exam or "").upper()),meta_style),
+            Paragraph("<b>◆</b>",meta_style),
+            Paragraph("<b>YEAR: %s</b>"%escape(str(year or "").upper()),meta_style),
+        ]]
+        meta_table=_HeaderTable(meta_cells,colWidths=[meta_width*.245,meta_width*.02,meta_width*.19,meta_width*.02,meta_width*.33,meta_width*.02,meta_width*.175])
+        meta_table.setStyle(_HeaderTableStyle([
+            ("ALIGN",(0,0),(-1,-1),"LEFT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+            ("LEFTPADDING",(0,0),(-1,-1),2),("RIGHTPADDING",(0,0),(-1,-1),4),
+            ("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5),
+            ("LINEABOVE",(0,0),(-1,0),.6,colors.HexColor("#176B3A")),
+            ("LINEBELOW",(0,0),(-1,0),.6,colors.HexColor("#176B3A")),
+        ]))
+        story.extend([meta_table,Spacer(1,7)])
         data=[[Paragraph("ADM NO.",styles["CBESheetCell"]),Paragraph("LEARNER",styles["CBESheetCell"]),Paragraph("GENDER",styles["CBESheetCell"])],["","",""]]
         for sk,name in subs:
             data[0].extend([Paragraph(escape(subject_initials.get(sk,name)),styles["CBESheetCell"]),""])
