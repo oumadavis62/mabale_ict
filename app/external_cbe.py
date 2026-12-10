@@ -1301,11 +1301,12 @@ def _cbe_analysis_page(request, section):
     # Home-level navigation is already provided by the shared header. Keep
     # Stream, Whole School and Teacher as focused workspaces without duplicate
     # KPI tiles or secondary candidate/gender/trend panels.
+    assessment_sittings = {(str(r.get("assessment_type") or ""), str(r.get("exam_year") or ""), str(r.get("exam_name") or "")) for r in rows}
     focused_sections = ("stream", "school", "teacher")
     summary_tiles = "" if section in focused_sections else """<section class='tiles'><div class='tile'><h3>%s</h3><p>Distinct candidates in this selection</p></div>
     <div class='tile'><h3>%s</h3><p>Mean points within the selected assessment scale</p></div>
     <div class='tile'><h3>%s</h3><p>Subject / analysis groups</p></div><div class='tile'><h3>%s</h3><p>Examination sittings compared</p></div></section>""" % (
-        total_candidates,mean_label,len(groups),assessments)
+        total_candidates,mean_label,len(groups),len(assessment_sittings))
     candidate_panel = "" if section in focused_sections else "<section class='panel'><h2>Candidate Performance and Ranking</h2>%s</section>" % _cbe_analysis_html_table(
         ["Assessment","Year","Examination","Rank","Candidate No.","Learner","Class","Stream","Subjects","Mean points"],top_rows)
     gender_panel = "" if section in focused_sections else "<section class='panel'><h2>Gender Performance Summary</h2>%s</section>" % _cbe_analysis_html_table(
