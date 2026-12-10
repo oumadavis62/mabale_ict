@@ -973,11 +973,8 @@ def _cbe_candidate_summaries(rows):
 
 
 def _cbe_person_initials(value):
-    """Keep the surname readable while compressing long learner/teacher names."""
-    parts=[part for part in str(value or "").strip().split() if part]
-    if len(parts)<=1:
-        return str(value or "—")
-    return " ".join([*(part[0].upper()+"." for part in parts[:-1]),parts[-1]])
+    """Return complete learner and teacher names in external analysis views and exports."""
+    return str(value or "—").strip() or "—"
 
 
 def _cbe_analysis_html_table(headers, rows, empty="No external examination results match these filters.", compact=False):
@@ -1182,7 +1179,7 @@ def _cbe_analysis_page(request, section):
         ["Assessment","Teacher","Subject","Class","Stream"] if section == "teacher" else
         ["Assessment","Class","Stream","Subject"] if section == "stream" else
         ["Assessment","Year","Examination","Subject"])
-    distribution_headers += ["%s·%s"%(atype.replace("KJSEA","KJ").replace("KSSEA","KS"),grade) for atype,grade in grade_columns] + ["Total"]
+    distribution_headers += [str(grade) for _atype,grade in grade_columns] + ["Total"]
     distribution_rows = []
     for g in groups:
         if section == "school": identity=[g["assessment_type"],short_subject(g["subject"])]
@@ -1507,8 +1504,7 @@ def cbe_analysis_pdf(request: Request, section: str):
                     "%.1f%%"%(passed*100/classified) if classified else "—",
                     "%.1f%%"%(failed*100/classified) if classified else "—"
                 )
-            grade_labels=[("%s·%s"%(atype.replace("KJSEA","KJ").replace("KSSEA","KS"),grade))
-                          for atype,grade in grade_pairs]
+            grade_labels=[str(grade) for _atype,grade in grade_pairs]
             if section=="teacher":
                 headers=["Class","Stream","Subject"]+grade_labels+[
                     "Pass Rate %","Fail Rate %","Entries","Mean points",
@@ -1768,7 +1764,7 @@ def cbe_analysis_pdf(request: Request, section: str):
                 if pair not in grade_columns: grade_columns.append(pair)
         if grade_columns:
             sheet_story.append(Paragraph("Grade Distribution Analysis per Subject, Class and Stream",styles["CBESection"]))
-            grade_headers=["%s·%s"%(atype.replace("KJSEA","KJ").replace("KSSEA","KS"),grade) for atype,grade in grade_columns]
+            grade_headers=[str(grade) for _atype,grade in grade_columns]
             dist_data=[[Paragraph(escape(x),styles["CBECellHead"]) for x in (["Subject / Group"]+grade_headers+["Total"])]]
             for group in sheet_groups:
                 subject_label=short_export_subject(group["subject"])
