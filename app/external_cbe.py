@@ -1296,7 +1296,7 @@ def cbe_analysis_pdf(request: Request, section: str):
     from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle,PageBreak,KeepInFrame
-    from reportlab.graphics.shapes import Drawing,Rect,String
+    from reportlab.graphics.shapes import Drawing,Rect,String,Line,Circle
     _db,_,_,_=_cbe_helpers()
     con=_db()
     try:
@@ -1367,7 +1367,7 @@ def cbe_analysis_pdf(request: Request, section: str):
     else:
         packets=[]
     buffer=BytesIO()
-    doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=8*mm,leftMargin=8*mm,topMargin=8*mm,bottomMargin=11*mm)
+    doc=SimpleDocTemplate(buffer,pagesize=landscape(A4),rightMargin=(11 if section in ("teacher","stream") else 8)*mm,leftMargin=(11 if section in ("teacher","stream") else 8)*mm,topMargin=(12 if section in ("teacher","stream") else 8)*mm,bottomMargin=(16 if section in ("teacher","stream") else 11)*mm)
     styles=getSampleStyleSheet()
     styles.add(ParagraphStyle(name="CBEHead",parent=styles["Title"],fontSize=16,leading=19,alignment=1,textColor=colors.HexColor("#205a36"),spaceAfter=2))
     styles.add(ParagraphStyle(name="CBESub",parent=styles["Normal"],fontSize=8,leading=10,alignment=1,textColor=colors.HexColor("#526b59")))
@@ -1375,6 +1375,27 @@ def cbe_analysis_pdf(request: Request, section: str):
     styles.add(ParagraphStyle(name="CBECell",parent=styles["BodyText"],fontSize=6,leading=7,spaceAfter=0,wordWrap="CJK"))
     styles.add(ParagraphStyle(name="CBECellHead",parent=styles["BodyText"],fontName="Helvetica-Bold",fontSize=6.2,leading=7,spaceAfter=0,wordWrap="CJK"))
     story=[]
+    # Teacher and stream exports deliberately mirror the internal examination
+    # workspace sheet: identical landscape page geometry, header hierarchy,
+    # KPI strip, grade-distribution register, paired charts and one-page fit.
+    styles.add(ParagraphStyle(name="CBEExportSchool",parent=styles["Title"],alignment=1,
+        fontSize=17,leading=20,textColor=colors.HexColor("#205a36"),spaceAfter=2))
+    styles.add(ParagraphStyle(name="CBEExportSub",parent=styles["Normal"],alignment=1,
+        fontSize=7.5,leading=9,textColor=colors.HexColor("#617468")))
+    styles.add(ParagraphStyle(name="CBEExportExam",parent=styles["Normal"],alignment=1,
+        fontName="Helvetica-Bold",fontSize=8.4,leading=10,textColor=colors.HexColor("#315342")))
+    styles.add(ParagraphStyle(name="CBEExportTitle",parent=styles["Normal"],alignment=1,
+        fontName="Helvetica-Bold",fontSize=11.5,leading=14,textColor=colors.HexColor("#205a36"),spaceAfter=2))
+    styles.add(ParagraphStyle(name="CBEExportStream",parent=styles["Normal"],alignment=1,
+        fontSize=8.2,leading=11,textColor=colors.HexColor("#315342"),spaceAfter=2))
+    styles.add(ParagraphStyle(name="CBEExportSection",parent=styles["Heading2"],
+        fontSize=10.5,leading=13,textColor=colors.HexColor("#205a36"),spaceBefore=7,spaceAfter=5))
+    styles.add(ParagraphStyle(name="CBEExportCell",parent=styles["BodyText"],
+        fontSize=6.3,leading=7.6,textColor=colors.HexColor("#28372d"),wordWrap="CJK"))
+    styles.add(ParagraphStyle(name="CBEExportHead",parent=styles["BodyText"],fontName="Helvetica-Bold",
+        fontSize=6.2,leading=7.4,textColor=colors.HexColor("#244631"),wordWrap="CJK"))
+    styles.add(ParagraphStyle(name="CBEExportKPI",parent=styles["BodyText"],
+        fontSize=6.3,leading=7.6,textColor=colors.HexColor("#28372d"),alignment=1))
     school_name=str(school["name"] or "Mabale_ICT") if school else "Mabale_ICT"
     school_contact_parts=[]
     if school:
@@ -1392,6 +1413,265 @@ def cbe_analysis_pdf(request: Request, section: str):
     table_header_text=colors.black if section=="stream" else colors.HexColor("#254b35")
     def add_sheet(sheet_title,sheet_groups):
         sheet_story=[]
+        if section in ("teacher","stream"):
+            # Keep the external report's data source and calculations, while
+            # using the same page structure and information hierarchy as the
+            # internal teacher/stream export.
+            sheet_rows=[item for group in sheet_groups for item in group["items"]]
+            unique_candidates={
+                (str(item.get("assessment_type") or ""),str(item.get("exam_year") or ""),
+                 str(item.get("exam_name") or ""),
+                 str(item.get("candidate_no") or item.get("candidate_name") or ""))
+                for item in sheet_rows
+            }
+            unique_subjects={str(group.get("subject") or "") for group in sheet_groups}
+            unique_groups={
+                (str(group.get("class_id") or ""),str(group.get("class_name") or ""),
+                 str(group.get("stream") or "No stream")) for group in sheet_groups
+            }
+            mean_values=[float(group["mean"]) for group in sheet_groups if group.get("mean") is not None]
+            overall_mean=sum(mean_values)/len(mean_values) if mean_values else 0.0
+            entry_count=sum(int(group.get("entries") or 0) for group in sheet_groups)
+            exam_details=sorted({
+                "%s ◆ %s ◆ %s"%(str(item.get("assessment_type") or ""),
+                    str(item.get("exam_year") or ""),str(item.get("exam_name") or ""))
+                for item in sheet_rows
+            })
+            exam_label="   ◆   ".join(exam_details) or "No examination selected"
+            sheet_story.append(Paragraph(escape(school_name),styles["CBEExportSchool"]))
+            if school_contact_line:
+                sheet_story.append(Paragraph(escape(school_contact_line),styles["CBEExportSub"]))
+            sheet_story.append(Spacer(1,2*mm))
+            if section=="teacher":
+                teacher_label=_cbe_person_initials(sheet_groups[0]["teacher"]) if sheet_groups else str(sheet_title)
+                sheet_story.append(Paragraph("<u>TEACHER PERFORMANCE ANALYSIS</u>",styles["CBEExportTitle"]))
+                sheet_story.append(Paragraph("<b>Teacher:</b> "+escape(teacher_label),styles["CBEExportExam"]))
+                sheet_story.append(Paragraph("<b>EXAMINATIONS;</b> "+escape(exam_label),styles["CBEExportExam"]))
+            else:
+                class_label=(sheet_groups[0]["class_name"] if sheet_groups else str(sheet_title))
+                stream_label=(sheet_groups[0]["stream"] if sheet_groups else "No stream")
+                stream_heading=class_label+(
+                    " "+stream_label if stream_label.casefold() not in ("no stream","none","unstreamed") else ""
+                )
+                sheet_story.append(Paragraph("<u>STREAM PERFORMANCE ANALYSIS</u>",styles["CBEExportTitle"]))
+                sheet_story.append(Paragraph(escape(stream_heading),styles["CBEExportTitle"]))
+                class_teacher_details=[]
+                teacher_map=sheet_groups[0].get("class_teacher_by_year",{}) if sheet_groups else {}
+                for selected_year in selected_years:
+                    class_teacher=teacher_map.get(str(selected_year))
+                    if class_teacher in (None,"","Not assigned","Not recorded"):
+                        class_teacher=historical_class_teachers.get((int(sheet_groups[0]["class_id"] or 0),selected_year))
+                    if not class_teacher and (not latest_school_exam_year or selected_year>=latest_school_exam_year):
+                        class_teacher=current_class_teachers.get(int(sheet_groups[0]["class_id"] or 0),"Not assigned")
+                    class_teacher_details.append("%s: %s"%(selected_year,_cbe_person_initials(class_teacher or "Not assigned")))
+                teacher_line="   ◆   ".join(class_teacher_details) or "Not assigned"
+                sheet_story.append(Paragraph(
+                    "<b>Examination:</b> "+escape(exam_label)+"  ◆  <b>Class Teacher:</b> "+escape(teacher_line),
+                    styles["CBEExportStream"]
+                ))
+            sheet_story.append(Spacer(1,3*mm))
+            kpi_labels=["Learners assessed","Subjects analysed","Analysis groups","Mean group performance","Recorded results"]
+            kpi_values=[str(len(unique_candidates)),str(len(unique_subjects)),str(len(unique_groups)),
+                "%.2f"%overall_mean,str(entry_count)]
+            kpi=Table([
+                [Paragraph("<b>%s</b>"%escape(label),styles["CBEExportKPI"]) for label in kpi_labels],
+                [Paragraph("<b>%s</b>"%escape(value),styles["CBEExportKPI"]) for value in kpi_values]
+            ],colWidths=[doc.width/5]*5)
+            kpi.setStyle(TableStyle([
+                ("BACKGROUND",(0,0),(-1,-1),colors.HexColor("#f1f7f2")),
+                ("BOX",(0,0),(-1,-1),.5,colors.HexColor("#d4e5d8")),
+                ("INNERGRID",(0,0),(-1,-1),.35,colors.HexColor("#dce8df")),
+                ("ALIGN",(0,0),(-1,-1),"CENTER"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+                ("TOPPADDING",(0,0),(-1,-1),7),("BOTTOMPADDING",(0,0),(-1,-1),7)
+            ]))
+            sheet_story.append(kpi)
+            sheet_story.append(Spacer(1,3*mm))
+
+            grade_pairs=[]
+            for group in sheet_groups:
+                for grade in group.get("grade_counts",{}):
+                    pair=(str(group.get("assessment_type") or ""),str(grade))
+                    if pair not in grade_pairs:
+                        grade_pairs.append(pair)
+            def grade_count(group,grade):
+                return int(group.get("grade_counts",{}).get(grade,0) or 0)
+            def grade_outcomes(group):
+                counts=group.get("grade_counts",{})
+                passed=sum(count for grade,count in counts.items()
+                    if re.sub(r"[^A-Z0-9]","",str(grade).upper()).startswith(("EE","ME")))
+                failed=sum(count for grade,count in counts.items()
+                    if re.sub(r"[^A-Z0-9]","",str(grade).upper()).startswith(("AE","BE","A","B")))
+                classified=passed+failed
+                return (
+                    "%.1f%%"%(passed*100/classified) if classified else "—",
+                    "%.1f%%"%(failed*100/classified) if classified else "—"
+                )
+            grade_labels=[("%s·%s"%(atype.replace("KJSEA","KJ").replace("KSSEA","KS"),grade))
+                          for atype,grade in grade_pairs]
+            if section=="teacher":
+                headers=["Class","Stream","Subject"]+grade_labels+[
+                    "Pass Rate %","Fail Rate %","Entries","Mean points",
+                    "School mean","Gap","Signal","Overall Rank","Highest","Lowest"
+                ]
+                values=[]
+                for group in sheet_groups:
+                    pass_rate,fail_rate=grade_outcomes(group)
+                    gap=group.get("gap")
+                    signal=("Above" if gap>0 else ("Below" if gap<0 else "At benchmark")) if gap is not None else "—"
+                    values.append([
+                        group.get("class_name","—"),group.get("stream","—"),short_export_subject(group.get("subject")),
+                        *[grade_count(group,grade) if str(group.get("assessment_type") or "")==atype else 0
+                          for atype,grade in grade_pairs],
+                        pass_rate,fail_rate,group.get("entries",0),
+                        "%.2f"%group["mean"] if group.get("mean") is not None else "—",
+                        "%.2f"%group["benchmark"] if group.get("benchmark") is not None else "—",
+                        "%+.2f"%gap if gap is not None else "—",signal,
+                        group.get("overall_rank","—"),
+                        "%.2f"%group["highest"] if group.get("highest") is not None else "—",
+                        "%.2f"%group["lowest"] if group.get("lowest") is not None else "—"
+                    ])
+                fixed=[doc.width*.05,doc.width*.04,doc.width*.045]
+                grade_w=doc.width*.295/max(1,len(grade_pairs))
+                outcome_widths=[doc.width*.05,doc.width*.05,doc.width*.04,doc.width*.05]
+                teacher_metrics=[doc.width*.06,doc.width*.055,doc.width*.07,doc.width*.075,doc.width*.06,doc.width*.06]
+                widths=fixed+[grade_w for _ in grade_pairs]+outcome_widths+teacher_metrics
+                table_title="Grade Distribution Analysis per Assigned Class, Stream and Subject"
+            else:
+                headers=["Subject"]+grade_labels+[
+                    "Pass Rate %","Fail Rate %","Entries","Mean points",
+                    "Class mean","Gap","Overall Rank","Highest","Lowest"
+                ]
+                values=[]
+                for group in sheet_groups:
+                    pass_rate,fail_rate=grade_outcomes(group)
+                    gap=group.get("gap")
+                    values.append([
+                        short_export_subject(group.get("subject")),
+                        *[grade_count(group,grade) if str(group.get("assessment_type") or "")==atype else 0
+                          for atype,grade in grade_pairs],
+                        pass_rate,fail_rate,group.get("entries",0),
+                        "%.2f"%group["mean"] if group.get("mean") is not None else "—",
+                        "%.2f"%group["benchmark"] if group.get("benchmark") is not None else "—",
+                        "%+.2f"%gap if gap is not None else "—",group.get("overall_rank","—"),
+                        "%.2f"%group["highest"] if group.get("highest") is not None else "—",
+                        "%.2f"%group["lowest"] if group.get("lowest") is not None else "—"
+                    ])
+                fixed=[doc.width*.045]
+                outcome_widths=[doc.width*.055,doc.width*.055,doc.width*.065,doc.width*.065]
+                stream_metrics=[doc.width*.075,doc.width*.065,doc.width*.075,doc.width*.065,doc.width*.065]
+                remaining=max(0.0,1.0-.045-sum(width/doc.width for width in outcome_widths+stream_metrics))
+                grade_w=doc.width*remaining/max(1,len(grade_pairs))
+                widths=fixed+[grade_w for _ in grade_pairs]+outcome_widths+stream_metrics
+                table_title="Grade Distribution Analysis per Subject"
+            total_width=sum(widths)
+            widths=[width*doc.width/total_width for width in widths] if total_width else [doc.width/max(1,len(headers))]*len(headers)
+            table_data=[[Paragraph(escape(str(value)),styles["CBEExportHead"]) for value in headers]]
+            for row in values:
+                table_data.append([Paragraph(escape(str(value if value is not None else "—")),styles["CBEExportCell"]) for value in row])
+            if not values:
+                table_data.append([Paragraph("No recorded results match the selected filters.",styles["CBEExportCell"])]+[""]*(len(headers)-1))
+            grade_table=Table(table_data,colWidths=widths,repeatRows=1,hAlign="LEFT",splitByRow=1)
+            grade_table.setStyle(TableStyle([
+                ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#edf5ee")),
+                ("GRID",(0,0),(-1,-1),.35,colors.HexColor("#d7e3d9")),
+                ("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+                ("LEFTPADDING",(0,0),(-1,-1),4),("RIGHTPADDING",(0,0),(-1,-1),4),
+                ("TOPPADDING",(0,0),(-1,-1),7 if section=="teacher" else 4),
+                ("BOTTOMPADDING",(0,0),(-1,-1),7 if section=="teacher" else 4),
+                ("ROWBACKGROUNDS",(0,1),(-1,-1),[colors.white,colors.HexColor("#f8fbf8")])
+            ]))
+            sheet_story.append(Paragraph(escape(table_title),styles["CBEExportSection"]))
+            sheet_story.append(grade_table)
+            sheet_story.append(Spacer(1,2*mm))
+
+            grade_totals={pair:0 for pair in grade_pairs}
+            for group in sheet_groups:
+                for pair in grade_pairs:
+                    if str(group.get("assessment_type") or "")==pair[0]:
+                        grade_totals[pair]+=grade_count(group,pair[1])
+            grade_chart_labels=[label for label in grade_labels]
+            grade_chart_values=[grade_totals[pair] for pair in grade_pairs]
+            candidate_summaries=_cbe_candidate_summaries(sheet_rows)
+            trend_by_assessment={}
+            for learner in candidate_summaries:
+                key=(learner["assessment_type"],learner["year"],learner["exam_name"])
+                trend_by_assessment.setdefault(key,[]).append(learner["mean"])
+            exam_labels=[]
+            exam_values=[]
+            for key,score_values in sorted(trend_by_assessment.items(),key=lambda item:(item[0][1],item[0][0],item[0][2])):
+                clean=[float(value) for value in score_values if value is not None]
+                if clean:
+                    exam_labels.append("%s %s"%(key[2],key[1]))
+                    exam_values.append(sum(clean)/len(clean))
+            def compact_chart(title,labels,values,kind="bar",height=150,maximum=None):
+                width=doc.width/2-4
+                drawing=Drawing(width,height)
+                ink=colors.HexColor("#315342")
+                grid=colors.HexColor("#e2ebe3")
+                green=colors.HexColor("#32834e")
+                drawing.add(String(7,height-12,str(title)[:64],fontName="Helvetica-Bold",fontSize=7.5,fillColor=ink))
+                x0,y0,plot_w,plot_h=27,34,width-38,height-57
+                ceiling=max(1.0,float(maximum if maximum is not None else (max(values or [1])*1.12)))
+                step=max(1,int((ceiling+3.999999)//4))
+                ceiling=float(step*4)
+                for tick in range(5):
+                    value=ceiling*tick/4
+                    y=y0+plot_h*tick/4
+                    drawing.add(Line(x0,y,x0+plot_w,y,strokeColor=grid,strokeWidth=.45))
+                    drawing.add(String(1,y-2,"%.0f"%value,fontSize=5,fillColor=ink))
+                clean=[(str(label),float(value)) for label,value in zip(labels or [],values or [])]
+                def axis_parts(label):
+                    tokens=[part for part in re.split(r"[\s·,/]+",str(label)) if part]
+                    first=tokens[0][:7]+"…" if tokens and len(tokens[0])>8 else (tokens[0] if tokens else "")
+                    second=" ".join(tokens[1:])
+                    if len(second)>8: second=second[:7]+"…"
+                    return first,second
+                if kind=="line":
+                    coords=[]
+                    for index,(label,value) in enumerate(clean):
+                        x=x0+plot_w*index/(len(clean)-1 if len(clean)>1 else 1)
+                        y=y0+plot_h*max(0,min(ceiling,value))/ceiling
+                        coords.append((x,y))
+                        drawing.add(Circle(x,y,2.3,fillColor=green,strokeColor=green))
+                        first,second=axis_parts(label)
+                        drawing.add(String(x,13,first,fontSize=4.5,fillColor=ink,textAnchor="middle"))
+                        if second: drawing.add(String(x,6,second,fontSize=4.5,fillColor=ink,textAnchor="middle"))
+                    for index in range(1,len(coords)):
+                        drawing.add(Line(coords[index-1][0],coords[index-1][1],coords[index][0],coords[index][1],strokeColor=green,strokeWidth=1.6))
+                else:
+                    slot=plot_w/max(1,len(clean))
+                    bar_w=min(22,slot*.6)
+                    for index,(label,value) in enumerate(clean):
+                        x=x0+slot*index+(slot-bar_w)/2
+                        bar_h=plot_h*max(0,min(ceiling,value))/ceiling
+                        drawing.add(Rect(x,y0,bar_w,bar_h,fillColor=green,strokeColor=green))
+                        drawing.add(String(x+bar_w/2,min(height-24,y0+bar_h+4),str(int(round(value))),
+                            fontName="Helvetica-Bold",fontSize=6.4,fillColor=ink,textAnchor="middle"))
+                        first,second=axis_parts(label)
+                        drawing.add(String(x+bar_w/2,13,first,fontSize=4.5,fillColor=ink,textAnchor="middle"))
+                        if second: drawing.add(String(x+bar_w/2,6,second,fontSize=4.5,fillColor=ink,textAnchor="middle"))
+                return drawing
+            chart_row=Table([[
+                compact_chart("Grade entries across assessed subjects",grade_chart_labels,grade_chart_values,
+                    "bar",150,max(10,max(grade_chart_values or [0]))*1.12),
+                compact_chart("Examination performance trend",exam_labels,exam_values,"line",150)
+            ]],colWidths=[doc.width/2,doc.width/2])
+            chart_row.setStyle(TableStyle([
+                ("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LEFTPADDING",(0,0),(-1,-1),2),
+                ("RIGHTPADDING",(0,0),(-1,-1),2),("TOPPADDING",(0,0),(-1,-1),3),
+                ("BOTTOMPADDING",(0,0),(-1,-1),3)
+            ]))
+            sheet_story.append(Paragraph("Visual performance dashboard",styles["CBEExportSection"]))
+            sheet_story.append(chart_row)
+            sheet_story.append(Spacer(1,2*mm))
+            sheet_story.append(Paragraph(
+                "Interpretation: means describe recorded learner outcomes within the selected external assessment scope. "
+                "School and class benchmarks and overall ranks are calculated from the applicable external assessment groups. "
+                "Grade bands use the official grades saved for each candidate result.",
+                styles["CBEExportCell"]
+            ))
+            story.append(KeepInFrame(doc.width,doc.height,sheet_story,mode="shrink",hAlign="CENTER",vAlign="TOP"))
+            return
         sheet_story.append(Paragraph(escape(school_name),styles["CBEHead"]))
         if section=="stream" and school_contact_line:
             sheet_story.append(Paragraph(escape(school_contact_line),styles["CBESub"]))
