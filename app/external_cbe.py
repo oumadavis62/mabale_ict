@@ -2405,11 +2405,11 @@ def cbe_marksheet_page(request: Request):
     @media print{@page{size:A4 landscape;margin:8mm}.top,.hero,.actions,.tiles,dialog,.cbe-pager,.cbe-roster-search,.cbe-entry-tools{display:none!important}.wrap{max-width:none;padding:0}.cbe-sheet-school{margin:0 0 5mm}.cbe-sheet-card,.cbe-distribution-sheet{box-shadow:none;border:0;border-radius:0;padding:0;margin:0;break-after:page;page-break-after:always}.cbe-distribution-sheet:last-child{break-after:auto;page-break-after:auto}.cbe-marksheet-scroll{overflow:visible}.cbe-marksheet{width:100%%;min-width:0;table-layout:auto}.cbe-marksheet th,.cbe-marksheet td{font-size:8px;padding:4px 3px}.cbe-marksheet .learner-head,.cbe-marksheet .learner-cell{min-width:100px}.cbe-sheet-meta{font-size:9px}.cbe-grade-table{min-width:0}.cbe-grade-table th,.cbe-grade-table td{font-size:8px;padding:5px 3px}.cbe-marksheet tbody tr[data-cbe-row]{display:table-row!important}}
     </style>
     <section class='hero'><div class='crumb' style='color:#dcefe2'>CBE RESULT SHEETS</div><h1>External Examination MarkSheet</h1><p>One learner per row, with each subject arranged in Points and Grade columns.</p></section>
-    <div class='actions'><a class='btn alt' href='/app/academics/external-analysis'>External Examination Home</a><a class='btn alt' href='/app/academics/external-analysis/cbe/entry'>Enter results</a>%s
+    <div class='actions'><a class='btn alt' href='/app/academics/external-analysis/cbe/entry'>Enter results</a>%s
     <button class='btn' type='button' onclick="document.getElementById('cbeMarksheetFilters').showModal()">Select Filters</button>
     <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/csv?%s'>Download CSV</a><a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/pdf?%s'>Download PDF sheets</a><button class='btn alt' type='button' onclick='window.print()'>Print MarkSheet</button></div>
     %s%s%s
-    <section class='tiles'><div class='tile'><h3>%s</h3><p>Learners represented</p></div><div class='tile'><h3>%s</h3><p>Subject result entries</p></div><div class='tile'><h3>%s</h3><p>Mean learner points</p></div></section>
+    
     <dialog id='cbeMarksheetFilters'><form method='get'><div class='modal-head'><h3>Filter MarkSheet records</h3><button type='button' class='close' onclick="this.closest('dialog').close()">✕</button></div><div class='modal-body'><div class='filters'>
     <label>Assessment type<select name='assessment_type'>%s</select></label><label>Year<select name='year'>%s</select></label><label>Examination<select name='exam_name'>%s</select></label>
     <label>Class<select name='class_id'>%s</select></label><label>Stream<select name='stream'>%s</select></label><label>Subject<select name='subject_id'>%s</select></label><label>Subject teacher<select name='teacher_id'>%s</select></label></div></div>
@@ -2424,7 +2424,7 @@ def cbe_marksheet_page(request: Request):
         prev.addEventListener('click',function(){if(page>0){page--;render();}});next.addEventListener('click',function(){page++;render();});render();
       });
     })();
-    </script>"""%(edit,query,query,_cbe_marksheet_school_header(school),sheet_html,distribution_html,learners_total,len(rows),mean_label,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts,teacher_opts)
+    </script>"""%(edit,query,query,_cbe_marksheet_school_header(school),sheet_html,distribution_html,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts,teacher_opts)
     return _cbe_page(request, "External Examination MarkSheet", body)
 
 
