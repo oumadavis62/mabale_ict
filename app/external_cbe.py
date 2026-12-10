@@ -197,6 +197,25 @@ def _cbe_page(request, title, content, hide_navigation=False, hide_dashboard_lin
     return _school_page(request, title, portal_body)
 
 
+def _cbe_portalize_legacy_response(request, response, title="External Examination"):
+    """Place the retained legacy entry/import view inside the standard school portal."""
+    if not isinstance(response, HTMLResponse) or response.status_code >= 400:
+        return response
+    document = response.body.decode("utf-8", errors="replace")
+    body_match = re.search(r"<body\b[^>]*>(.*?)</body\s*>", document, re.IGNORECASE | re.DOTALL)
+    if not body_match:
+        return response
+    head_match = re.search(r"<head\b[^>]*>(.*?)</head\s*>", document, re.IGNORECASE | re.DOTALL)
+    head_styles = re.findall(r"<style\b[^>]*>.*?</style\s*>", head_match.group(1), re.IGNORECASE | re.DOTALL) if head_match else []
+    fragment = body_match.group(1)
+    fragment = re.sub(
+        r"<header\b(?=[^>]*class=['\"][^'\"]*ee-system-top)[^>]*>.*?</header\s*>",
+        "", fragment, flags=re.IGNORECASE | re.DOTALL
+    )
+    from app.new_ui import _school_page
+    return _school_page(request, title, "".join(head_styles) + fragment)
+
+
 @router.get("/app/academics/external-analysis")
 def cbe_external_examination_home(request: Request, assessment_type: str = "", year: str = "", exam_name: str = ""):
     sid, denied = _cbe_guard(request)
@@ -205,11 +224,12 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
     # Preserve all legacy external-exam filters, entry/import views and save notices.
     if request.query_params.get("exam_type") or request.query_params.get("view") or request.query_params.get("notice"):
         from app.new_ui import external_exam_analysis_page
-        return external_exam_analysis_page(
+        legacy_response = external_exam_analysis_page(
             request, request.query_params.get("exam_type", ""),
             request.query_params.get("year", ""), request.query_params.get("exam_name", ""),
             request.query_params.get("view", "")
         )
+        return _cbe_portalize_legacy_response(request, legacy_response)
     _db, _, _, _ = _cbe_helpers()
     con = _db()
     try:
@@ -347,8 +367,8 @@ def cbe_legacy_external_page(request: Request, exam_type: str = "", year: str = 
             "action='/app/academics/external-analysis'",
             "action='/app/academics/external-analysis/legacy'"
         )
-        return HTMLResponse(page, status_code=response.status_code)
-    return response
+        response = HTMLResponse(page, status_code=response.status_code)
+    return _cbe_portalize_legacy_response(request, response)
 
 
 @router.get("/app/academics/external-analysis/cbe/config")
