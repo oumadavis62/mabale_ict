@@ -1693,11 +1693,11 @@ def cbe_marksheet_page(request: Request):
         atype,year,exam,_cid,class_name,stream=key
         top=["<th rowspan='2'>ADM NO.</th>","<th rowspan='2' class='learner-head'>LEARNER</th>","<th rowspan='2'>GENDER</th>"]
         bottom=[]
-        colgroup=["<col style='width:108px'><col style='width:175px'><col style='width:42px'>"]
+        colgroup=["<col class='adm-col' style='width:84px'><col class='learner-col' style='width:175px'><col class='gender-col' style='width:42px'>"]
         for sk,sname in subs:
             top.append("<th colspan='2' class='subject-head'>%s</th>"%escape(subject_initials.get(sk,sname)))
             bottom.extend(["<th>PTS</th>","<th>GRD</th>"])
-            colgroup.extend(["<col class='subject-col'>","<col class='subject-col'>"])
+            colgroup.extend(["<col class='subject-col' style='width:44px'>","<col class='subject-col' style='width:44px'>"])
         top.append("<th colspan='3' class='overall-head'>OVERALL</th>")
         bottom.extend(["<th>POINTS</th>","<th>MEAN</th>","<th>GRADE</th>"])
         colgroup.extend(["<col style='width:62px'>","<col style='width:62px'>","<col style='width:52px'>"])
@@ -1753,7 +1753,7 @@ def cbe_marksheet_page(request: Request):
     .cbe-marksheet-scroll{width:100%%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid #111}
     table.cbe-marksheet{width:max-content;min-width:100%%;border-collapse:collapse;table-layout:fixed;font-family:Arial,sans-serif}
     .cbe-marksheet th,.cbe-marksheet td{border:1px solid #111;padding:7px 8px;text-align:center;font-size:12px;white-space:nowrap;background:#fff;color:#111}
-    .cbe-marksheet thead th{font-weight:900;background:#f4f7f4}.cbe-marksheet .subject-head{text-transform:uppercase;width:88px;min-width:88px;max-width:88px}.cbe-marksheet col.subject-col{width:44px;min-width:44px;max-width:44px}.cbe-marksheet th:first-child,.cbe-marksheet td:first-child{min-width:108px;text-align:left}
+    .cbe-marksheet thead th{font-weight:900;background:#f4f7f4}.cbe-marksheet .subject-head{text-transform:uppercase;width:88px;min-width:88px;max-width:88px}.cbe-marksheet col.adm-col{width:84px!important;min-width:84px;max-width:84px}.cbe-marksheet col.learner-col{width:175px!important;min-width:175px;max-width:175px}.cbe-marksheet col.gender-col{width:42px!important;min-width:42px;max-width:42px}.cbe-marksheet col.subject-col{width:44px!important;min-width:44px;max-width:44px}.cbe-marksheet th:first-child,.cbe-marksheet td:first-child{width:84px;min-width:84px;max-width:84px;text-align:left}
     .cbe-marksheet .learner-head,.cbe-marksheet .learner-cell{text-align:left;min-width:175px}.cbe-marksheet tbody tr:nth-child(even) td{background:#fbfcfb}.cbe-sheet-count{text-align:right;font-size:11px;color:#526b59;margin:8px 0 0}
     @media(max-width:650px){.wrap{padding:9px}.hero{padding:12px 15px;border-radius:12px}.hero h1{font-size:20px}.hero p{font-size:12px;line-height:1.4}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}.actions .btn{min-height:38px;padding:7px 8px;font-size:11px;flex:auto}.tiles{display:none}.cbe-sheet-card,.cbe-distribution-sheet{padding:8px;margin:7px 0}.cbe-sheet-school{grid-template-columns:38px 1fr 38px;margin:2px 0 6px}.cbe-sheet-school h2{font-size:13px}.cbe-sheet-school b{font-size:8px}.cbe-school-logo{width:34px;height:34px}.cbe-marksheet th,.cbe-marksheet td{font-size:11px;padding:7px}.cbe-sheet-footer{align-items:flex-start}.cbe-pager{width:100%%;justify-content:space-between}}
     @media print{@page{size:A4 landscape;margin:8mm}.top,.hero,.actions,.tiles,dialog,.cbe-pager{display:none!important}.wrap{max-width:none;padding:0}.cbe-sheet-school{margin:0 0 5mm}.cbe-sheet-card,.cbe-distribution-sheet{box-shadow:none;border:0;border-radius:0;padding:0;margin:0;break-after:page;page-break-after:always}.cbe-distribution-sheet:last-child{break-after:auto;page-break-after:auto}.cbe-marksheet-scroll{overflow:visible}.cbe-marksheet{width:100%%;min-width:0;table-layout:auto}.cbe-marksheet th,.cbe-marksheet td{font-size:8px;padding:4px 3px}.cbe-marksheet .learner-head,.cbe-marksheet .learner-cell{min-width:100px}.cbe-sheet-meta{font-size:9px}.cbe-grade-table{min-width:0}.cbe-grade-table th,.cbe-grade-table td{font-size:8px;padding:5px 3px}.cbe-marksheet tbody tr[data-cbe-row]{display:table-row!important}}
@@ -1782,7 +1782,7 @@ def cbe_marksheet_page(request: Request):
         render();
       });
     })();
-    </script>"""%(edit,query,query,learners_total,len(rows),mean_label,_cbe_marksheet_school_header(school),sheet_html,distribution_html,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts,teacher_opts)
+    </script>"""%(edit,query,query,_cbe_marksheet_school_header(school),sheet_html,distribution_html,learners_total,len(rows),mean_label,type_opts,year_opts,exam_opts,class_opts,stream_opts,subject_opts,teacher_opts)
     return _cbe_page("External Examination MarkSheet",body)
 
 
