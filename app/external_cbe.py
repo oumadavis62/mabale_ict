@@ -247,8 +247,8 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
     finally:
         con.close()
     all_rows = [dict(r) for r in rows]
-    assessment_type = assessment_type if assessment_type in ("KJSEA", "KSSEA") else ""
-    assessment_types = ("KJSEA", "KSSEA")
+    assessment_type = assessment_type if assessment_type in ("KJSEA", "KSSEA", "KCBE") else ""
+    assessment_types = ("KJSEA", "KSSEA", "KCBE")
     years = sorted({str(r.get("exam_year") or "") for r in all_rows}, reverse=True)
     names = sorted({str(r.get("exam_name") or "") for r in all_rows if not assessment_type or r.get("assessment_type") == assessment_type})
     filtered = [r for r in all_rows if (not assessment_type or r["assessment_type"] == assessment_type)
@@ -377,7 +377,7 @@ def cbe_grade_points_page(request: Request, assessment_type: str = "KJSEA"):
     sid, denied = _cbe_guard(request)
     if denied:
         return denied
-    if assessment_type not in ("KJSEA", "KSSEA"):
+    if assessment_type not in ("KJSEA", "KSSEA", "KCBE"):
         assessment_type = "KJSEA"
     _db, _, _, _ = _cbe_helpers()
     con = _db()
@@ -392,7 +392,7 @@ def cbe_grade_points_page(request: Request, assessment_type: str = "KJSEA"):
                    (escape(str(r["points"])), escape(str(r["grade"])), assessment_type, escape(str(r["points"]))) for r in rules)
     body = """
 <section class="hero"><div class="crumb" style="color:#dcefe2">CBE SETTINGS</div><h1>Grade &amp; Points Configuration</h1><p>Configure the official points-to-grade lookup independently for each assessment type.</p></section>
-<div class="actions"><a class="btn alt" href="/app/academics/external-analysis">← External Examination</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=KJSEA">KJSEA</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=KSSEA">KSSEA</a></div>
+<div class="actions"><a class="btn alt" href="/app/academics/external-analysis">← External Examination</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=KJSEA">KJSEA</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=KSSEA">KSSEA</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=KCBE">KCBE</a></div>
 <section class="panel"><h2>%s grade scheme</h2><p class="muted">Each points value must map to one grade. Updating this scheme affects future entry only; previously saved grades remain unchanged.</p>
 <form method="post" action="/app/academics/external-analysis/cbe/config/save" class="filters">
 <label>Assessment type<input name="assessment_type" value="%s" readonly></label><label>Points<input name="points" type="number" step="0.01" min="0" required></label><label>Official grade / level<input name="grade" required placeholder="Enter official KNEC grade"></label>
@@ -414,7 +414,7 @@ async def cbe_grade_points_save(request: Request):
         points = float(str(form.get("points") or "").strip())
     except (TypeError, ValueError):
         return HTMLResponse("Enter a valid numeric points value.", 400)
-    if assessment_type not in ("KJSEA", "KSSEA") or not grade or points < 0:
+    if assessment_type not in ("KJSEA", "KSSEA", "KCBE") or not grade or points < 0:
         return HTMLResponse("Invalid assessment type, points or grade.", 400)
     _db, _, _, _ = _cbe_helpers()
     con = _db()
@@ -451,7 +451,7 @@ async def cbe_grade_points_delete(request: Request):
         points = float(str(form.get("points") or "").strip())
     except (TypeError, ValueError):
         return HTMLResponse("Invalid points value.", 400)
-    if assessment_type not in ("KJSEA", "KSSEA"):
+    if assessment_type not in ("KJSEA", "KSSEA", "KCBE"):
         return HTMLResponse("Invalid assessment type.", 400)
     _db, _, _, _ = _cbe_helpers()
     con = _db()
@@ -605,7 +605,8 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
 </form></section>
 <dialog id="cbeFilterModal"><form method="get" action="/app/academics/external-analysis/cbe/entry">
 <div class="modal-head"><h3>Select CBE MarkSheet Filters</h3><button type="button" class="close" onclick="this.closest('dialog').close()">✕</button></div>
-<div class="modal-body"><input type="hidden" name="assessment_type" value="%s"><div class="filters">
+<div class="modal-body"><div class="filters">
+<label>Exam name<select name="assessment_type"><option value="KJSEA" %s>KJSEA</option><option value="KSSEA" %s>KSSEA</option><option value="KCBE" %s>KCBE</option></select></label>
 <label>Assessment year<input name="year" inputmode="numeric" pattern="[0-9]{4}" placeholder="2026" value="%s"></label>
 <label>Assessment name<input name="exam_name" placeholder="e.g. KJSEA 2026" value="%s"></label>
 <label>Class<select name="class_id">%s</select></label>
@@ -635,7 +636,7 @@ const addButton=document.getElementById('addCbeRow');if(addButton)addButton.addE
 """ % (assessment_type, assessment_type, selection_note, assessment_type, escape(class_label),
        str(int(selected_class["id"])) if selected_class else "", str(int(selected_subject["id"])) if selected_subject else "",
        escape(year), escape(exam_name), escape(class_label), class_teacher_options, setup_note, entry_rows,
-       manual_button, "disabled" if not rules else "", assessment_type, escape(year), escape(exam_name),
+       manual_button, "disabled" if not rules else "", "selected" if assessment_type=="KJSEA" else "", "selected" if assessment_type=="KSSEA" else "", "selected" if assessment_type=="KCBE" else "", escape(year), escape(exam_name),
        class_options, subject_options)
     body = body.replace("__CBE_OPTIONS__", option_data)
     body = body.replace("__CBE_STREAM__", json.dumps(stream_snapshot).replace("<", "\\u003c"))
@@ -658,7 +659,7 @@ async def cbe_results_save(request: Request):
         subject_id = int(str(form.get("subject_id") or ""))
     except (TypeError, ValueError):
         return HTMLResponse("Select a valid class and subject before saving CBE results.", 400)
-    if assessment_type not in ("KJSEA", "KSSEA") or not (exam_year.isdigit() and len(exam_year) == 4) or not exam_name:
+    if assessment_type not in ("KJSEA", "KSSEA", "KCBE") or not (exam_year.isdigit() and len(exam_year) == 4) or not exam_name:
         return HTMLResponse("Enter a valid assessment type, four-digit year and assessment name.", 400)
     candidate_nos = form.getlist("candidate_no")
     candidate_names = form.getlist("candidate_name")
