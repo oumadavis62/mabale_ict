@@ -216,7 +216,6 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
             "SELECT * FROM cbe_external_results WHERE school_id=? ORDER BY exam_year DESC, exam_name, candidate_name, subject_name",
             (sid,)
         ).fetchall()
-        home_subject_initials = _cbe_subject_initials(cur,sid,[dict(r) for r in rows])
         schemes = cur.execute(
             "SELECT assessment_type, COUNT(*) AS rules FROM cbe_grade_points_config WHERE school_id=? AND active=1 GROUP BY assessment_type",
             (sid,)
@@ -232,40 +231,113 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
                 and (not year or r["exam_year"] == year) and (not exam_name or r["exam_name"] == exam_name)]
     candidates = len({(r["assessment_type"], r["exam_year"], r["exam_name"], r["candidate_no"]) for r in filtered})
     subjects = len({r["subject_name"] for r in filtered})
+    assessments = len({(r["assessment_type"], r["exam_year"], r["exam_name"]) for r in filtered})
     scheme_map = {str(r["assessment_type"]): int(r["rules"] or 0) for r in schemes}
     type_opts = "".join("<option %s value='%s'>%s</option>" % ("selected" if assessment_type == t else "", t, t) for t in assessment_types)
     year_opts = "<option value=''>All years</option>" + "".join("<option %s value='%s'>%s</option>" % ("selected" if year == y else "", escape(y), escape(y)) for y in years)
     name_opts = "<option value=''>All assessments</option>" + "".join("<option %s value='%s'>%s</option>" % ("selected" if exam_name == n else "", escape(n), escape(n)) for n in names)
-    body = """
-<section class="hero"><div class="crumb" style="color:#dcefe2">EXTERNAL ASSESSMENT WORKSPACE</div><h1>External Examination</h1>
-<p>Manage CBE achievement results separately from internal marks and legacy external examination records.</p></section>
-%s
-<div class="actions home-actions"><button class="btn" onclick="document.getElementById('filterModal').showModal()">Filter saved results</button>
-<a class="btn alt" href="/app/academics/external-analysis/cbe/config">Grade &amp; points configuration</a>
-<a class="btn alt" href="/app/academics/external-analysis/legacy">Legacy results (KCSE / KCBE)</a>
-<a class="btn alt" href="/app/academics/external-analysis/cbe/marksheet">Open CBE MarkSheet</a></div>
-<section class="panel"><h2>Assessment workspaces</h2><div class="assessment-grid">
-<article class="assessment-card"><div><h3>KJSEA</h3><p>Enter learner subject points and resolve achievement grades using the KJSEA configuration.</p><span class="muted">%s configured grade mappings</span></div><a class="btn" href="/app/academics/external-analysis/cbe/entry?assessment_type=KJSEA">Open KJSEA entry</a></article>
-<article class="assessment-card"><div><h3>KSSEA</h3><p>Manage KSSEA results with its independent grade-and-points configuration.</p><span class="muted">%s configured grade mappings</span></div><a class="btn" href="/app/academics/external-analysis/cbe/entry?assessment_type=KSSEA">Open KSSEA entry</a></article>
-</div></section>
-<section class="panel results-panel"><h2>Saved CBE results</h2><div class="muted">%s learner(s) · %s subject(s) in the current selection</div>
-<div class="table-wrap cbe-home-results" style="margin-top:12px;max-height:420px"><table><thead><tr><th>Type</th><th>Year</th><th>ADM NO.</th><th>Learner</th><th>Class / Stream</th><th>Subj.</th><th>Pts</th><th>Grd</th></tr></thead><tbody>%s</tbody></table></div></section>
-<dialog id="filterModal"><form method="get" action="/app/academics/external-analysis"><div class="modal-head"><h3>Filter external assessments</h3><button type="button" class="close" onclick="this.closest('dialog').close()">✕</button></div>
-<div class="modal-body"><div class="filters"><label>Assessment type<select name="assessment_type"><option value="">All CBE types</option>%s</select></label>
-<label>Year<select name="year">%s</select></label><label>Assessment name<select name="exam_name">%s</select></label></div></div>
-<div class="modal-foot"><a class="btn alt" href="/app/academics/external-analysis">Clear</a><button class="btn" type="submit">Apply filters</button></div></form></dialog>
-""" % (("<div class='status'>Saved %s CBE result row(s) successfully.</div>" % escape(request.query_params.get("saved", "")) if request.query_params.get("saved", "").isdigit() else ""),
-       scheme_map.get("KJSEA", 0), scheme_map.get("KSSEA", 0), candidates, subjects,
-       "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" %
-       (escape(str(r.get("assessment_type") or "—")), escape(str(r.get("exam_year") or "—")),
-        escape(str(r.get("candidate_no") or "—")), escape(_cbe_person_initials(r.get("candidate_name") or "—")),
-        escape(" / ".join(x for x in (str(r.get("class_name") or "").strip(), str(r.get("stream_name") or "").strip()) if x) or "—"),
-        escape(home_subject_initials.get(str(r.get("subject_id") or ""),str(r.get("subject_name") or "—"))), escape(str(r.get("points") if r.get("points") is not None else "—")),
-        escape(str(r.get("official_grade") or "—"))) for r in filtered)
-       if filtered else "<tr><td colspan='8'>No CBE results match this filter.</td></tr>",
-       type_opts, year_opts, name_opts)
+    active_filter = " · ".join(x for x in (
+        assessment_type,
+        year,
+        exam_name
+    ) if x) or "All external assessments"
+    saved_notice = (
+        "<div class='home-notice'><span class='notice-mark'>✓</span><span>Successfully saved %s external result row(s).</span></div>"
+        % escape(request.query_params.get("saved", ""))
+        if request.query_params.get("saved", "").isdigit() else ""
+    )
+    body = f"""
+<style>
+.home-shell{{display:grid;gap:22px}}
+.home-hero{{position:relative;overflow:hidden;padding:30px 32px;border-radius:22px;background:linear-gradient(120deg,#123f2c 0%,#17623d 55%,#258052 100%);color:#fff;box-shadow:0 16px 38px #123f2c20}}
+.home-hero:after{{content:"";position:absolute;width:340px;height:340px;border:1px solid #ffffff20;border-radius:50%;right:-95px;top:-180px;box-shadow:0 0 0 34px #ffffff09,0 0 0 72px #ffffff07}}
+.home-eyebrow{{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid #ffffff35;border-radius:30px;background:#ffffff12;color:#e4f5e9;font-size:10px;font-weight:900;letter-spacing:1.3px}}
+.home-hero h1{{margin:13px 0 7px;font-size:clamp(27px,3.5vw,39px);letter-spacing:-1px;line-height:1.1}}
+.home-hero p{{max-width:690px;margin:0;color:#d9eee0;font-size:14px;line-height:1.7}}
+.hero-bottom{{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-top:22px}}
+.hero-actions{{display:flex;gap:9px;flex-wrap:wrap}}
+.home-btn{{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 16px;border-radius:10px;text-decoration:none;font-size:12px;font-weight:900;transition:transform .16s,box-shadow .16s}}
+.home-btn:hover{{transform:translateY(-2px);box-shadow:0 8px 18px #102b1c20}}
+.home-btn.primary{{background:#fff;color:#165b38}}
+.home-btn.ghost{{border:1px solid #ffffff55;background:#ffffff10;color:#fff}}
+.home-filter-note{{font-size:11px;color:#d8eee0}}
+.home-metrics{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}}
+.metric-card{{position:relative;overflow:hidden;background:#fff;border:1px solid #e1ebe3;border-radius:15px;padding:16px 17px;box-shadow:0 5px 18px #173a2507}}
+.metric-card:after{{content:"";position:absolute;width:65px;height:65px;border-radius:50%;right:-24px;top:-26px;background:#edf6ef}}
+.metric-label{{color:#738178;font-size:10px;font-weight:900;letter-spacing:.7px;text-transform:uppercase}}
+.metric-value{{margin-top:6px;color:#194d31;font-size:27px;line-height:1.15;font-weight:900;font-variant-numeric:tabular-nums}}
+.metric-foot{{margin-top:4px;color:#89958d;font-size:10px}}
+.home-section-head{{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}}
+.home-section-head h2{{margin:0;color:#1d442d;font-size:18px;letter-spacing:-.3px}}
+.home-section-head p{{margin:3px 0 0;color:#78867d;font-size:11px}}
+.home-link{{color:#1b7042;text-decoration:none;font-size:11px;font-weight:900}}
+.assessment-grid{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}}
+.assessment-card{{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:17px;min-height:190px;padding:20px;border:1px solid #dfeae1;border-radius:17px;background:linear-gradient(145deg,#fff 0%,#f7fbf8 100%);box-shadow:0 7px 20px #173a2508}}
+.assessment-card:after{{content:"";position:absolute;width:125px;height:125px;border-radius:50%;right:-48px;top:-58px;background:#eaf4ec}}
+.assessment-top{{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}}
+.assessment-code{{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:12px;background:#e9f4ec;color:#17613a;font-size:12px;font-weight:900;letter-spacing:.2px}}
+.assessment-badge{{padding:5px 8px;border-radius:30px;background:#edf6ef;color:#286642;font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:.5px}}
+.assessment-card h3{{margin:10px 0 5px;color:#194d31;font-size:21px;letter-spacing:-.4px}}
+.assessment-card p{{max-width:440px;margin:0;color:#68796e;font-size:12px;line-height:1.6}}
+.assessment-foot{{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}}
+.assessment-count{{color:#77857b;font-size:10px;font-weight:700}}
+.assessment-launch{{display:inline-flex;align-items:center;gap:7px;padding:9px 12px;border-radius:9px;background:#176b3a;color:#fff;text-decoration:none;font-size:11px;font-weight:900}}
+.analysis-panel{{padding:19px;background:#fff;border:1px solid #e0e9e2;border-radius:17px;box-shadow:0 7px 20px #173a2507}}
+.analysis-grid{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}}
+.analysis-card{{display:flex;flex-direction:column;gap:9px;min-height:112px;padding:14px;border:1px solid #e4ece6;border-radius:12px;background:#fbfdfb;text-decoration:none;transition:transform .16s,border-color .16s,background .16s}}
+.analysis-card:hover{{transform:translateY(-2px);border-color:#b9d6c1;background:#f4faf5}}
+.analysis-icon{{display:flex;align-items:center;justify-content:center;width:31px;height:31px;border-radius:9px;background:#eaf4ec;color:#1d7042;font-size:15px;font-weight:900}}
+.analysis-card strong{{color:#244c33;font-size:12px}}
+.analysis-card span{{color:#78867d;font-size:10px;line-height:1.45}}
+.programme-summary{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}\n+.programme-summary>div{{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid #e4ece6;border-radius:11px;background:#fbfdfb}}\n+.programme-summary strong{{color:#245238;font-size:14px}}\n+.programme-summary span{{color:#78867d;font-size:11px}}\n+.workflow-strip{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}}
+.workflow-step{{display:flex;align-items:flex-start;gap:11px;padding:14px;border-radius:12px;background:#f7faf7;border:1px solid #e5ece6}}
+.workflow-number{{flex:0 0 27px;height:27px;display:grid;place-items:center;border-radius:9px;background:#e5f1e8;color:#1c6940;font-size:11px;font-weight:900}}
+.workflow-step strong{{display:block;color:#2c4e37;font-size:11px}}
+.workflow-step span{{display:block;margin-top:3px;color:#78867d;font-size:10px;line-height:1.45}}
+.home-notice{{display:flex;align-items:center;gap:9px;padding:11px 14px;border:1px solid #d7eadb;border-radius:11px;background:#f0f8f1;color:#285f3a;font-size:12px;font-weight:800}}
+.notice-mark{{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#dcefe0}}
+#filterModal .modal-body{{display:grid;gap:12px}}
+@media(max-width:850px){{.home-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))}}.analysis-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}
+@media(max-width:620px){{.home-hero{{padding:22px 19px;border-radius:17px}}.hero-bottom{{align-items:flex-start}}.hero-actions{{width:100%}}.hero-actions .home-btn{{flex:1}}.assessment-grid{{grid-template-columns:1fr}}.programme-summary{{grid-template-columns:1fr}}.workflow-strip{{grid-template-columns:1fr}}.home-metrics{{gap:8px}}.metric-card{{padding:13px}}.metric-value{{font-size:23px}}.analysis-panel{{padding:14px}}}}
+</style>
+<div class="home-shell">
+  <section class="home-hero">
+    <div class="home-eyebrow">✦ &nbsp; EXTERNAL ASSESSMENT INTELLIGENCE</div>
+    <h1>External Examination Centre</h1>
+    <p>A dedicated workspace for managing KJSEA and KSSEA assessment records, capturing learner achievement points, and turning external results into clear academic insight.</p>
+    <div class="hero-bottom">
+      <div class="home-filter-note">Current view: {escape(active_filter)}</div>
+    </div>
+  </section>
+  {saved_notice}
+  <section class="home-metrics" aria-label="External assessment summary">
+    <article class="metric-card"><div class="metric-label">Learners assessed</div><div class="metric-value">{candidates:,}</div><div class="metric-foot">Unique candidates in this view</div></article>
+    <article class="metric-card"><div class="metric-label">Subject areas</div><div class="metric-value">{subjects:,}</div><div class="metric-foot">Distinct subjects represented</div></article>
+    <article class="metric-card"><div class="metric-label">Assessments</div><div class="metric-value">{assessments:,}</div><div class="metric-foot">Assessment sittings represented</div></article>
+    <article class="metric-card"><div class="metric-label">Result entries</div><div class="metric-value">{len(filtered):,}</div><div class="metric-foot">Saved learner-subject records</div></article>
+  </section>
+  <section class="analysis-panel">
+    <div class="home-section-head"><div><h2>Assessment programmes</h2><p>External assessment records are organised independently by programme.</p></div></div>
+    <div class="programme-summary">
+      <div><strong>KJSEA</strong><span>Junior school assessment · {scheme_map.get("KJSEA", 0)} active grade mappings</span></div>
+      <div><strong>KSSEA</strong><span>Senior school assessment · {scheme_map.get("KSSEA", 0)} active grade mappings</span></div>
+    </div>
+  </section>
+  <section class="analysis-panel">
+    <div class="home-section-head"><div><h2>A simple assessment workflow</h2><p>From recording points to understanding achievement.</p></div></div>
+    <div class="workflow-strip">
+      <div class="workflow-step"><div class="workflow-number">01</div><div><strong>Select assessment</strong><span>Choose KJSEA or KSSEA to open the relevant entry workspace.</span></div></div>
+      <div class="workflow-step"><div class="workflow-number">02</div><div><strong>Record learner points</strong><span>Enter subject points and save the external assessment results.</span></div></div>
+      <div class="workflow-step"><div class="workflow-number">03</div><div><strong>Review performance</strong><span>Use school, teacher, stream and comparative analysis.</span></div></div>
+    </div>
+  </section>
+</div>
+<dialog id="filterModal"><form method="get" action="/app/academics/external-analysis"><div class="modal-head"><h3>Filter assessment overview</h3><button type="button" class="close" onclick="this.closest('dialog').close()">✕</button></div>
+<div class="modal-body"><div class="filters"><label>Assessment type<select name="assessment_type"><option value="">All CBE types</option>{type_opts}</select></label>
+<label>Year<select name="year">{year_opts}</select></label><label>Assessment name<select name="exam_name">{name_opts}</select></label></div></div>
+<div class="modal-foot"><a class="btn alt" href="/app/academics/external-analysis">Clear filters</a><button class="btn" type="submit">Apply filters</button></div></form></dialog>
+"""
     return _cbe_page("External Examination", body)
-
 
 @router.get("/app/academics/external-analysis/legacy")
 def cbe_legacy_external_page(request: Request, exam_type: str = "", year: str = "", exam_name: str = "", view: str = ""):
