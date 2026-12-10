@@ -2416,7 +2416,7 @@ def cbe_marksheet_pdf(request: Request):
         table=Table(data,colWidths=widths,repeatRows=2,hAlign="LEFT")
         cmds=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(1,1)),("SPAN",(2,0),(2,1)),("SPAN",(overall_start,0),(overall_start+2,0)),("GRID",(0,0),(-1,-1),.65,colors.black),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#f3f7f4")),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]
         for j in range(len(subs)):
-            col=3+j*2;cmds.append(("SPAN",(col,0),(col+1,0)))
+            col=3+(2 if merge_all_classes else 0)+j*2;cmds.append(("SPAN",(col,0),(col+1,0)))
         table.setStyle(TableStyle(cmds));story.extend([table,Spacer(1,5),Paragraph("Learners represented: %s · Subjects: %s"%(len(learners),len(subs)),styles["CBESheetMeta"])])
         # Keep the dedicated grade-distribution page that is shown after each
         # on-screen MarkSheet in the exported PDF as well.
