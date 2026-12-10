@@ -1382,6 +1382,8 @@ def cbe_analysis_pdf(request: Request, section: str):
         fontSize=7.5,leading=9,textColor=colors.HexColor("#617468")))
     styles.add(ParagraphStyle(name="CBEExportExam",parent=styles["Normal"],alignment=1,
         fontName="Helvetica-Bold",fontSize=8.4,leading=10,textColor=colors.HexColor("#315342")))
+    styles.add(ParagraphStyle(name="CBEExportPerson",parent=styles["Normal"],alignment=1,
+        fontName="Helvetica-Bold",fontSize=15,leading=18,textColor=colors.HexColor("#205a36"),spaceAfter=2))
     styles.add(ParagraphStyle(name="CBEExportTitle",parent=styles["Normal"],alignment=1,
         fontName="Helvetica-Bold",fontSize=11.5,leading=14,textColor=colors.HexColor("#205a36"),spaceAfter=2))
     styles.add(ParagraphStyle(name="CBEExportStream",parent=styles["Normal"],alignment=1,
@@ -1442,8 +1444,7 @@ def cbe_analysis_pdf(request: Request, section: str):
             sheet_story.append(Spacer(1,2*mm))
             if section=="teacher":
                 teacher_label=_cbe_person_initials(sheet_groups[0]["teacher"]) if sheet_groups else str(sheet_title)
-                sheet_story.append(Paragraph("<u>TEACHER PERFORMANCE ANALYSIS</u>",styles["CBEExportTitle"]))
-                sheet_story.append(Paragraph("<b>Teacher:</b> "+escape(teacher_label),styles["CBEExportExam"]))
+                sheet_story.append(Paragraph("<b>Teacher:</b> "+escape(teacher_label),styles["CBEExportPerson"]))
                 sheet_story.append(Paragraph("<b>EXAMINATIONS;</b> "+escape(exam_label),styles["CBEExportExam"]))
             else:
                 class_label=(sheet_groups[0]["class_name"] if sheet_groups else str(sheet_title))
@@ -1451,8 +1452,7 @@ def cbe_analysis_pdf(request: Request, section: str):
                 stream_heading=class_label+(
                     " "+stream_label if stream_label.casefold() not in ("no stream","none","unstreamed") else ""
                 )
-                sheet_story.append(Paragraph("<u>STREAM PERFORMANCE ANALYSIS</u>",styles["CBEExportTitle"]))
-                sheet_story.append(Paragraph(escape(stream_heading),styles["CBEExportTitle"]))
+                sheet_story.append(Paragraph(escape(stream_heading),styles["CBEExportPerson"]))
                 class_teacher_details=[]
                 teacher_map=sheet_groups[0].get("class_teacher_by_year",{}) if sheet_groups else {}
                 for selected_year in selected_years:
@@ -1532,7 +1532,7 @@ def cbe_analysis_pdf(request: Request, section: str):
                 outcome_widths=[doc.width*.05,doc.width*.05,doc.width*.04,doc.width*.05]
                 teacher_metrics=[doc.width*.06,doc.width*.055,doc.width*.07,doc.width*.075,doc.width*.06,doc.width*.06]
                 widths=fixed+[grade_w for _ in grade_pairs]+outcome_widths+teacher_metrics
-                table_title="Grade Distribution Analysis per Assigned Class, Stream and Subject"
+                table_title="TEACHER PERFORMANCE ANALYSIS"
             else:
                 headers=["Subject"]+grade_labels+[
                     "Pass Rate %","Fail Rate %","Entries","Mean points",
@@ -1559,7 +1559,7 @@ def cbe_analysis_pdf(request: Request, section: str):
                 remaining=max(0.0,1.0-.045-sum(width/doc.width for width in outcome_widths+stream_metrics))
                 grade_w=doc.width*remaining/max(1,len(grade_pairs))
                 widths=fixed+[grade_w for _ in grade_pairs]+outcome_widths+stream_metrics
-                table_title="Grade Distribution Analysis per Subject"
+                table_title="STREAM PERFORMANCE ANALYSIS"
             total_width=sum(widths)
             widths=[width*doc.width/total_width for width in widths] if total_width else [doc.width/max(1,len(headers))]*len(headers)
             table_data=[[Paragraph(escape(str(value)),styles["CBEExportHead"]) for value in headers]]
