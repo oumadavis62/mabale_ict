@@ -636,7 +636,7 @@ const addButton=document.getElementById('addCbeRow');if(addButton)addButton.addE
 """ % (assessment_type, assessment_type, selection_note, assessment_type, escape(class_label),
        str(int(selected_class["id"])) if selected_class else "", str(int(selected_subject["id"])) if selected_subject else "",
        escape(year), escape(assessment_type), escape(class_label), class_teacher_options, setup_note, entry_rows,
-       manual_button, "disabled" if not rules else "", "selected" if assessment_type=="KJSEA" else "", "selected" if assessment_type=="KSSEA" else "", "selected" if assessment_type=="KCBE" else "", escape(year), escape(assessment_type),
+       manual_button, "disabled" if not rules else "", "selected" if assessment_type=="KJSEA" else "", "selected" if assessment_type=="KSSEA" else "", "selected" if assessment_type=="KCBE" else "", escape(assessment_type), escape(year),
        class_options, subject_options)
     body = body.replace("__CBE_OPTIONS__", option_data)
     body = body.replace("__CBE_STREAM__", json.dumps(stream_snapshot).replace("<", "\\u003c"))
