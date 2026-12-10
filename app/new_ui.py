@@ -21117,6 +21117,70 @@ def _msa_workspace_page(request, section):
             headers=["Subject","Teacher","Class","Stream","School subject mean","Vs school mean","Change across selected exams","Learners assessed","Mean","Highest","Lowest"]
             intro="Compare teachers teaching the same subject against the school subject mean, including class context and changes across the selected examinations."
         results_table=_msa_workspace_table(headers,table_rows)
+        # The internal comparative workspace mirrors the external comparative
+        # page: show a concise Top 10 candidate ranking rather than a full
+        # learner register that can become unwieldy for large cohorts.
+        candidate_ranking_html = ""
+        if section == "comparative":
+            candidate_exam_scores = {}
+            candidate_info = {}
+            for item in scoped:
+                try:
+                    learner_id = int(item["student_id"])
+                    subject_id = int(item["subject_id"])
+                    exam_id = int(item["exam_id"])
+                    score = float(item["percentage"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                candidate_info[learner_id] = item
+                candidate_exam_scores.setdefault(learner_id, {}).setdefault(
+                    subject_id, {}
+                ).setdefault(exam_id, []).append(score)
+            candidate_rows = []
+            for learner_id, subject_map in candidate_exam_scores.items():
+                subject_means = []
+                for exam_map in subject_map.values():
+                    exam_means = [
+                        sum(values) / len(values)
+                        for values in exam_map.values() if values
+                    ]
+                    if exam_means:
+                        subject_means.append(sum(exam_means) / max(1, len(exam_ids)))
+                if not subject_means:
+                    continue
+                info = candidate_info.get(learner_id, {})
+                candidate_rows.append({
+                    "name": str(info.get("student_name") or info.get("name") or "Unknown learner"),
+                    "admission": str(info.get("admission_no") or "—"),
+                    "class": str(info.get("class_name") or "—"),
+                    "stream": str(info.get("stream") or "—"),
+                    "subjects": len(subject_means),
+                    "mean": sum(subject_means) / len(subject_means),
+                })
+            candidate_rows.sort(key=lambda row: (-row["mean"], row["name"].casefold(), row["admission"].casefold()))
+            ranked_candidates = []
+            previous_mean = None
+            rank = 0
+            for index, candidate in enumerate(candidate_rows[:10], 1):
+                if previous_mean is None or abs(candidate["mean"] - previous_mean) > 0.000001:
+                    rank = index
+                ranked_candidates.append([
+                    rank, candidate["name"], candidate["admission"],
+                    candidate["class"], candidate["stream"], candidate["subjects"],
+                    "%.2f%%" % candidate["mean"]
+                ])
+                previous_mean = candidate["mean"]
+            candidate_ranking_html = (
+                "<section class='msa-candidate-ranking'><div class='msa-candidate-heading'>"
+                "<div><span class='msa-section-kicker'>LEARNER PERFORMANCE</span>"
+                "<h3>Candidate Performance and Ranking</h3>"
+                "<p>Top 10 learners by mean percentage across the selected examinations and filters.</p></div>"
+                "<strong>Top %d of %d candidates</strong></div>%s</section>"
+            ) % (len(ranked_candidates), len(candidate_rows), _msa_workspace_table(
+                ["Rank", "Learner", "Admission No.", "Class", "Stream", "Subjects", "Mean"],
+                ranked_candidates, "No candidate results match the selected filters."
+            ))
+            results_table += candidate_ranking_html
         # Show the grade spread for the exact same filtered result set. Each
         # saved learner-subject result is counted once, using its subject's
         # configured grading bands (rather than applying one subject's bands
@@ -21364,6 +21428,12 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-results-heading h2{margin:4px 0;color:var(--msa-ink)!important;font-size:18px;font-weight:800}
         .msa-workspace-page .msa-results-heading p{margin:0;color:var(--msa-muted)!important;font-size:12px;line-height:1.5}
         .msa-workspace-page .msa-grade-distribution{margin-top:18px;padding-top:16px;border-top:1px solid var(--msa-line)}
+        .msa-workspace-page .msa-candidate-ranking{margin:18px 0 4px;padding-top:16px;border-top:1px solid var(--msa-line)}
+        .msa-workspace-page .msa-candidate-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:0 0 10px}
+        .msa-workspace-page .msa-candidate-heading h3{margin:4px 0;color:#214b32!important;font-size:16px;font-weight:800}
+        .msa-workspace-page .msa-candidate-heading p{margin:0;color:var(--msa-muted)!important;font-size:11px;line-height:1.5}
+        .msa-workspace-page .msa-candidate-heading>strong{color:var(--msa-accent)!important;font-size:11px;white-space:nowrap}
+        @media(max-width:520px){.msa-workspace-page .msa-candidate-heading{align-items:flex-start;flex-direction:column}}
         .msa-workspace-page .msa-grade-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:0 0 11px}
         .msa-workspace-page .msa-grade-heading h3{margin:4px 0;color:var(--msa-ink)!important;font-size:16px;font-weight:800}
         .msa-workspace-page .msa-grade-heading p{margin:0;color:var(--msa-muted)!important;font-size:11px;line-height:1.5}
