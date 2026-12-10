@@ -289,7 +289,7 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
 .analysis-icon{{display:flex;align-items:center;justify-content:center;width:31px;height:31px;border-radius:9px;background:#eaf4ec;color:#1d7042;font-size:15px;font-weight:900}}
 .analysis-card strong{{color:#244c33;font-size:12px}}
 .analysis-card span{{color:#78867d;font-size:10px;line-height:1.45}}
-.workflow-strip{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}}
+.programme-summary{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}\n+.programme-summary>div{{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid #e4ece6;border-radius:11px;background:#fbfdfb}}\n+.programme-summary strong{{color:#245238;font-size:14px}}\n+.programme-summary span{{color:#78867d;font-size:11px}}\n+.workflow-strip{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}}
 .workflow-step{{display:flex;align-items:flex-start;gap:11px;padding:14px;border-radius:12px;background:#f7faf7;border:1px solid #e5ece6}}
 .workflow-number{{flex:0 0 27px;height:27px;display:grid;place-items:center;border-radius:9px;background:#e5f1e8;color:#1c6940;font-size:11px;font-weight:900}}
 .workflow-step strong{{display:block;color:#2c4e37;font-size:11px}}
@@ -298,7 +298,7 @@ def cbe_external_examination_home(request: Request, assessment_type: str = "", y
 .notice-mark{{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#dcefe0}}
 #filterModal .modal-body{{display:grid;gap:12px}}
 @media(max-width:850px){{.home-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))}}.analysis-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}
-@media(max-width:620px){{.home-hero{{padding:22px 19px;border-radius:17px}}.hero-bottom{{align-items:flex-start}}.hero-actions{{width:100%}}.hero-actions .home-btn{{flex:1}}.assessment-grid{{grid-template-columns:1fr}}.workflow-strip{{grid-template-columns:1fr}}.home-metrics{{gap:8px}}.metric-card{{padding:13px}}.metric-value{{font-size:23px}}.analysis-panel{{padding:14px}}}}
+@media(max-width:620px){{.home-hero{{padding:22px 19px;border-radius:17px}}.hero-bottom{{align-items:flex-start}}.hero-actions{{width:100%}}.hero-actions .home-btn{{flex:1}}.assessment-grid{{grid-template-columns:1fr}}.programme-summary{{grid-template-columns:1fr}}.workflow-strip{{grid-template-columns:1fr}}.home-metrics{{gap:8px}}.metric-card{{padding:13px}}.metric-value{{font-size:23px}}.analysis-panel{{padding:14px}}}}
 </style>
 <div class="home-shell">
   <section class="home-hero">
