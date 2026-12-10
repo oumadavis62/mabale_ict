@@ -2570,8 +2570,10 @@ def cbe_marksheet_pdf(request: Request):
             vals.extend([Paragraph("%.2f"%learner["total_points"] if learner["total_points"] is not None else "—",styles["CBESheetCell"]),
                 Paragraph("%.2f"%learner["mean_points"] if learner["mean_points"] is not None else "—",styles["CBESheetCell"]),
                 Paragraph(escape(overall_grade),styles["CBESheetCell"])]);data.append(vals)
-        fixed=[18*mm,43*mm,16*mm]+([16*mm] if merge_all_classes else []);usable=landscape(A4)[0]-14*mm-sum(fixed)-62*mm
-        sw=max(7*mm,usable/max(1,2*len(subs))*1.157625);widths=fixed+[sw]*(2*len(subs))+[11*mm,11*mm,10*mm]
+        fixed=[18*mm,43*mm,16*mm]+([16*mm] if merge_all_classes else []);page_table_width=landscape(A4)[0]-14*mm
+        overall_widths=[11*mm,11*mm,10*mm]
+        subject_width=max(7*mm,(page_table_width-sum(fixed)-sum(overall_widths))/max(1,2*len(subs)))
+        widths=fixed+[subject_width]*(2*len(subs))+overall_widths
         table=Table(data,colWidths=widths,repeatRows=2,hAlign="LEFT")
         cmds=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(1,1)),("SPAN",(2,0),(2,1)),("SPAN",(overall_start,0),(overall_start+2,0)),("ALIGN",(1,0),(1,0),"LEFT"),("GRID",(0,0),(-1,-1),.65,colors.black),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#f3f7f4")),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ALIGN",(0,0),(-1,-1),"CENTER"),("LEFTPADDING",(0,0),(-1,-1),3),("RIGHTPADDING",(0,0),(-1,-1),3),("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4)]
         if merge_all_classes:
