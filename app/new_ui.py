@@ -16201,8 +16201,10 @@ def report_cards_class_preview(request: Request, exam_ids: str="", class_id: str
     margin:8px 0 10px!important;padding:7px 10px!important;gap:9px!important;
   }
   .reports-workspace .reports-list>.report-card:not(.multi-exam-report) .student-term>span,
+  .reports-workspace .reports-list>.report-card:not(.multi-exam-report) .student-term>span>b,
   .reports-workspace .reports-list>.report-card:not(.multi-exam-report) .assessment-name,
   .report-preview-dialog .report-card:not(.multi-exam-report) .student-term>span,
+  .report-preview-dialog .report-card:not(.multi-exam-report) .student-term>span>b,
   .report-preview-dialog .report-card:not(.multi-exam-report) .assessment-name {
     font-size:11px!important;line-height:1.25!important;
   }
