@@ -265,7 +265,7 @@ def register_timetable_export_routes(app, get_db, get_school_obj):
         h1,h2,p{{text-align:center;margin:3px}}h1{{font-size:17px;margin-bottom:0}}h2{{font-size:13px;margin-top:1px;margin-bottom:0}}p{{color:#647b6a;margin-bottom:12px}}
         table{{width:100%;border-collapse:collapse;table-layout:fixed;min-width:900px}}th,td{{border:2px solid #000000;padding:4px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}}
         thead th{{background:#347b50;color:white;font-size:9px;padding:7px 3px}}th.day{{background:#edf5ee;color:#315b3e;width:60px;min-width:60px;font-size:14px;font-weight:900;text-align:center;vertical-align:middle}}th.class{{background:#f5f9f5;color:#315b3e;width:64px;font-size:20pt;font-weight:900;text-align:center;vertical-align:middle}}
-        table.specialized-timetable{{width:auto;min-width:0}}table.specialized-timetable{{width:max-content;max-width:100%;table-layout:auto}}table.specialized-timetable th.period-header,table.specialized-timetable td.slot{{width:28px;min-width:28px}}table.specialized-timetable th.break-header,table.specialized-timetable td.break{{width:12px;min-width:12px;max-width:12px}}table.specialized-timetable td.break>span{{font-size:14px}}body.individual-sheet table.specialized-timetable{{width:100%;max-width:100%;table-layout:fixed}}body.individual-sheet table.specialized-timetable th.period-header,body.individual-sheet table.specialized-timetable td.slot{{width:auto;min-width:0}}body.individual-sheet table.specialized-timetable th.break-header,body.individual-sheet table.specialized-timetable td.break{{width:auto;min-width:0;max-width:none}}body.individual-sheet table.specialized-timetable{{height:100%;border-collapse:collapse}}
+        table.specialized-timetable{{width:auto;min-width:0}}table.specialized-timetable{{width:max-content;max-width:100%;table-layout:auto}}table.specialized-timetable th.period-header,table.specialized-timetable td.slot{{width:28px;min-width:28px}}table.specialized-timetable th.break-header,table.specialized-timetable td.break{{width:12px;min-width:12px;max-width:12px}}table.specialized-timetable td.break>span{{font-size:11px}}body.individual-sheet table.specialized-timetable{{width:100%;max-width:100%;table-layout:fixed}}body.individual-sheet table.specialized-timetable th.period-header,body.individual-sheet table.specialized-timetable td.slot{{width:auto;min-width:0}}body.individual-sheet table.specialized-timetable th.break-header,body.individual-sheet table.specialized-timetable td.break{{width:auto;min-width:0;max-width:none}}body.individual-sheet table.specialized-timetable{{height:100%;border-collapse:collapse}}
         body.individual-sheet table.specialized-timetable tbody tr{{height:1px}}
         body.individual-sheet table.specialized-timetable td.slot{{display:flex;align-items:stretch;padding:0;vertical-align:stretch}}
         body.individual-sheet .lesson{{position:relative;box-sizing:border-box;flex:1 1 0;width:100%;height:100%;min-height:0;margin:0;border-radius:0;padding:13px 5px 5px}}
@@ -451,7 +451,7 @@ def register_timetable_export_routes(app, get_db, get_school_obj):
                             # within the merged break column, as in the original layout.
                             break_style = ParagraphStyle(
                                 "ClassPrintFullHeightBreak", parent=cell_style,
-                                alignment=TA_CENTER, fontSize=28, leading=29,
+                                alignment=TA_CENTER, fontSize=24, leading=24,
                                 textColor=colors.black,
                             )
                             cells.append(Paragraph("<b>" + break_label + "</b>", break_style))
@@ -481,7 +481,7 @@ def register_timetable_export_routes(app, get_db, get_school_obj):
                                 break_label = "<br/>".join(pdf_text(ch) for ch in str(b["label"]))
                                 break_style = ParagraphStyle(
                                     "ExportBreak", parent=cell_style, alignment=TA_CENTER,
-                                    fontSize=13, leading=14,
+                                    fontSize=10, leading=11,
                                     textColor=colors.black,
                                 )
                                 cells.append(Paragraph("<b>" + break_label + "</b>", break_style))
