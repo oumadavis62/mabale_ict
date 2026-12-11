@@ -541,7 +541,7 @@ def cbe_grade_points_page(request: Request, assessment_type: str = "KJSEA"):
                    (escape(str(r["points"])), escape(str(r["grade"])), assessment_type, escape(str(r["points"]))) for r in rules)
     body = """
 <section class="hero"><div class="crumb" style="color:#dcefe2">CBE SETTINGS</div><h1>Grade &amp; Points Configuration</h1><p>Configure the official points-to-grade lookup independently for each assessment type.</p></section>
-<div class="actions"><a class="btn alt" href="/app/academics/external-analysis">← External Examination</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=KJSEA">KJSEA</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=KSSEA">KSSEA</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=KCBE">KCBE</a></div>
+<div class="actions"><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=KJSEA">KJSEA</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=KSSEA">KSSEA</a><a class="btn alt" href="/app/academics/external-analysis/cbe/config?assessment_type=KCBE">KCBE</a></div>
 <section class="panel"><h2>%s grade scheme</h2><p class="muted">Each points value must map to one grade. Updating this scheme affects future entry only; previously saved grades remain unchanged.</p>
 <form method="post" action="/app/academics/external-analysis/cbe/config/save" class="filters">
 <label>Assessment type<input name="assessment_type" value="%s" readonly></label><label>Points<input name="points" type="number" step="0.01" min="0" required></label><label>Official grade / level<input name="grade" required placeholder="Enter official KNEC grade"></label>
