@@ -22236,21 +22236,10 @@ def exam_analysis_workspace_pdf(request: Request, section: str):
                 compact = compact[5:]
             return grade_aliases.get(compact, raw if raw and raw not in ("—", "-") else "Unclassified")
 
-        extra_grade_order = []
-        for subject_rules in grade_rules.values():
-            for rule in subject_rules:
-                label = normalize_marksheet_grade(rule["grade"])
-                if label not in marksheet_grade_order and label not in extra_grade_order and label != "Unclassified":
-                    extra_grade_order.append(label)
-        # Keep an explicit unclassified bucket for marks outside configured
-        # subject bands; X is reserved strictly for learners with no mark entry.
-        if "Unclassified" not in extra_grade_order:
-            extra_grade_order.append("Unclassified")
-        grade_columns = marksheet_grade_order[:-1] + extra_grade_order + ["X"]
-        # Teacher exports keep the distribution focused on configured grades;
-        # omit the unclassified bucket from this presentation only.
-        if section == "teacher":
-            grade_columns = [grade for grade in grade_columns if grade != "Unclassified"]
+        # Keep both teacher and stream export sheets identical to the
+        # MarkSheet grade-distribution analysis: the complete fixed grade order
+        # is always present, including X, and zero-count bands stay visible.
+        grade_columns = list(marksheet_grade_order)
 
         # Build one row for every class + stream + subject combination in the
         # selected scope. Historical rosters make learners without marks count
