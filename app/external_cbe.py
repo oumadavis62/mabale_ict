@@ -634,23 +634,40 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
         subjects = cur.execute("SELECT id,name FROM subjects WHERE school_id=? ORDER BY name", (sid,)).fetchall()
         teachers = cur.execute("SELECT id,name FROM teachers WHERE school_id=? AND lower(coalesce(role,'')) LIKE '%%teacher%%' ORDER BY name", (sid,)).fetchall()
         selected_class = None
+        selected_class_rows = []
         selected_subject = None
         students = []
-        try:
-            cid = int(class_id) if str(class_id).isdigit() else 0
-            subid = int(subject_id) if str(subject_id).isdigit() else 0
-        except Exception:
-            cid, subid = 0, 0
-        if cid:
-            selected_class = cur.execute("SELECT id,name,stream FROM classes WHERE id=? AND school_id=?", (cid, sid)).fetchone()
+        combined_mode = str(class_id or "").startswith("grade:")
+        combined_grade = str(class_id or "")[6:] if combined_mode else ""
+        def _grade_group_key(row):
+            name = str(row["name"] or "").strip()
+            stream_value = str(row["stream"] or "").strip()
+            if stream_value:
+                return name
+            match = re.match(r"^(.*?\d)\s*[A-Za-z]$", name)
+            return match.group(1).strip() if match else name
+        cid = int(class_id) if str(class_id).isdigit() else 0
+        subid = int(subject_id) if str(subject_id).isdigit() else 0
+        if combined_mode:
+            selected_class_rows = [r for r in classes if _grade_group_key(r).strip().lower() == combined_grade.strip().lower()]
+        elif cid:
+            selected_class_rows = [r for r in classes if int(r["id"]) == cid]
+        selected_class = selected_class_rows[0] if selected_class_rows else None
+        if selected_class_rows:
+            cid = int(selected_class_rows[0]["id"])
         if subid:
             selected_subject = cur.execute("SELECT id,name FROM subjects WHERE id=? AND school_id=?", (subid, sid)).fetchone()
-        if selected_class and selected_subject:
-            try:
-                roster_ids=sorted(_cbe_cohort_student_ids(cur,sid,cid,selected_class["name"],selected_class["stream"],year))
-            except Exception as roster_exc:
-                print("MABALE_ICT CBE HISTORICAL ROSTER WARNING:",repr(roster_exc),flush=True)
-                roster_ids=[]
+        roster_class_by_student = {}
+        if selected_class_rows and selected_subject:
+            for class_row in selected_class_rows:
+                try:
+                    cohort_ids = _cbe_cohort_student_ids(cur,sid,int(class_row["id"]),class_row["name"],class_row["stream"],year)
+                except Exception as roster_exc:
+                    print("MABALE_ICT CBE HISTORICAL ROSTER WARNING:",repr(roster_exc),flush=True)
+                    cohort_ids = set()
+                for learner_id in cohort_ids:
+                    roster_class_by_student[int(learner_id)] = class_row
+            roster_ids = sorted(roster_class_by_student)
             if roster_ids:
                 placeholders=",".join("?" for _ in roster_ids)
                 students=cur.execute("""SELECT id,admission_no,assessment_no,name,gender
@@ -660,7 +677,7 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
         saved_by_student = {}
         selected_class_teacher_id = ""
         selected_class_teacher_name = "Not recorded"
-        if selected_class:
+        if selected_class and not combined_mode:
             try:
                 from app.new_ui import _ensure_class_teacher_assignments_table
                 _ensure_class_teacher_assignments_table(cur)
@@ -676,25 +693,41 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
                         selected_class_teacher_name=str(current_teacher["teacher_name"] or "Not recorded")
             except Exception as class_teacher_exc:
                 print("MABALE_ICT CBE ENTRY CLASS TEACHER WARNING:",repr(class_teacher_exc),flush=True)
-        if selected_class and selected_subject and str(year).isdigit() and exam_name.strip():
-            saved_rows = cur.execute("""SELECT student_id,candidate_no,candidate_name,points,official_grade,
-                    class_teacher_id,class_teacher_name
-                FROM cbe_external_results WHERE school_id=? AND assessment_type=?
-                  AND exam_year=? AND exam_name=? AND class_id=? AND subject_id=?""",
-                (sid,assessment_type,str(year),str(exam_name).strip(),cid,subid)).fetchall()
-            saved_by_candidate = {str(r["candidate_no"]):dict(r) for r in saved_rows}
-            saved_by_student = {int(r["student_id"]):dict(r) for r in saved_rows if r["student_id"] is not None}
-            saved_teacher=next((r for r in saved_rows if r["class_teacher_id"] or r["class_teacher_name"]),None)
-            if saved_teacher:
-                selected_class_teacher_id=str(saved_teacher["class_teacher_id"] or "")
-                selected_class_teacher_name=str(saved_teacher["class_teacher_name"] or "Not recorded")
+        if selected_class_rows and selected_subject and str(year).isdigit() and exam_name.strip():
+            for selected_row in selected_class_rows:
+                saved_rows = cur.execute("""SELECT student_id,candidate_no,candidate_name,points,official_grade,
+                        class_teacher_id,class_teacher_name
+                    FROM cbe_external_results WHERE school_id=? AND assessment_type=?
+                      AND exam_year=? AND exam_name=? AND class_id=? AND subject_id=?""",
+                    (sid,assessment_type,str(year),str(exam_name).strip(),int(selected_row["id"]),subid)).fetchall()
+                for saved_row in saved_rows:
+                    saved_record = dict(saved_row)
+                    if saved_record.get("student_id") is not None:
+                        saved_by_student[int(saved_record["student_id"])] = saved_record
+                    saved_by_candidate[str(saved_record["candidate_no"])] = saved_record
+            saved_teacher=next((r for r in saved_by_student.values() if r.get("class_teacher_id") or r.get("class_teacher_name")),None)
+            if saved_teacher and not combined_mode:
+                selected_class_teacher_id=str(saved_teacher.get("class_teacher_id") or "")
+                selected_class_teacher_name=str(saved_teacher.get("class_teacher_name") or "Not recorded")
     finally:
         con.close()
     import json
     option_data = json.dumps([{"points": str(r["points"]), "grade": str(r["grade"])} for r in rules]).replace("<", "\\u003c")
     setup_note = "" if rules else "<div class='status'>No grade-and-points mappings are configured for %s yet. Configure the official scheme before entering results.</div>" % assessment_type
-    class_options = "<option value=''>Select class</option>" + "".join(
-        "<option value='%s' %s>%s %s</option>" % (r["id"], "selected" if selected_class and int(r["id"]) == int(selected_class["id"]) else "",
+    grade_groups = {}
+    for class_option_row in classes:
+        grade_key = _grade_group_key(class_option_row)
+        if grade_key:
+            grade_groups.setdefault(grade_key.lower(), {"name": grade_key, "ids": []})
+            grade_groups[grade_key.lower()]["ids"].append(int(class_option_row["id"]))
+    combined_options = []
+    for group in sorted(grade_groups.values(), key=lambda item: item["name"].lower()):
+        if len(group["ids"]) >= 2:
+            selected = combined_mode and group["name"].strip().lower() == combined_grade.strip().lower()
+            combined_options.append("<option value='grade:%s' %s>%s — All Streams</option>" % (
+                escape(group["name"]), "selected" if selected else "", escape(group["name"])))
+    class_options = "<option value=''>Select class / streams</option>" + "".join(combined_options) + "".join(
+        "<option value='%s' %s>%s %s</option>" % (r["id"], "selected" if (not combined_mode and selected_class and int(r["id"]) == int(selected_class["id"])) else "",
         escape(str(r["name"] or "")), escape(str(r["stream"] or ""))) for r in classes)
     subject_options = "<option value=''>Select subject</option>" + "".join(
         "<option value='%s' %s>%s</option>" % (r["id"], "selected" if selected_subject and int(r["id"]) == int(selected_subject["id"]) else "",
@@ -703,24 +736,26 @@ def cbe_entry_page(request: Request, assessment_type: str = "KJSEA", class_id: s
         "<option value='%s' %s>%s</option>"%(r["id"],"selected" if str(r["id"])==selected_class_teacher_id else "",escape(str(r["name"] or ""))) for r in teachers)
     if selected_class_teacher_id and not any(str(r["id"])==selected_class_teacher_id for r in teachers):
         class_teacher_options += "<option value='%s' selected>%s</option>"%(escape(selected_class_teacher_id,quote=True),escape(selected_class_teacher_name))
-    class_label = (str(selected_class["name"] or "") + (" " + str(selected_class["stream"] or "") if str(selected_class["stream"] or "").strip() else "")) if selected_class else ""
-    stream_snapshot = str(selected_class["stream"] or "") if selected_class else ""
+    class_label = ((combined_grade + " — All Streams") if combined_mode else
+                   (str(selected_class["name"] or "") + (" " + str(selected_class["stream"] or "") if str(selected_class["stream"] or "").strip() else ""))) if selected_class else ""
+    stream_snapshot = str(selected_class["stream"] or "") if selected_class and not combined_mode else ""
     subject_label = str(selected_subject["name"] or "") if selected_subject else ""
     entry_rows = ""
     if students and selected_class and selected_subject:
         for student in students:
             candidate_no = str(student["assessment_no"] or student["admission_no"] or "")
             saved = saved_by_student.get(int(student["id"])) or saved_by_candidate.get(candidate_no, {})
+            student_class = roster_class_by_student.get(int(student["id"])) or selected_class
             saved_points = str(saved.get("points") if saved.get("points") is not None else "")
             saved_grade = str(saved.get("official_grade") or "")
             entry_rows += """<tr>
-<td><input type="hidden" name="student_id" value="%s"><input class="grid-input" name="candidate_no" value="%s" readonly required></td>
+<td><input type="hidden" name="student_id" value="%s"><input type="hidden" name="row_class_id" value="%s"><input class="grid-input" name="candidate_no" value="%s" readonly required></td>
 <td><input class="grid-input" name="candidate_name" value="%s" readonly required></td>
 <td><input class="grid-input" name="stream_name" value="%s" readonly></td>
 <td><input class="grid-input" name="subject_name" value="%s" readonly required></td>
 <td><select class="point-input cbe-point-select" name="points" data-saved-points="%s" data-saved-grade="%s"><option value="">Select</option></select></td>
-<td class="grade-preview">%s</td></tr>""" % (int(student["id"]), escape(candidate_no), escape(str(saved.get("candidate_name") or student["name"] or "")),
-          escape(str(selected_class["stream"] or "")), escape(subject_label), escape(saved_points), escape(saved_grade), escape(saved_grade or "—"))
+<td class="grade-preview">%s</td></tr>""" % (int(student["id"]), int(student_class["id"]), escape(candidate_no), escape(str(saved.get("candidate_name") or student["name"] or "")),
+          escape(str(student_class["stream"] or "")), escape(subject_label), escape(saved_points), escape(saved_grade), escape(saved_grade or "—"))
     selection_note = ("<div class='status'>Loaded %s learner(s) · %s · %s</div>" %
                       (len(students), escape(class_label), escape(subject_label))) if selected_class and selected_subject else \
                      "<div class='note'>Use Select Filters to choose the assessment name, year, class and subject, then load the learner roster from that popup.</div>"
@@ -785,7 +820,7 @@ function addCbeRow(){const tr=document.createElement('tr');tr.innerHTML='<td><in
 const addButton=document.getElementById('addCbeRow');if(addButton)addButton.addEventListener('click',addCbeRow);if(!tbody.children.length&&addButton)addCbeRow();renderEntryRows();
 </script>
 """ % (assessment_type, assessment_type, selection_note, assessment_type, escape(class_label),
-       str(int(selected_class["id"])) if selected_class else "", str(int(selected_subject["id"])) if selected_subject else "",
+       (str(class_id) if combined_mode else (str(int(selected_class["id"])) if selected_class else "")), str(int(selected_subject["id"])) if selected_subject else "",
        escape(assessment_type), escape(year), escape(assessment_type), escape(class_label), escape(subject_label), class_teacher_options, setup_note, entry_rows,
        manual_button, "disabled" if not rules else "", "selected" if assessment_type=="KJSEA" else "", "selected" if assessment_type=="KSSEA" else "", "selected" if assessment_type=="KCBE" else "", escape(assessment_type), escape(year),
        class_options, subject_options)
@@ -806,7 +841,10 @@ async def cbe_results_save(request: Request):
     exam_name = str(form.get("exam_name") or "").strip()
     class_teacher_id_text = str(form.get("class_teacher_id") or "").strip()
     try:
-        class_id = int(str(form.get("class_id") or ""))
+        raw_class_selection = str(form.get("class_id") or "").strip()
+        combined_mode = raw_class_selection.startswith("grade:")
+        combined_grade = raw_class_selection[6:] if combined_mode else ""
+        class_id = 0 if combined_mode else int(raw_class_selection)
         subject_id = int(str(form.get("subject_id") or ""))
     except (TypeError, ValueError):
         return HTMLResponse("Select a valid class and subject before saving CBE results.", 400)
@@ -815,10 +853,11 @@ async def cbe_results_save(request: Request):
     candidate_nos = form.getlist("candidate_no")
     candidate_names = form.getlist("candidate_name")
     student_ids = form.getlist("student_id")
+    row_class_ids = form.getlist("row_class_id")
     streams = form.getlist("stream_name")
     subjects = form.getlist("subject_name")
     point_values = form.getlist("points")
-    row_count = max(map(len, (candidate_nos, candidate_names, student_ids, streams, subjects, point_values)), default=0)
+    row_count = max(map(len, (candidate_nos, candidate_names, student_ids, row_class_ids, streams, subjects, point_values)), default=0)
     if not row_count:
         return HTMLResponse("Add at least one learner subject result.", 400)
     _db, _, _, _ = _cbe_helpers()
@@ -826,19 +865,35 @@ async def cbe_results_save(request: Request):
     try:
         cur = con.cursor()
         _cbe_schema(cur)
-        class_row = cur.execute("SELECT id,name,stream FROM classes WHERE id=? AND school_id=?", (class_id, sid)).fetchone()
+        if combined_mode:
+            selected_class_rows = cur.execute("SELECT id,name,stream FROM classes WHERE school_id=? ORDER BY name,stream", (sid,)).fetchall()
+            def _save_grade_group_key(row):
+                name = str(row["name"] or "").strip()
+                stream_value = str(row["stream"] or "").strip()
+                if stream_value:
+                    return name
+                match = re.match(r"^(.*?\d)\s*[A-Za-z]$", name)
+                return match.group(1).strip() if match else name
+            selected_class_rows = [r for r in selected_class_rows if _save_grade_group_key(r).strip().lower() == combined_grade.strip().lower()]
+        else:
+            selected_class_rows = cur.execute("SELECT id,name,stream FROM classes WHERE id=? AND school_id=?", (class_id, sid)).fetchall()
+        selected_class_map = {int(r["id"]): r for r in selected_class_rows}
         subject_row = cur.execute("SELECT id,name FROM subjects WHERE id=? AND school_id=?", (subject_id, sid)).fetchone()
-        if not class_row or not subject_row:
+        if not selected_class_rows or not subject_row:
             con.rollback()
             return HTMLResponse("The selected class or subject does not belong to this school.", 400)
-        class_name = str(class_row["name"] or "")
-        stream_snapshot = str(class_row["stream"] or "")
         subject_name = str(subject_row["name"] or "")
-        allowed_student_ids = None
-        try:
-            allowed_student_ids=_cbe_cohort_student_ids(cur,sid,class_id,class_name,stream_snapshot,exam_year)
-        except Exception as roster_exc:
-            print("MABALE_ICT CBE SAVE COHORT VALIDATION WARNING:",repr(roster_exc),flush=True)
+        allowed_student_ids_by_class = {}
+        for selected_id, selected_row in selected_class_map.items():
+            try:
+                allowed_student_ids_by_class[selected_id] = _cbe_cohort_student_ids(
+                    cur,sid,selected_id,selected_row["name"],selected_row["stream"],exam_year)
+            except Exception as roster_exc:
+                print("MABALE_ICT CBE SAVE COHORT VALIDATION WARNING:",repr(roster_exc),flush=True)
+                allowed_student_ids_by_class[selected_id] = set()
+        class_id = int(selected_class_rows[0]["id"])
+        class_name = str(selected_class_rows[0]["name"] or "")
+        stream_snapshot = str(selected_class_rows[0]["stream"] or "")
         scheme_rows = cur.execute("SELECT points,grade FROM cbe_grade_points_config WHERE school_id=? AND assessment_type=? AND active=1",
                                   (sid, assessment_type)).fetchall()
         grade_map = {float(r["points"]): str(r["grade"]) for r in scheme_rows}
@@ -936,7 +991,18 @@ async def cbe_results_save(request: Request):
             candidate_no = str(candidate_nos[i] if i < len(candidate_nos) else "").strip()
             candidate_name = str(candidate_names[i] if i < len(candidate_names) else "").strip()
             student_id_text = str(student_ids[i] if i < len(student_ids) else "").strip()
-            stream = stream_snapshot
+            row_class_id_text = str(row_class_ids[i] if i < len(row_class_ids) else "").strip()
+            try:
+                row_class_id = int(row_class_id_text)
+            except (TypeError, ValueError):
+                rejected += 1
+                continue
+            row_class = selected_class_map.get(row_class_id)
+            if not row_class:
+                rejected += 1
+                continue
+            class_name = str(row_class["name"] or "")
+            stream = str(streams[i] if i < len(streams) else row_class["stream"] or "").strip()
             entered_subject = str(subjects[i] if i < len(subjects) else subject_name).strip()
             try:
                 points = float(str(point_values[i] if i < len(point_values) else "").strip())
@@ -963,7 +1029,7 @@ async def cbe_results_save(request: Request):
             gender = ""
             if student_id_text.isdigit():
                 student_id = int(student_id_text)
-                if allowed_student_ids is not None and student_id not in allowed_student_ids:
+                if student_id not in allowed_student_ids_by_class.get(row_class_id, set()):
                     rejected += 1
                     continue
                 learner = cur.execute("""SELECT id,gender FROM students
@@ -972,6 +1038,47 @@ async def cbe_results_save(request: Request):
                     rejected += 1
                     continue
                 gender = str(learner["gender"] or "")
+            row_teacher_id = teacher_id
+            row_teacher_name = teacher_name
+            try:
+                history = cur.execute("""SELECT h.teacher_id,
+                        COALESCE(NULLIF(TRIM(h.teacher_name),''),t.name,'Unassigned') AS teacher_name
+                    FROM teacher_allocation_history h
+                    LEFT JOIN teachers t ON t.id=h.teacher_id AND t.school_id=h.school_id
+                    WHERE h.school_id=? AND h.class_id=? AND h.subject_id=?
+                      AND CAST(h.cycle_year AS INTEGER)>=?
+                    ORDER BY CAST(h.cycle_year AS INTEGER),h.recorded_at LIMIT 1""",
+                    (sid,row_class_id,subject_id,int(exam_year))).fetchone()
+                if history and history["teacher_id"]:
+                    row_teacher_id=int(history["teacher_id"])
+                    row_teacher_name=str(history["teacher_name"] or "Unassigned")
+                elif not latest_internal_year or int(exam_year)>=latest_internal_year:
+                    assigned = cur.execute("""SELECT a.teacher_id,t.name AS teacher_name
+                        FROM teacher_allocations a JOIN teachers t
+                          ON t.id=a.teacher_id AND t.school_id=a.school_id
+                        WHERE a.school_id=? AND a.class_id=? AND a.subject_id=? LIMIT 1""",
+                        (sid,row_class_id,subject_id)).fetchone()
+                    if assigned:
+                        row_teacher_id=int(assigned["teacher_id"])
+                        row_teacher_name=str(assigned["teacher_name"] or "Unassigned")
+            except Exception as row_teacher_exc:
+                print("MABALE_ICT CBE PER-STREAM TEACHER LOOKUP WARNING:",repr(row_teacher_exc),flush=True)
+            row_class_teacher_id = class_teacher_id
+            row_class_teacher_name = class_teacher_name
+            if not row_class_teacher_id and (not latest_exam_year or int(exam_year)>=latest_exam_year):
+                try:
+                    from app.new_ui import _ensure_class_teacher_assignments_table
+                    _ensure_class_teacher_assignments_table(cur)
+                    current_ct = cur.execute("""SELECT a.teacher_id,t.name AS teacher_name
+                        FROM class_teacher_assignments a LEFT JOIN teachers t
+                          ON t.id=a.teacher_id AND t.school_id=a.school_id
+                        WHERE a.school_id=? AND a.class_id=? ORDER BY a.id DESC LIMIT 1""",
+                        (sid,row_class_id)).fetchone()
+                    if current_ct and current_ct["teacher_id"]:
+                        row_class_teacher_id=int(current_ct["teacher_id"])
+                        row_class_teacher_name=str(current_ct["teacher_name"] or "Not recorded")
+                except Exception as row_ct_exc:
+                    print("MABALE_ICT CBE PER-STREAM CLASS TEACHER WARNING:",repr(row_ct_exc),flush=True)
             cur.execute("""INSERT INTO cbe_external_results
                 (school_id,assessment_type,exam_year,exam_name,candidate_no,candidate_name,
                  student_id,gender,class_id,class_name,stream_name,subject_id,subject_name,
@@ -985,7 +1092,7 @@ async def cbe_results_save(request: Request):
                     class_teacher_id=excluded.class_teacher_id,class_teacher_name=excluded.class_teacher_name,points=excluded.points,
                     official_grade=excluded.official_grade,recorded_at=excluded.recorded_at""",
                 (sid,assessment_type,exam_year,exam_name,candidate_no,candidate_name,student_id,gender,
-                 class_id,class_name,stream,subject_id,subject_name,teacher_id,teacher_name,class_teacher_id,class_teacher_name,points,grade,now))
+                 row_class_id,class_name,stream,subject_id,subject_name,row_teacher_id,row_teacher_name,row_class_teacher_id,row_class_teacher_name,points,grade,now))
             saved += 1
         if not saved:
             con.rollback()
@@ -1002,7 +1109,7 @@ async def cbe_results_save(request: Request):
         con.close()
     return RedirectResponse("/app/academics/external-analysis/cbe/entry?assessment_type=%s&year=%s&exam_name=%s&class_id=%s&subject_id=%s&saved=%s&rejected=%s" %
                             (assessment_type, quote(exam_year, safe=""), quote(exam_name, safe=""),
-                             class_id, subject_id, saved, rejected), 303)
+                             quote(raw_class_selection, safe=""), subject_id, saved, rejected), 303)
 
 
 
