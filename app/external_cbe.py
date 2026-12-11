@@ -158,7 +158,7 @@ def _cbe_page(request, title, content, hide_navigation=False, hide_dashboard_lin
     page_navigation = "" if hide_navigation else '''<nav class="external-cbe-nav" aria-label="External examination workspaces">
 <a href="/app/academics/external-analysis">Home</a><a href="/app/academics/external-analysis/cbe/analysis/school">Whole School</a>
 <a href="/app/academics/external-analysis/cbe/analysis/teacher">Teacher</a><a href="/app/academics/external-analysis/cbe/analysis/stream">Stream</a>
-<a href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative</a><a href="/app/academics/external-analysis/cbe/marksheet">MarkSheet</a></nav>'''
+<a href="/app/academics/external-analysis/cbe/analysis/comparative">Comparative</a><a href="/app/academics/external-analysis/cbe/entry">Enter Results</a><a href="/app/academics/external-analysis/cbe/marksheet">MarkSheet</a></nav>'''
     portal_body = """<div class="external-cbe-page">
 <style>
 .external-cbe-page{width:100%;max-width:100%;min-width:0;color:#20382b;font:14px/1.5 Arial,Helvetica,sans-serif}
@@ -2409,7 +2409,7 @@ def cbe_marksheet_page(request: Request):
     @media print{@page{size:A4 landscape;margin:8mm}.top,.hero,.actions,.tiles,dialog,.cbe-pager,.cbe-roster-search,.cbe-entry-tools{display:none!important}.wrap{max-width:none;padding:0}.cbe-sheet-school{margin:0 0 5mm}.cbe-sheet-card,.cbe-distribution-sheet{box-shadow:none;border:0;border-radius:0;padding:0;margin:0;break-after:page;page-break-after:always}.cbe-distribution-sheet:last-child{break-after:auto;page-break-after:auto}.cbe-marksheet-scroll{overflow:visible}.cbe-marksheet{width:100%%;min-width:0;table-layout:auto}.cbe-marksheet th,.cbe-marksheet td{font-size:8px;padding:4px 3px}.cbe-marksheet .learner-head,.cbe-marksheet .learner-cell{min-width:100px}.cbe-sheet-meta{font-size:9px}.cbe-grade-table{min-width:0}.cbe-grade-table th,.cbe-grade-table td{font-size:8px;padding:5px 3px}.cbe-marksheet tbody tr[data-cbe-row]{display:table-row!important}}
     </style>
     <section class='hero'><div class='crumb' style='color:#dcefe2'>CBE RESULT SHEETS</div><h1>External Examination MarkSheet</h1><p>One learner per row, with each subject arranged in Points and Grade columns.</p></section>
-    <div class='actions'><a class='btn alt' href='/app/academics/external-analysis/cbe/entry'>Enter results</a>%s
+    <div class='actions'>%s
     <button class='btn' type='button' onclick="document.getElementById('cbeMarksheetFilters').showModal()">Select Filters</button>
     <a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/csv?%s'>Download CSV</a><a class='btn alt' href='/app/academics/external-analysis/cbe/marksheet/pdf?%s'>Download PDF sheets</a><button class='btn alt' type='button' onclick='window.print()'>Print MarkSheet</button></div>
     %s%s%s
