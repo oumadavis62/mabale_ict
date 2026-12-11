@@ -21488,7 +21488,7 @@ def _msa_workspace_page(request, section):
         .msa-workspace-page .msa-table-wrap{width:100%;max-height:440px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px}
         .msa-workspace-page .msa-table{width:100%;min-width:680px;table-layout:fixed;border-collapse:collapse;background:#fff!important}
         .msa-workspace-page .msa-table th,.msa-workspace-page .msa-table td{overflow-wrap:anywhere}
-        .msa-workspace-page .msa-table thead th{padding:11px 12px;background:#fff!important;color:#475569!important;border-bottom:1px solid #cbd5e1!important;font-size:10px;font-weight:800;letter-spacing:.045em;text-align:left;text-transform:uppercase;white-space:nowrap}
+        .msa-workspace-page .msa-table thead th{padding:10px 9px;background:#fff!important;color:#475569!important;border-bottom:1px solid #cbd5e1!important;font-size:10px;font-weight:800;letter-spacing:.025em;text-align:left;text-transform:uppercase;white-space:normal!important;overflow-wrap:anywhere;word-break:normal;line-height:1.3;vertical-align:bottom;min-width:0}
         .msa-workspace-page .msa-table tbody td{padding:11px 12px;background:#fff!important;color:#334155!important;border-bottom:1px solid #edf1f5!important;font-size:12px;vertical-align:middle}
         .msa-workspace-page .msa-table tbody tr:last-child td{border-bottom:0!important}
         .msa-workspace-page .msa-table tbody tr:hover td{background:#f8fafc!important}
