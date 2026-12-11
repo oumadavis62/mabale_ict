@@ -1038,8 +1038,8 @@ async def cbe_results_save(request: Request):
                     rejected += 1
                     continue
                 gender = str(learner["gender"] or "")
-            row_teacher_id = teacher_id
-            row_teacher_name = teacher_name
+            row_teacher_id = None
+            row_teacher_name = "Unassigned"
             try:
                 history = cur.execute("""SELECT h.teacher_id,
                         COALESCE(NULLIF(TRIM(h.teacher_name),''),t.name,'Unassigned') AS teacher_name
@@ -1063,8 +1063,8 @@ async def cbe_results_save(request: Request):
                         row_teacher_name=str(assigned["teacher_name"] or "Unassigned")
             except Exception as row_teacher_exc:
                 print("MABALE_ICT CBE PER-STREAM TEACHER LOOKUP WARNING:",repr(row_teacher_exc),flush=True)
-            row_class_teacher_id = class_teacher_id
-            row_class_teacher_name = class_teacher_name
+            row_class_teacher_id = class_teacher_id if class_teacher_id_text else None
+            row_class_teacher_name = class_teacher_name if class_teacher_id_text else "Not recorded"
             if not row_class_teacher_id and (not latest_exam_year or int(exam_year)>=latest_exam_year):
                 try:
                     from app.new_ui import _ensure_class_teacher_assignments_table
