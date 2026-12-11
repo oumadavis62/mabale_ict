@@ -1839,8 +1839,10 @@ def cbe_analysis_pdf(request: Request, section: str):
                     ])
                 fixed=[doc.width*.05,doc.width*.04,doc.width*.045]
                 grade_w=doc.width*.295/max(1,len(grade_pairs))
-                outcome_widths=[doc.width*.05,doc.width*.05,doc.width*.04,doc.width*.05]
-                teacher_metrics=[doc.width*.06,doc.width*.055,doc.width*.07,doc.width*.075,doc.width*.06,doc.width*.06]
+                # Reallocate 2% of page width from each extreme-score column
+                # to Mean points, keeping the overall table width unchanged.
+                outcome_widths=[doc.width*.05,doc.width*.05,doc.width*.04,doc.width*.09]
+                teacher_metrics=[doc.width*.06,doc.width*.055,doc.width*.07,doc.width*.075,doc.width*.04,doc.width*.04]
                 widths=fixed+[grade_w for _ in grade_pairs]+outcome_widths+teacher_metrics
                 table_title="TEACHER PERFORMANCE ANALYSIS"
             else:
@@ -1864,8 +1866,10 @@ def cbe_analysis_pdf(request: Request, section: str):
                         "%.2f"%group["lowest"] if group.get("lowest") is not None else "—"
                     ])
                 fixed=[doc.width*.045]
-                outcome_widths=[doc.width*.055,doc.width*.055,doc.width*.065,doc.width*.065]
-                stream_metrics=[doc.width*.075,doc.width*.065,doc.width*.075,doc.width*.065,doc.width*.065]
+                # Reallocate 2% of page width from each extreme-score column
+                # to Mean points, keeping the overall table width unchanged.
+                outcome_widths=[doc.width*.055,doc.width*.055,doc.width*.065,doc.width*.105]
+                stream_metrics=[doc.width*.075,doc.width*.065,doc.width*.075,doc.width*.045,doc.width*.045]
                 remaining=max(0.0,1.0-.045-sum(width/doc.width for width in outcome_widths+stream_metrics))
                 grade_w=doc.width*remaining/max(1,len(grade_pairs))
                 widths=fixed+[grade_w for _ in grade_pairs]+outcome_widths+stream_metrics
