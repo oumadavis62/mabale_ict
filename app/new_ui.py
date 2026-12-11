@@ -15754,12 +15754,12 @@ def report_cards_class_preview(request: Request, exam_ids: str="", class_id: str
 
         /* One-line school calendar announcement with three compact diamond separators. */
         .report-card .report-dates{display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:center!important;gap:4px!important;text-align:center!important}
-        .report-card .report-dates .dates-kicker{display:block!important;flex:0 0 auto!important;width:100%%!important;text-align:center!important}
+        .report-card .report-dates .dates-kicker{display:block!important;flex:0 0 auto!important;width:100%%!important;text-align:center!important;text-decoration:underline!important;text-underline-offset:2px!important}
         .report-card .report-dates .calendar-notice-line{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:center!important;gap:7px!important;width:100%%!important;min-width:0!important;white-space:nowrap!important;text-align:center!important;line-height:1.25!important}
         .report-card .report-dates .calendar-notice-item{display:inline!important;flex:0 0 auto!important;font-size:8px!important;color:#204e35!important;white-space:nowrap!important}
-        .report-card .report-dates .calendar-notice-item strong{font-size:8px!important;color:#204e35!important}
+        .report-card .report-dates .calendar-notice-item strong{font-size:8px!important;color:#204e35!important;text-decoration:underline!important;text-underline-offset:1px!important}
         .report-card .report-dates .calendar-notice-diamonds{display:inline-block!important;flex:0 0 auto!important;color:#176b3a!important;font-size:8px!important;letter-spacing:1px!important;white-space:nowrap!important}
-        .report-card .report-dates .holiday-wish{margin:0!important;font-weight:800!important;color:#176b3a!important}
+        .report-card .report-dates .holiday-wish{margin:0!important;font-weight:400!important;color:#176b3a!important}
         @media print{
           .report-card .report-dates .calendar-notice-line{gap:6px!important}
           .report-card .report-dates .calendar-notice-item,.report-card .report-dates .calendar-notice-item strong{font-size:7.5px!important}
