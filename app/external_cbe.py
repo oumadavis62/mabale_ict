@@ -1174,12 +1174,17 @@ def _cbe_analysis_groups(rows, section, benchmark_rows=None):
     for group in comparison_groups:
         overall_source.setdefault(group["assessment_type"],[]).append(group)
     overall_ranks={}
+    overall_rank_totals={}
     for assessment,assessment_groups in overall_source.items():
         ranked_overall=sorted(assessment_groups,key=lambda item:item["mean"] if item["mean"] is not None else -1,reverse=True)
+        overall_rank_totals[assessment]=len(ranked_overall)
         for overall_rank,group in enumerate(ranked_overall,1):
             overall_ranks[group["key"]]=overall_rank
     for result in results:
-        result["overall_rank"]=overall_ranks.get(result["key"],"—")
+        assessment=str(result.get("assessment_type") or "")
+        rank=overall_ranks.get(result["key"])
+        total=overall_rank_totals.get(assessment,0)
+        result["overall_rank"]="%s/%s"%(rank,total) if rank is not None and total else "—"
     return results
 
 
@@ -1803,12 +1808,28 @@ def cbe_analysis_pdf(request: Request, section: str):
                             grade_pairs.append(pair)
             def grade_count(group,grade):
                 return int(group.get("grade_counts",{}).get(grade,0) or 0)
+            configured_grades_by_type={}
+            for item in grade_config_rows:
+                assessment=str(item["assessment_type"] or "")
+                grade=str(item["grade"] or "").strip()
+                if grade:
+                    configured_grades_by_type.setdefault(assessment,set()).add(grade)
             def grade_outcomes(group):
                 counts=group.get("grade_counts",{})
-                passed=sum(count for grade,count in counts.items()
-                    if re.sub(r"[^A-Z0-9]","",str(grade).upper()).startswith(("EE","ME")))
-                failed=sum(count for grade,count in counts.items()
-                    if re.sub(r"[^A-Z0-9]","",str(grade).upper()).startswith(("AE","BE","A","B")))
+                assessment=str(group.get("assessment_type") or "")
+                configured=configured_grades_by_type.get(assessment,set())
+                # External CBE grade schemes store points and grade labels only.
+                # Apply the established CBE achievement bands to configured grades:
+                # E/M = meeting expectations (pass); A/B/X = below expectations (fail).
+                passed=failed=0
+                for grade,count in counts.items():
+                    if configured and grade not in configured:
+                        continue
+                    code=re.sub(r"[^A-Z0-9]","",str(grade).upper())
+                    if code.startswith(("EE","ME")):
+                        passed+=count
+                    elif code.startswith(("AE","BE","A","B","X")):
+                        failed+=count
                 classified=passed+failed
                 return (
                     "%.1f%%"%(passed*100/classified) if classified else "—",
@@ -1841,8 +1862,8 @@ def cbe_analysis_pdf(request: Request, section: str):
                 grade_w=doc.width*.295/max(1,len(grade_pairs))
                 # Reallocate 2% of page width from each extreme-score column
                 # to Mean points, keeping the overall table width unchanged.
-                outcome_widths=[doc.width*.05,doc.width*.05,doc.width*.04,doc.width*.09]
-                teacher_metrics=[doc.width*.06,doc.width*.055,doc.width*.07,doc.width*.075,doc.width*.04,doc.width*.04]
+                outcome_widths=[doc.width*.05,doc.width*.05,doc.width*.04,doc.width*.075]
+                teacher_metrics=[doc.width*.06,doc.width*.055,doc.width*.07,doc.width*.09,doc.width*.04,doc.width*.04]
                 widths=fixed+[grade_w for _ in grade_pairs]+outcome_widths+teacher_metrics
                 table_title="TEACHER PERFORMANCE ANALYSIS"
             else:
@@ -1868,8 +1889,8 @@ def cbe_analysis_pdf(request: Request, section: str):
                 fixed=[doc.width*.045]
                 # Reallocate 2% of page width from each extreme-score column
                 # to Mean points, keeping the overall table width unchanged.
-                outcome_widths=[doc.width*.055,doc.width*.055,doc.width*.065,doc.width*.105]
-                stream_metrics=[doc.width*.075,doc.width*.065,doc.width*.075,doc.width*.045,doc.width*.045]
+                outcome_widths=[doc.width*.055,doc.width*.055,doc.width*.065,doc.width*.09]
+                stream_metrics=[doc.width*.075,doc.width*.065,doc.width*.075,doc.width*.06,doc.width*.045]
                 remaining=max(0.0,1.0-.045-sum(width/doc.width for width in outcome_widths+stream_metrics))
                 grade_w=doc.width*remaining/max(1,len(grade_pairs))
                 widths=fixed+[grade_w for _ in grade_pairs]+outcome_widths+stream_metrics
