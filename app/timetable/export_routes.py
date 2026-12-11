@@ -356,8 +356,13 @@ def register_timetable_export_routes(app, get_db, get_school_obj):
             details_style = ParagraphStyle("SchoolDetails", parent=styles["Normal"], alignment=TA_CENTER, fontSize=7, leading=8, spaceBefore=0, spaceAfter=0)
             cover_center.append(Paragraph(details, details_style))
         if cover_title:
-            teacher_title_style = ParagraphStyle("TeacherTimetableTitle", parent=title_style, leading=12, spaceBefore=0, spaceAfter=0) if view_type == "teacher" else title_style
-            cover_center.append(Paragraph(cover_title if view_type == "teacher" else "<u><b>" + pdf_text(cover_title) + "</b></u>", teacher_title_style))
+            if view_type == "teacher":
+                export_title_style = ParagraphStyle("TeacherTimetableTitle", parent=title_style, leading=12, spaceBefore=0, spaceAfter=0)
+            elif view_type == "class":
+                export_title_style = ParagraphStyle("StreamTimetableTitle", parent=title_style, leading=12, spaceBefore=0, spaceAfter=0)
+            else:
+                export_title_style = title_style
+            cover_center.append(Paragraph(cover_title if view_type == "teacher" else "<u><b>" + pdf_text(cover_title) + "</b></u>", export_title_style))
         cover = Table([[logo_cell, cover_center, logo_cell]], colWidths=[76, doc.width-152, 76])
         cover.setStyle(TableStyle([("ALIGN",(0,0),(-1,-1),"CENTER"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),
                                    ("LEFTPADDING",(0,0),(-1,-1),2),("RIGHTPADDING",(0,0),(-1,-1),2)]))
