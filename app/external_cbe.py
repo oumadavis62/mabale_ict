@@ -1775,11 +1775,32 @@ def cbe_analysis_pdf(request: Request, section: str):
             sheet_story.append(Spacer(1,3*mm))
 
             grade_pairs=[]
-            for group in sheet_groups:
-                for grade in group.get("grade_counts",{}):
-                    pair=(str(group.get("assessment_type") or ""),str(grade))
-                    if pair not in grade_pairs:
-                        grade_pairs.append(pair)
+            if section in ("teacher","stream"):
+                # The main performance table must use the same complete configured
+                # grade bands as the MarkSheet distribution, not only observed grades.
+                configured_grades_by_type={}
+                for item in grade_config_rows:
+                    assessment=str(item["assessment_type"] or "")
+                    grade=str(item["grade"] or "").strip()
+                    if grade and grade not in configured_grades_by_type.setdefault(assessment,[]):
+                        configured_grades_by_type[assessment].append(grade)
+                for assessment in dict.fromkeys(str(group.get("assessment_type") or "") for group in sheet_groups):
+                    configured=configured_grades_by_type.get(assessment,[])
+                    if configured:
+                        grade_pairs.extend((assessment,grade) for grade in configured)
+                    else:
+                        for group in sheet_groups:
+                            if str(group.get("assessment_type") or "")==assessment:
+                                for grade in group.get("grade_counts",{}):
+                                    pair=(assessment,str(grade))
+                                    if pair not in grade_pairs:
+                                        grade_pairs.append(pair)
+            else:
+                for group in sheet_groups:
+                    for grade in group.get("grade_counts",{}):
+                        pair=(str(group.get("assessment_type") or ""),str(grade))
+                        if pair not in grade_pairs:
+                            grade_pairs.append(pair)
             def grade_count(group,grade):
                 return int(group.get("grade_counts",{}).get(grade,0) or 0)
             def grade_outcomes(group):
