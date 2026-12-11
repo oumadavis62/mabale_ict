@@ -899,6 +899,7 @@ async def cbe_results_save(request: Request):
         grade_map = {float(r["points"]): str(r["grade"]) for r in scheme_rows}
         # Resolve the teacher against the assessment year and retain a snapshot.
         # Historical allocations take precedence over the current allocation.
+        latest_internal_year = 0
         teacher_id = None
         teacher_name = "Unassigned"
         try:
