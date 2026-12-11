@@ -262,7 +262,7 @@ def register_timetable_export_routes(app, get_db, get_school_obj):
         html=f"""<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>
         <style>{room_period_css}
         @page{{size:A4 landscape;margin:7mm}}*{{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}}body{{font:10px Arial,sans-serif;color:#234638;margin:12px}}
-        h1,h2,p{{text-align:center;margin:3px}}h1{{font-size:17px}}h2{{font-size:13px}}p{{color:#647b6a;margin-bottom:12px}}
+        h1,h2,p{{text-align:center;margin:3px}}h1{{font-size:17px;margin-bottom:0}}h2{{font-size:13px;margin-top:1px;margin-bottom:0}}p{{color:#647b6a;margin-bottom:12px}}
         table{{width:100%;border-collapse:collapse;table-layout:fixed;min-width:900px}}th,td{{border:2px solid #000000;padding:4px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}}
         thead th{{background:#347b50;color:white;font-size:9px;padding:7px 3px}}th.day{{background:#edf5ee;color:#315b3e;width:60px;min-width:60px;font-size:14px;font-weight:900;text-align:center;vertical-align:middle}}th.class{{background:#f5f9f5;color:#315b3e;width:64px;font-size:20pt;font-weight:900;text-align:center;vertical-align:middle}}
         table.specialized-timetable{{width:auto;min-width:0}}table.specialized-timetable{{width:max-content;max-width:100%;table-layout:auto}}table.specialized-timetable th.period-header,table.specialized-timetable td.slot{{width:28px;min-width:28px}}table.specialized-timetable th.break-header,table.specialized-timetable td.break{{width:12px;min-width:12px;max-width:12px}}table.specialized-timetable td.break>span{{font-size:11px}}body.individual-sheet table.specialized-timetable{{width:100%;max-width:100%;table-layout:fixed}}body.individual-sheet table.specialized-timetable th.period-header,body.individual-sheet table.specialized-timetable td.slot{{width:auto;min-width:0}}body.individual-sheet table.specialized-timetable th.break-header,body.individual-sheet table.specialized-timetable td.break{{width:auto;min-width:0;max-width:none}}body.individual-sheet table.specialized-timetable{{height:100%;border-collapse:collapse}}
@@ -280,7 +280,7 @@ def register_timetable_export_routes(app, get_db, get_school_obj):
         body.individual-sheet>table.specialized-timetable tbody tr{{height:1px}}
         @media print{{body{{margin:0}}.actions{{display:none}}tr{{break-inside:avoid}}table{{min-width:0}}body.individual-sheet{{display:block;height:auto;min-height:0;padding-bottom:0}}body.individual-sheet>table.specialized-timetable{{display:table;height:auto;min-height:0;flex:none;width:100%;table-layout:fixed}}body.individual-sheet table.specialized-timetable tbody tr{{height:auto;break-inside:avoid}}body.individual-sheet table.specialized-timetable td.slot{{display:table-cell;height:auto;min-height:0;padding:2px;vertical-align:middle}}body.individual-sheet .lesson{{display:flex;width:100%;height:auto;min-height:54px;flex:initial;margin:0;border-radius:0;padding:13px 5px 5px}}.extra-remedial-separate,.extra-weekend{{break-before:page}}}}
         </style></head><body class="{'individual-sheet' if view_type in ('class', 'teacher', 'room') else ''} view-{view_type}"><div class="actions"><button onclick="window.print()">Print timetable</button></div>
-        <div style="display:grid;grid-template-columns:68px 1fr 68px;align-items:center;gap:8px;margin-bottom:4px"><div>{logo_img}</div><div><h1 style="text-decoration:underline">{school_name}</h1><p style="font-size:8px;color:#405b49;margin:3px 0">{school_details_html}</p>{"<h2 style='text-decoration:underline'>" + title + "</h2>" if title else ""}</div><div style="text-align:right">{logo_img}</div></div>
+        <div style="display:grid;grid-template-columns:68px 1fr 68px;align-items:center;gap:8px;margin-bottom:4px"><div>{logo_img}</div><div><h1 style="text-decoration:underline">{school_name}</h1><p style="font-size:8px;color:#405b49;margin:1px 0 0">{school_details_html}</p>{"<h2 style='text-decoration:underline'>" + title + "</h2>" if title else ""}</div><div style="text-align:right">{logo_img}</div></div>
         <p style="font-size:9px;font-weight:500;text-align:center;margin:10px 0 14px">{meta_html}</p>
         <table class="{timetable_table_class}"><thead><tr>{header_html}</tr></thead><tbody>{"".join(body_rows)}</tbody></table>
         {dated_html}{weekday_html}{weekend_html}{export_footer}
@@ -353,10 +353,11 @@ def register_timetable_export_routes(app, get_db, get_school_obj):
         details = "   |   ".join(pdf_text(label + ": " + value) for label,value in school_details(school))
         cover_center = [Paragraph("<u><b>" + school_name + "</b></u>", school_style)]
         if details:
-            details_style = ParagraphStyle("SchoolDetails", parent=styles["Normal"], alignment=TA_CENTER, fontSize=7, leading=9)
+            details_style = ParagraphStyle("SchoolDetails", parent=styles["Normal"], alignment=TA_CENTER, fontSize=7, leading=8, spaceBefore=0, spaceAfter=0)
             cover_center.append(Paragraph(details, details_style))
         if cover_title:
-            cover_center.append(Paragraph(cover_title if view_type == "teacher" else "<u><b>" + pdf_text(cover_title) + "</b></u>", title_style))
+            teacher_title_style = ParagraphStyle("TeacherTimetableTitle", parent=title_style, leading=12, spaceBefore=0, spaceAfter=0) if view_type == "teacher" else title_style
+            cover_center.append(Paragraph(cover_title if view_type == "teacher" else "<u><b>" + pdf_text(cover_title) + "</b></u>", teacher_title_style))
         cover = Table([[logo_cell, cover_center, logo_cell]], colWidths=[76, doc.width-152, 76])
         cover.setStyle(TableStyle([("ALIGN",(0,0),(-1,-1),"CENTER"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),
                                    ("LEFTPADDING",(0,0),(-1,-1),2),("RIGHTPADDING",(0,0),(-1,-1),2)]))
