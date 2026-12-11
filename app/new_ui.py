@@ -14461,7 +14461,9 @@ def report_cards_class_preview(request: Request, exam_ids: str="", class_id: str
             assessment_label=("Average "+selected_terms[0]) if multi_exam_report and len(selected_terms)==1 else ("Average (multiple terms)" if multi_exam_report else (str(selected_exam_records[0]["name"] or "Assessment") if selected_exam_records else "Assessment"))
             ordered_details=sorted(result["details"], key=lambda x: (_report_card_subject_position(x[0]["name"]), str(x[0]["name"] or "").casefold()))
             for rr,mark,grade,points in ordered_details:
-                saved_comment=bulk_comment_map.get((int(st["id"]),int(rr["subject_id"])),"")
+                # A multi-exam sheet must describe the displayed average, not
+                # reuse a saved comment belonging to one individual assessment.
+                saved_comment="" if multi_exam_report else bulk_comment_map.get((int(st["id"]),int(rr["subject_id"])),"")
                 if not saved_comment:
                     try:
                         _, _, saved_comment = _subject_grade_details(cur, sid, int(rr["subject_id"]), float(mark), grading_rules)
