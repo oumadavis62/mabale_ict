@@ -1666,7 +1666,7 @@ def cbe_analysis_pdf(request: Request, section: str):
     styles.add(ParagraphStyle(name="CBEExportExam",parent=styles["Normal"],alignment=1,
         fontName="Helvetica-Bold",fontSize=8.4,leading=10,textColor=colors.HexColor("#315342")))
     styles.add(ParagraphStyle(name="CBEExportPerson",parent=styles["Normal"],alignment=1,
-        fontName="Helvetica-Bold",fontSize=15,leading=18,textColor=colors.HexColor("#205a36"),spaceAfter=2))
+        fontName="Helvetica-Bold",fontSize=15,leading=18,textColor=colors.HexColor("#205a36"),underline=1,spaceAfter=2))
     styles.add(ParagraphStyle(name="CBEExportTitle",parent=styles["Normal"],alignment=1,
         fontName="Helvetica-Bold",fontSize=11.5,leading=14,textColor=colors.HexColor("#205a36"),spaceAfter=2))
     styles.add(ParagraphStyle(name="CBEExportStream",parent=styles["Normal"],alignment=1,
