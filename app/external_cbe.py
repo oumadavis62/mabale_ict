@@ -1585,6 +1585,10 @@ def cbe_analysis_pdf(request: Request, section: str):
         _cbe_schema(cur)
         all_rows,rows,filters=_cbe_filtered_rows(cur,sid,request)
         school=cur.execute("SELECT * FROM schools WHERE id=?",(sid,)).fetchone()
+        grade_config_rows=cur.execute("""SELECT assessment_type,points,grade
+            FROM cbe_grade_points_config
+            WHERE school_id=? AND active=1
+            ORDER BY assessment_type,points DESC,id""",(sid,)).fetchall()
         export_subject_initials=_cbe_subject_initials(cur,sid,all_rows)
     finally:
         con.close()
@@ -2044,11 +2048,29 @@ def cbe_analysis_pdf(request: Request, section: str):
                 chart.add(String(label_width+bar_width+4,y,str(round(float(group["mean"] or 0),2)),fontName="Helvetica",fontSize=5.8,fillColor=colors.HexColor("#40594a")))
             sheet_story.append(chart)
         sheet_story.append(Spacer(1,7))
+        # Use every active school-configured grade for each assessment type,
+        # in the same descending-points order as the external MarkSheet grade
+        # distribution analysis. A grade with no entries remains a zero column.
+        configured_grades_by_type={}
+        for item in grade_config_rows:
+            assessment=str(item["assessment_type"] or "")
+            grade=str(item["grade"] or "").strip()
+            if grade and grade not in configured_grades_by_type.setdefault(assessment,[]):
+                configured_grades_by_type[assessment].append(grade)
         grade_columns=[]
-        for group in sheet_groups:
-            for grade in group["grade_counts"]:
-                pair=(group["assessment_type"],grade)
-                if pair not in grade_columns: grade_columns.append(pair)
+        for assessment in dict.fromkeys(str(group.get("assessment_type") or "") for group in sheet_groups):
+            configured=configured_grades_by_type.get(assessment,[])
+            if configured:
+                grade_columns.extend((assessment,grade) for grade in configured)
+            else:
+                # Preserve visibility for legacy assessment types without
+                # active configuration, while configured types remain exact.
+                for group in sheet_groups:
+                    if str(group.get("assessment_type") or "")==assessment:
+                        for grade in group.get("grade_counts",{}):
+                            pair=(assessment,str(grade))
+                            if pair not in grade_columns:
+                                grade_columns.append(pair)
         if grade_columns:
             sheet_story.append(Paragraph("Grade Distribution Analysis per Subject, Class and Stream",styles["CBESection"]))
             grade_headers=[str(grade) for _atype,grade in grade_columns]
