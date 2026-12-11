@@ -235,7 +235,7 @@ def register_timetable_export_routes(app, get_db, get_school_obj):
         if view_type == "school":
             title = escape("MASTER TIMETABLE")
         elif view_type == "teacher":
-            title = escape("TEACHER " + str(result["target"]["name"]))
+            title = "<u><b>Teacher:</b> " + escape(str(result["target"]["name"]).upper()) + "</u>"
         elif view_type == "room":
             title = escape(str(result["target"]["name"]))
         else:
@@ -349,14 +349,14 @@ def register_timetable_export_routes(app, get_db, get_school_obj):
         class_title = str(result["title"]).strip()
         if view_type == "class" and class_title.upper().endswith(" TIMETABLE"):
             class_title = class_title[:-len(" TIMETABLE")].rstrip()
-        cover_title = "MASTER TIMETABLE" if view_type == "school" else ("TEACHER " + str(result["target"]["name"]) if view_type == "teacher" else (str(result["target"]["name"]).upper() if view_type == "room" else class_title.upper()))
+        cover_title = "MASTER TIMETABLE" if view_type == "school" else ("<u><b>Teacher:</b> " + pdf_text(str(result["target"]["name"]).upper()) + "</u>" if view_type == "teacher" else (str(result["target"]["name"]).upper() if view_type == "room" else class_title.upper()))
         details = "   |   ".join(pdf_text(label + ": " + value) for label,value in school_details(school))
         cover_center = [Paragraph("<u><b>" + school_name + "</b></u>", school_style)]
         if details:
             details_style = ParagraphStyle("SchoolDetails", parent=styles["Normal"], alignment=TA_CENTER, fontSize=7, leading=9)
             cover_center.append(Paragraph(details, details_style))
         if cover_title:
-            cover_center.append(Paragraph("<u><b>" + pdf_text(cover_title) + "</b></u>", title_style))
+            cover_center.append(Paragraph(cover_title if view_type == "teacher" else "<u><b>" + pdf_text(cover_title) + "</b></u>", title_style))
         cover = Table([[logo_cell, cover_center, logo_cell]], colWidths=[76, doc.width-152, 76])
         cover.setStyle(TableStyle([("ALIGN",(0,0),(-1,-1),"CENTER"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),
                                    ("LEFTPADDING",(0,0),(-1,-1),2),("RIGHTPADDING",(0,0),(-1,-1),2)]))
