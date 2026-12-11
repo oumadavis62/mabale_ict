@@ -16190,7 +16190,7 @@ def report_cards_class_preview(request: Request, exam_ids: str="", class_id: str
   .reports-workspace .reports-list>.report-card:not(.multi-exam-report) .student-identity>span>b,
   .report-preview-dialog .report-card:not(.multi-exam-report) .student-identity>span,
   .report-preview-dialog .report-card:not(.multi-exam-report) .student-identity>span>b {
-    font-size:10px!important;line-height:1.25!important;
+    font-size:11px!important;line-height:1.25!important;
   }
   .reports-workspace .reports-list>.report-card:not(.multi-exam-report) .student-identity .student-name-value,
   .report-preview-dialog .report-card:not(.multi-exam-report) .student-identity .student-name-value {
@@ -16274,7 +16274,7 @@ def report_cards_class_preview(request: Request, exam_ids: str="", class_id: str
   .report-card:not(.multi-exam-report) .doc-contact {font-size:9px!important;line-height:1.3!important}
   .report-card:not(.multi-exam-report)>h1 {font-size:16px!important;line-height:1.2!important}
   .report-card:not(.multi-exam-report) .student-identity>span,
-  .report-card:not(.multi-exam-report) .student-identity>span>b {font-size:10px!important;line-height:1.25!important}
+  .report-card:not(.multi-exam-report) .student-identity>span>b {font-size:11px!important;line-height:1.25!important}
   .report-card:not(.multi-exam-report) .student-identity .student-name-value {font-size:inherit!important}
   .report-card:not(.multi-exam-report) .student-term,
   .report-card:not(.multi-exam-report) .student-term>span,
