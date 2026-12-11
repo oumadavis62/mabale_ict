@@ -16480,24 +16480,46 @@ def report_cards(request: Request, exam_id:str="", exam_ids:str="", student_id:s
         except Exception as exc:
             print("MABALE_ICT REPORT GRADING COMMENT FALLBACK:",repr(exc),flush=True)
             report_grading_rules={}
+        # Multi-exam report cards must derive the subject performance comment
+        # from the same averaged subject mark displayed in the report table.
+        # Per-exam saved comments are intentionally not reused here because
+        # they describe an individual assessment, not the combined result.
+        average_comment_marks={}
+        if len(selected_exam_ids)>1:
+            average_comment_result=_student_result_for_assessments(
+                cur,sid,stid,selected_exam_ids,report_grading_rules,_load_overall_grading_rules(cur,sid)
+            )
+            average_comment_marks={
+                int(detail[0]["subject_id"]):detail[1]
+                for detail in average_comment_result.get("details",[])
+                if detail[1] is not None
+            }
         for sr in rows:
             saved_comment=""
-            # A multi-assessment report may display an averaged subject mark.
-            # Find the saved comment across all selected assessments instead
-            # of only checking the first assessment.
-            for comment_exam_id in selected_exam_ids:
-                sc=cur.execute("SELECT comment FROM subject_performance_comments WHERE school_id=? AND student_id=? AND exam_id=? AND subject_id=? LIMIT 1",
-                               (sid,stid,int(comment_exam_id),sr["subject_id"])).fetchone()
-                candidate=str(sc["comment"] or "").strip() if sc else ""
-                if candidate:
-                    saved_comment=candidate
-                    break
-            if not saved_comment and sr["marks"] is not None:
-                try:
-                    _,_,saved_comment=_subject_grade_details(cur,sid,int(sr["subject_id"]),sr["marks"],report_grading_rules)
-                except Exception as exc:
-                    print("MABALE_ICT REPORT GRADE COMMENT FALLBACK:",repr(exc),flush=True)
-            subject_comments[int(sr["subject_id"])]=saved_comment
+            subject_id=int(sr["subject_id"])
+            if len(selected_exam_ids)>1:
+                average_mark=average_comment_marks.get(subject_id)
+                if average_mark is not None:
+                    try:
+                        _,_,saved_comment=_subject_grade_details(
+                            cur,sid,subject_id,average_mark,report_grading_rules
+                        )
+                    except Exception as exc:
+                        print("MABALE_ICT REPORT AVERAGE GRADE COMMENT FALLBACK:",repr(exc),flush=True)
+            else:
+                sc=cur.execute(
+                    "SELECT comment FROM subject_performance_comments WHERE school_id=? AND student_id=? AND exam_id=? AND subject_id=? LIMIT 1",
+                    (sid,stid,int(selected_exam_ids[0]),subject_id)
+                ).fetchone()
+                saved_comment=str(sc["comment"] or "").strip() if sc else ""
+                if not saved_comment and sr["marks"] is not None:
+                    try:
+                        _,_,saved_comment=_subject_grade_details(
+                            cur,sid,subject_id,sr["marks"],report_grading_rules
+                        )
+                    except Exception as exc:
+                        print("MABALE_ICT REPORT GRADE COMMENT FALLBACK:",repr(exc),flush=True)
+            subject_comments[subject_id]=saved_comment
         rs=_get_report_card_dates(cur,sid,eid)
         opening_date=rs["opening_date"]
         closing_date=rs["closing_date"]
