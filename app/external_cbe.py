@@ -1588,7 +1588,7 @@ def cbe_analysis_pdf(request: Request, section: str):
         grade_config_rows=cur.execute("""SELECT assessment_type,points,grade
             FROM cbe_grade_points_config
             WHERE school_id=? AND active=1
-            ORDER BY assessment_type,points DESC,id""",(sid,)).fetchall()
+            ORDER BY assessment_type,sort_order,points DESC""",(sid,)).fetchall()
         export_subject_initials=_cbe_subject_initials(cur,sid,all_rows)
     finally:
         con.close()
